@@ -100,7 +100,7 @@ connectivity, transaction flows, and financial behaviour.
 ## 4. How TrustFlow Works
 
 ```mermaid
-flowchart TD
+flowchart LR
     A[PaySim Dataset] --> B[Data Loading]
     B --> C[Data Cleaning and Validation]
     C --> D[Transaction Analysis]
