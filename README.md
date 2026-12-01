@@ -330,7 +330,7 @@ graph-based feature engineering.
 ### Step 1: Clone the repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/Thanushreems2005/Trust-Flow.git
 cd TrustFlow
 ```
 
@@ -661,6 +661,15 @@ sample output when applicable.
 
 Keep contributions focused. Avoid committing large datasets, virtual
 environments, or generated files.
+
+### Team Members
+
+| Name | GitHub |
+| --- | --- |
+| USHA B M | [@ushabmusha](https://github.com/ushabmusha) |
+| ULLAS B R | [@ullas9525](https://github.com/ullas9525) |
+| THRISHOOL M S | [@thrishGit04](https://github.com/thrishGit04) |
+| THANUSHREE M S | [@Thanushreems2005](https://github.com/Thanushreems2005) |
 
 ## 18. Code of Conduct
 
