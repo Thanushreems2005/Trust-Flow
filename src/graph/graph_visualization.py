@@ -6,17 +6,29 @@ import networkx as nx
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 
+
+# Support both module execution and direct file execution
 if __package__:
-    from .graph_builder import load_sample_transactions, build_transaction_graph
+    from .graph_builder import (
+        load_transactions,
+        build_transaction_graph
+    )
 else:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from src.graph.graph_builder import load_sample_transactions, build_transaction_graph
+    sys.path.insert(
+        0,
+        str(Path(__file__).resolve().parents[2])
+    )
+
+    from src.graph.graph_builder import (
+        load_transactions,
+        build_transaction_graph
+    )
 
 
 def visualize_transaction_graph(G):
-    """Visualize a small transaction network."""
+    """Visualize a transaction network."""
 
-    # Assign different colours based on account ID prefix
+    # Assign node colours based on account ID prefix
     node_colors = []
 
     for node in G.nodes():
@@ -31,17 +43,21 @@ def visualize_transaction_graph(G):
             node_colors.append("orange")
 
     # Calculate node positions
-    pos = nx.spring_layout(G, seed=42, k=1.5)
+    pos = nx.spring_layout(
+        G,
+        seed=42,
+        k=1.5
+    )
 
-    # Create the figure
-    plt.figure(figsize=(14, 10))
+    # Create figure
+    plt.figure(figsize=(16, 12))
 
     # Draw nodes
     nx.draw_networkx_nodes(
         G,
         pos,
         node_color=node_colors,
-        node_size=900,
+        node_size=700,
         edgecolors="black"
     )
 
@@ -51,9 +67,9 @@ def visualize_transaction_graph(G):
         pos,
         arrows=True,
         arrowstyle="-|>",
-        arrowsize=18,
+        arrowsize=15,
         edge_color="gray",
-        width=1.5
+        width=1.2
     )
 
     # Display account IDs
@@ -64,46 +80,76 @@ def visualize_transaction_graph(G):
         font_weight="bold"
     )
 
-    # Add a legend
+    # Add legend
     legend_items = [
-        Patch(facecolor="skyblue", edgecolor="black",
-              label="Customer-like account (C)"),
-        Patch(facecolor="lightgreen", edgecolor="black",
-              label="Merchant-like account (M)")
+
+        Patch(
+            facecolor="skyblue",
+            edgecolor="black",
+            label="Customer-like account (C)"
+        ),
+
+        Patch(
+            facecolor="lightgreen",
+            edgecolor="black",
+            label="Merchant-like account (M)"
+        ),
+
+        Patch(
+            facecolor="orange",
+            edgecolor="black",
+            label="Other account"
+        )
     ]
 
-    plt.legend(handles=legend_items, loc="upper right")
+    plt.legend(
+        handles=legend_items,
+        loc="upper right"
+    )
 
     plt.title(
         "TrustFlow - Transaction Network Visualization",
-        fontsize=15,
+        fontsize=16,
         fontweight="bold"
     )
 
     plt.axis("off")
     plt.tight_layout()
 
-    # Display the graph
     plt.show()
 
 
 def main():
 
-    # Load the sample transactions
-    transactions = load_sample_transactions()
+    # Number of transactions to visualize
+    visualization_limit = 500
 
-    # Select only 20 transactions for a readable visualization
-    small_sample = transactions.head(20)
+    # Load selected transactions
+    visualization_sample = load_transactions(
+        nrows=visualization_limit
+    )
 
-    # Build the graph
-    G = build_transaction_graph(small_sample)
+    # Build transaction graph
+    G = build_transaction_graph(visualization_sample)
 
-    print("===== GRAPH VISUALIZATION =====")
-    print("Transactions visualized:", len(small_sample))
-    print("Number of nodes:", G.number_of_nodes())
-    print("Number of edges:", G.number_of_edges())
+    print("\n===== GRAPH VISUALIZATION =====")
 
-    # Visualize the graph
+    print(
+        "Transactions visualized:",
+        len(visualization_sample)
+    )
+
+    print(
+        "Number of nodes:",
+        G.number_of_nodes()
+    )
+
+    print(
+        "Number of edges:",
+        G.number_of_edges()
+    )
+
+    # Visualize graph
     visualize_transaction_graph(G)
 
 

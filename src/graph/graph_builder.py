@@ -5,10 +5,9 @@ import pandas as pd
 import networkx as nx
 
 
-def load_sample_transactions():
-    """Load a small sample of PaySim transactions."""
+def get_dataset_path():
+    """Return the path to the original PaySim dataset."""
 
-    # Locate the project root directory
     project_root = Path(__file__).resolve().parents[2]
 
     dataset_path = (
@@ -18,7 +17,20 @@ def load_sample_transactions():
         / "PS_20174392719_1491204439457_log.csv"
     )
 
-    # Load only the columns required for graph construction
+    return dataset_path
+
+
+def load_transactions(nrows=None):
+    """
+    Load PaySim transactions.
+
+    nrows=None  -> Load the complete dataset.
+    nrows=100   -> Load only the first 100 transactions.
+    nrows=500   -> Load only the first 500 transactions.
+    """
+
+    dataset_path = get_dataset_path()
+
     columns = [
         "step",
         "type",
@@ -28,20 +40,33 @@ def load_sample_transactions():
         "isFraud"
     ]
 
-    df = pd.read_csv(
+    transactions = pd.read_csv(
         dataset_path,
         usecols=columns,
-        nrows=100
+        nrows=nrows
     )
 
-    return df
+    print("Dataset loaded successfully!")
+    print("Transactions loaded:", len(transactions))
+
+    return transactions
+
+
+def load_sample_transactions(nrows=100):
+    """Load a limited number of transactions for testing."""
+
+    return load_transactions(nrows=nrows)
 
 
 def build_transaction_graph(transactions):
-    """Build a directed multigraph from transaction records."""
+    """
+    Build a directed multigraph.
 
-    # MultiDiGraph preserves multiple transactions
-    # between the same sender and recipient.
+    Nodes represent accounts.
+    Directed edges represent transactions.
+    Edge attributes store transaction information.
+    """
+
     G = nx.MultiDiGraph()
 
     for _, row in transactions.iterrows():
@@ -61,40 +86,32 @@ def build_transaction_graph(transactions):
     return G
 
 
-def main():
+def display_graph_summary(G, transactions):
 
-    # Step 1: Load sample transactions
-    transactions = load_sample_transactions()
-
-    # Step 2: Build the transaction graph
-    G = build_transaction_graph(transactions)
-
-    # Step 3: Display graph summary
-    print("===== TRANSACTION GRAPH SUMMARY =====")
+    print("\n===== TRANSACTION GRAPH SUMMARY =====")
 
     print("Transactions loaded:", len(transactions))
     print("Number of nodes:", G.number_of_nodes())
     print("Number of edges:", G.number_of_edges())
-
     print("Is directed graph:", G.is_directed())
     print("Is multigraph:", G.is_multigraph())
 
-    # Step 4: Display sample transaction edges
     print("\n===== SAMPLE TRANSACTION EDGES =====")
 
     for edge in list(G.edges(data=True))[:5]:
         print(edge)
 
-    # Step 5: Display sample node connections
-    print("\n===== SAMPLE NODE CONNECTIONS =====")
 
-    for node in list(G.nodes())[:5]:
+def main():
 
-        print(
-            f"Node: {node} | "
-            f"Incoming transactions: {G.in_degree(node)} | "
-            f"Outgoing transactions: {G.out_degree(node)}"
-        )
+    # Load first 100 transactions for graph testing
+    transactions = load_sample_transactions(100)
+
+    # Build transaction graph
+    G = build_transaction_graph(transactions)
+
+    # Display graph summary
+    display_graph_summary(G, transactions)
 
 
 if __name__ == "__main__":
