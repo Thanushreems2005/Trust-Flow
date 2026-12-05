@@ -1,5 +1,7 @@
 # PaySim exploration refactor
 
+> **Cleanup note:** The archived exploration scripts were removed during cleanup. They were never tracked in Git; a copy exists only in the local backup at `../TrustFlow_backup`.
+
 ## Proposed structure
 
 ```text
