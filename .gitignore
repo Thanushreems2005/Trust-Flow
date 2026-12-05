@@ -46,7 +46,7 @@ htmlcov/
 Thumbs.db
 
 # Data (large / generated)
-data/
+/data/
 models/
 !data/**/.gitkeep
 !models/**/.gitkeep
