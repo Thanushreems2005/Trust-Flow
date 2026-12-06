@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.data.consolidated.account_analysis import (
+from src.data.paysim.account_analysis import (
     analyze_account_activity,
     analyze_account_connections,
     analyze_recipient_amounts,
@@ -12,20 +12,20 @@ from src.data.consolidated.account_analysis import (
     analyze_sender_recipient_novelty,
     analyze_velocity,
 )
-from src.data.consolidated.fraud_analysis import (
+from src.data.paysim.fraud_analysis import (
     analyze_flag_agreement,
     analyze_fraud_by_type,
 )
-from src.data.consolidated.temporal_analysis import (
+from src.data.paysim.temporal_analysis import (
     analyze_fraud_by_hour,
     analyze_hourly_transactions,
 )
-from src.data.consolidated.transaction_analysis import (
+from src.data.paysim.transaction_analysis import (
     analyze_amounts,
     analyze_balance_consistency,
 )
-from src.data.consolidated.paysim_io import dataset_path, project_root
-from src.data.consolidated.validation import audit_dataset, verify_dataset
+from src.data.paysim.paysim_io import dataset_path, project_root
+from src.data.paysim.validate_paysim_raw import audit_dataset, verify_dataset
 
 
 def sample_data() -> pd.DataFrame:
@@ -46,7 +46,7 @@ def sample_data() -> pd.DataFrame:
     return data
 
 
-class ConsolidatedAnalysisTests(unittest.TestCase):
+class PaysimAnalysisTests(unittest.TestCase):
     def test_amount_metrics_match_original_grouping_formulas(self) -> None:
         df = sample_data()
         results = analyze_amounts(df)
@@ -148,7 +148,7 @@ class ConsolidatedAnalysisTests(unittest.TestCase):
         self.assertEqual(result["sender_matches_amount"], 6)
         self.assertEqual(result["receiver_matches_amount"], 6)
 
-    def test_dataset_path_resolves_from_consolidated_package_to_project_root(self) -> None:
+    def test_dataset_path_resolves_from_paysim_package_to_project_root(self) -> None:
         root = project_root()
         self.assertEqual(root.name, "TrustFlow")
         self.assertEqual(dataset_path(), root / "data" / "raw" / "PS_20174392719_1491204439457_log.csv")

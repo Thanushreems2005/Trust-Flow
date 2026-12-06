@@ -10,7 +10,7 @@ if __package__:
     from .paysim_io import load_dataset
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from src.data.consolidated.paysim_io import load_dataset
+    from src.data.paysim.paysim_io import load_dataset
 
 
 AMOUNT_PERCENTILES = [0.25, 0.50, 0.75, 0.95, 0.99]

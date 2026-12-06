@@ -10,7 +10,7 @@ if __package__:
     from .paysim_io import dataset_path, iter_dataset_chunks
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    from src.data.consolidated.paysim_io import dataset_path, iter_dataset_chunks
+    from src.data.paysim.paysim_io import dataset_path, iter_dataset_chunks
 
 
 def inspect_dataset(path: str | Path | None = None, sample_rows: int = 5) -> dict[str, Any]:

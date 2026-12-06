@@ -196,11 +196,10 @@ TrustFlow/
 │   └── exploratory_analysis.ipynb
 ├── src/
 │   ├── data/
-│   │   └── consolidated/
+│   │   └── paysim/
 │   │       └── transaction_analysis.py
 │   ├── graph/
-│   │   ├── graph_builder.py
-│   │   └── graph_analysis.py
+│   │   └── graph_builder.py
 │   ├── features/
 │   ├── models/
 │   └── visualization/
@@ -449,7 +448,7 @@ Run commands from the project root directory.
 ### Run transaction analysis
 
 ```bash
-python -u src/data/consolidated/transaction_analysis.py
+python -u src/data/paysim/transaction_analysis.py
 ```
 
 This performs exploratory analysis of transaction amounts, transaction

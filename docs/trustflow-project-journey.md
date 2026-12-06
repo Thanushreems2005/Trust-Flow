@@ -22,7 +22,7 @@ CSV.
 
 ```text
 PaySim CSV
-  ├─> consolidated data analysis
+  ├─> PaySim data analysis
   └─> transaction graph and graph/temporal analysis
 
 Synthetic normal-history generator
@@ -43,7 +43,7 @@ documentation records 6,362,620 transactions, with fields such as transaction
 step, type, amount, origin and destination account IDs, balances, `isFraud`,
 and `isFlaggedFraud`.
 
-The consolidated loaders expect the source CSV at
+The PaySim loaders expect the source CSV at
 `data/raw/PS_20174392719_1491204439457_log.csv`.
 
 Two labels must be distinguished:
@@ -54,10 +54,10 @@ Two labels must be distinguished:
 Neither label means that an account takeover has been verified. TrustFlow's
 synthetic dataset introduces a separate `isATO` label for its ATO scenarios.
 
-### Consolidated analysis
+### PaySim analysis
 
 The original analysis work was organized into reusable modules under
-[`src/data/consolidated/`](../src/data/consolidated/). The refactor groups
+[`src/data/paysim/`](../src/data/paysim/). The refactor groups
 related calculations, shares dataset-loading code, and lets analysis
 functions accept DataFrames so calculations can be run independently.
 
@@ -75,19 +75,19 @@ The analysis covers:
 
 [`docs/data-analysis-refactor.md`](data-analysis-refactor.md) records the
 refactor's module mapping, calculation behavior, and verification details.
-[`tests/test_consolidated_data_analysis.py`](../tests/test_consolidated_data_analysis.py)
-contains unit tests for the consolidated calculations using deterministic
+[`tests/test_paysim_data_analysis.py`](../tests/test_paysim_data_analysis.py)
+contains unit tests for the PaySim calculations using deterministic
 test data.
 
 | File | Purpose |
 | --- | --- |
-| [`src/data/consolidated/__init__.py`](../src/data/consolidated/__init__.py) | Marks the consolidated Python package |
-| [`src/data/consolidated/paysim_io.py`](../src/data/consolidated/paysim_io.py) | Shared dataset path, selected-column loader, and chunk iterator |
-| [`src/data/consolidated/validation.py`](../src/data/consolidated/validation.py) | Dataset inspection, verification, and audit helpers |
-| [`src/data/consolidated/transaction_analysis.py`](../src/data/consolidated/transaction_analysis.py) | Amount, zero-amount, and balance-consistency calculations |
-| [`src/data/consolidated/fraud_analysis.py`](../src/data/consolidated/fraud_analysis.py) | Fraud labels, flags, transaction types, and associated accounts |
-| [`src/data/consolidated/temporal_analysis.py`](../src/data/consolidated/temporal_analysis.py) | Hourly transaction/fraud measures and sender-by-hour activity |
-| [`src/data/consolidated/account_analysis.py`](../src/data/consolidated/account_analysis.py) | Sender/recipient activity, connections, novelty, and velocity |
+| [`src/data/paysim/__init__.py`](../src/data/paysim/__init__.py) | Marks the PaySim Python package |
+| [`src/data/paysim/paysim_io.py`](../src/data/paysim/paysim_io.py) | Shared dataset path, selected-column loader, and chunk iterator |
+| [`src/data/paysim/validate_paysim_raw.py`](../src/data/paysim/validate_paysim_raw.py) | Dataset inspection, verification, and audit helpers |
+| [`src/data/paysim/transaction_analysis.py`](../src/data/paysim/transaction_analysis.py) | Amount, zero-amount, and balance-consistency calculations |
+| [`src/data/paysim/fraud_analysis.py`](../src/data/paysim/fraud_analysis.py) | Fraud labels, flags, transaction types, and associated accounts |
+| [`src/data/paysim/temporal_analysis.py`](../src/data/paysim/temporal_analysis.py) | Hourly transaction/fraud measures and sender-by-hour activity |
+| [`src/data/paysim/account_analysis.py`](../src/data/paysim/account_analysis.py) | Sender/recipient activity, connections, novelty, and velocity |
 
 ## 3. Transaction graph and temporal analysis
 
@@ -145,7 +145,7 @@ Key settings in
 - Transaction types and their sampling probabilities.
 - Shared input/output locations and validator expectations.
 
-[`src/data/synthetic/account_generator.py`](../src/data/synthetic/account_generator.py)
+[`src/data/synthetic/step01_generate_normal_histories.py`](../src/data/synthetic/step01_generate_normal_histories.py)
 generates the normal history and writes:
 
 ```text
@@ -156,13 +156,13 @@ The validated normal-history dataset contains **30,157 rows**. Its purpose is
 to provide per-account prior behaviour against which the active-period events
 can be compared.
 
-[`src/data/synthetic/validation.py`](../src/data/synthetic/validation.py)
+[`src/data/synthetic/validate_normal_histories.py`](../src/data/synthetic/validate_normal_histories.py)
 checks the generated normal history, including its expected time coverage,
 structure, account metadata, and generation expectations.
 
 ## 5. Synthetic ATO and lookalike scenarios
 
-[`src/data/synthetic/scenario_generator.py`](../src/data/synthetic/scenario_generator.py)
+[`src/data/synthetic/step02_generate_ato_scenarios.py`](../src/data/synthetic/step02_generate_ato_scenarios.py)
 uses the normal histories to create the active period and combine it with the
 normal rows. Its canonical output is:
 
@@ -219,23 +219,22 @@ These fields help construct and audit the dataset. In a model, the target and
 scenario/audit metadata must not be used as predictors. In particular,
 `isFraud` is not interchangeable with `isATO`.
 
-[`src/data/synthetic/scenario_validation.py`](../src/data/synthetic/scenario_validation.py)
+[`src/data/synthetic/validate_ato_dataset.py`](../src/data/synthetic/validate_ato_dataset.py)
 checks scenario counts, labels, event identities and ordering, account
 metadata, active-period coverage, recipient sampling and novelty, balance
 arithmetic and continuity, and background activity around ATO onset.
-[`src/data/synthetic/scenario_diagnostics.py`](../src/data/synthetic/scenario_diagnostics.py)
+[`src/data/synthetic/diagnose_ato_dataset.py`](../src/data/synthetic/diagnose_ato_dataset.py)
 produces additional diagnostic summaries for the generated scenarios.
 
 | File | Purpose |
 | --- | --- |
 | [`src/data/synthetic/__init__.py`](../src/data/synthetic/__init__.py) | Marks the synthetic-data Python package |
 | [`src/data/synthetic/config.py`](../src/data/synthetic/config.py) | Seed, account/step settings, transaction sampling, paths, and shared expectations |
-| [`src/data/synthetic/account_generator.py`](../src/data/synthetic/account_generator.py) | Generates the normal account histories |
-| [`src/data/synthetic/validation.py`](../src/data/synthetic/validation.py) | Validates the normal-history dataset |
-| [`src/data/synthetic/scenario_generator.py`](../src/data/synthetic/scenario_generator.py) | Generates ATO, lookalike, and background activity and combines it with history |
-| [`src/data/synthetic/scenario_validation.py`](../src/data/synthetic/scenario_validation.py) | Validates scenario counts, labels, ordering, metadata, recipients, and balances |
-| [`src/data/synthetic/scenario_diagnostics.py`](../src/data/synthetic/scenario_diagnostics.py) | Creates detailed scenario and behavior diagnostics |
-| [`src/data/synthetic/dataset_builder.py`](../src/data/synthetic/dataset_builder.py) | Currently empty; the active generation flow uses the two generators above |
+| [`src/data/synthetic/step01_generate_normal_histories.py`](../src/data/synthetic/step01_generate_normal_histories.py) | Generates the normal account histories |
+| [`src/data/synthetic/validate_normal_histories.py`](../src/data/synthetic/validate_normal_histories.py) | Validates the normal-history dataset |
+| [`src/data/synthetic/step02_generate_ato_scenarios.py`](../src/data/synthetic/step02_generate_ato_scenarios.py) | Generates ATO, lookalike, and background activity and combines it with history |
+| [`src/data/synthetic/validate_ato_dataset.py`](../src/data/synthetic/validate_ato_dataset.py) | Validates scenario counts, labels, ordering, metadata, recipients, and balances |
+| [`src/data/synthetic/diagnose_ato_dataset.py`](../src/data/synthetic/diagnose_ato_dataset.py) | Creates detailed scenario and behavior diagnostics |
 
 ## 6. Feature engineering
 
@@ -470,21 +469,21 @@ ignored by Git; regenerate them in dependency order.
 ### PaySim analysis
 
 ```powershell
-python -m src.data.consolidated.validation
-python -m src.data.consolidated.transaction_analysis
-python -m src.data.consolidated.fraud_analysis
-python -m src.data.consolidated.temporal_analysis
-python -m src.data.consolidated.account_analysis
+python -m src.data.paysim.validate_paysim_raw
+python -m src.data.paysim.transaction_analysis
+python -m src.data.paysim.fraud_analysis
+python -m src.data.paysim.temporal_analysis
+python -m src.data.paysim.account_analysis
 ```
 
 ### Synthetic dataset
 
 ```powershell
-python -m src.data.synthetic.account_generator
-python -m src.data.synthetic.validation
-python -m src.data.synthetic.scenario_generator
-python -m src.data.synthetic.scenario_validation
-python -m src.data.synthetic.scenario_diagnostics
+python -m src.data.synthetic.step01_generate_normal_histories
+python -m src.data.synthetic.validate_normal_histories
+python -m src.data.synthetic.step02_generate_ato_scenarios
+python -m src.data.synthetic.validate_ato_dataset
+python -m src.data.synthetic.diagnose_ato_dataset
 ```
 
 The scenario generator consumes the normal-history CSV, so the account
@@ -515,11 +514,8 @@ python -m src.feature_engineering.integrate_features
 
 ## 10. Repository files and generated data
 
-- [`src/data/synthetic/dataset_builder.py`](../src/data/synthetic/dataset_builder.py)
-  is currently an empty file. The implemented generation path is
-  `account_generator.py` followed by `scenario_generator.py`.
 - [`src/data/synthetic/__init__.py`](../src/data/synthetic/__init__.py),
-  [`src/data/consolidated/__init__.py`](../src/data/consolidated/__init__.py),
+  [`src/data/paysim/__init__.py`](../src/data/paysim/__init__.py),
   [`src/feature_engineering/__init__.py`](../src/feature_engineering/__init__.py),
   and [`src/graph/__init__.py`](../src/graph/__init__.py) are package markers.
 - The `.gitignore` rule `/data/` ignores repository-root data and generated
