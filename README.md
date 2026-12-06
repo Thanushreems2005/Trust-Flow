@@ -1,4 +1,4 @@
-# TrustFlow --- Graph-Based Financial Fraud Detection
+# TrustFlow --- Graph-Enhanced Fraud Detection Using Behavioural Analytics
 
 TrustFlow is a financial transaction analysis project for fraud and account-takeover detection. The current data layer covers PaySim analysis and a reproducible synthetic ATO dataset. Feature engineering has not been rebuilt yet.
 
