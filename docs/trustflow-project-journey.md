@@ -4,7 +4,7 @@
 
 This guide explains the work completed in TrustFlow so far, how the main
 datasets and code fit together, and how to describe the project accurately in
-an interview. It is an overview of the repository as it currently stands.
+an interview. It is an overview of the repository as it stood before the data-layer cleanup. See data-guide.md for the current state.
 
 ## 1. Project in one view
 

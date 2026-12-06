@@ -63,8 +63,7 @@ Run these commands from the repository root, using your virtual environment's Py
 
 ## Status
 
-- Data layer: done.
-- Feature engineering: not rebuilt yet.
+Data layer: validated and reproducible. Synthetic v1 is a baseline with known weaknesses (see docs/data-guide.md section 8). Synthetic v2 is planned. Feature engineering: not rebuilt yet.
 
 ## Tests
 
