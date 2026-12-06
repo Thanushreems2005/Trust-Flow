@@ -1,5 +1,7 @@
 # TrustFlow Project Journey
 
+> **Current documentation:** See [docs/data-guide.md](data-guide.md) for the maintained data guide. Sections marked historical describe code that has been removed.
+
 This guide explains the work completed in TrustFlow so far, how the main
 datasets and code fit together, and how to describe the project accurately in
 an interview. It is an overview of the repository as it currently stands.
@@ -90,6 +92,8 @@ test data.
 | [`src/data/paysim/account_analysis.py`](../src/data/paysim/account_analysis.py) | Sender/recipient activity, connections, novelty, and velocity |
 
 ## 3. Transaction graph and temporal analysis
+
+> **Historical: describes removed code.** See [docs/data-guide.md](data-guide.md) for the current data documentation.
 
 The graph track represents accounts and transactions as a directed network:
 
@@ -238,6 +242,8 @@ produces additional diagnostic summaries for the generated scenarios.
 
 ## 6. Feature engineering
 
+> **Historical: describes removed code.** See [docs/data-guide.md](data-guide.md) for the current data documentation.
+
 The feature builders read the canonical 34,987-row synthetic dataset. They
 calculate features using prior transaction history, with event ordering used
 to determine what was known before each transaction. The builders keep
@@ -382,6 +388,8 @@ The five generated CSVs are:
   expected initial-history missing values.
 
 ## 7. Feature integration
+
+> **Historical: describes removed code.** See [docs/data-guide.md](data-guide.md) for the current data documentation.
 
 [`src/feature_engineering/integrate_features.py`](../src/feature_engineering/integrate_features.py)
 joins the five feature datasets to the original synthetic transactions. It

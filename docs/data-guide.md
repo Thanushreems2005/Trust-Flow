@@ -62,6 +62,21 @@ Local path: `data/raw/PS_20174392719_1491204439457_log.csv`
 
 A row has sender history when the sender appeared in an earlier step. A row has recipient history when the recipient appeared in an earlier step.
 
+### Fraud and type distribution
+
+Fraud appears only in `CASH_OUT` (4,116 rows) and `TRANSFER` (4,097 rows). `CASH_IN`, `DEBIT`, and `PAYMENT` have zero fraud rows.
+
+| Type | Rows | Fraud rows |
+|---|---:|---:|
+| `CASH_IN` | 1,399,284 | 0 |
+| `CASH_OUT` | 2,237,500 | 4,116 |
+| `DEBIT` | 41,432 | 0 |
+| `PAYMENT` | 2,151,495 | 0 |
+| `TRANSFER` | 532,909 | 4,097 |
+| **Total** | **6,362,620** | **8,213** |
+
+There are 16 zero-amount rows. `isFlaggedFraud=1` also has 16 rows. The two sets do not overlap: no row is both zero-amount and flagged.
+
 ### Labels
 
 `isFraud` is PaySim's transaction-level fraud label. It is not an account-takeover label.
@@ -186,7 +201,7 @@ The diagnostic command writes no files by default. Add `--save` to write CSV rep
 - Recipient novelty gives almost no signal. 98.58% of normal-history rows go to a recipient the sender never paid before.
 - Velocity burst is easy. Normal history has at most 1 transaction per sender per step. The ATO burst uses 12.
 - Lookalike hard-negative rows are few. The file has only 80 legitimate lookalike rows.
-- Amount deviation overlaps normal behaviour. ATO amount-deviation rows are 2.50x the sender's normal median. Normal-history amounts reach p95 3.11x the sender's median. The ATO maximum is 19,143.20. The normal maximum is 50,000.
+- Amount deviation is a generator fingerprint. ATO amount-deviation rows target exactly 2.5x the sender's normal median, rounded up to cents. Normal-history amounts reach p95 3.11x the sender's median, and only 9.14% of normal-history rows (2,755 of 30,157) already exceed 2.5x. The ATO maximum is 19,143.20. The normal maximum is 50,000.
 - The synthetic graph is essentially random. Recipient choice is sampled, so graph structure is not realistic.
 - Report results per scenario. Aggregate scores can hide a weak scenario.
 
