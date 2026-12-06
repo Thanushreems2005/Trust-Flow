@@ -5,6 +5,8 @@
 # Used by: manual review after ATO generation; this module is not part of validation.
 """Comprehensive diagnostic investigation of the synthetic ATO dataset."""
 
+import argparse
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -56,20 +58,77 @@ SCENARIO_LABELS = ATO_LABELS | LEGITIMATE_LABELS
 TOLERANCE = 0.02
 
 
+# Hold the runtime choices and check tally for one diagnostic run.
+@dataclass
+class DiagnosticsOptions:
+    input_path: Path = DATASET_FILE
+    output_dir: Path = DIAGNOSTICS_DIR
+    save: bool = False
+    verbose: bool = False
+    passed_checks: int = 0
+    failed_checks: int = 0
+
+
+# Parse command-line options without running diagnostics.
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Run ATO dataset diagnostics.",
+    )
+    parser.add_argument(
+        "--save",
+        action="store_true",
+        help="Write CSV reports to the output directory.",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print the full diagnostic tables.",
+    )
+    parser.add_argument(
+        "--input",
+        type=Path,
+        default=DATASET_FILE,
+        dest="input_path",
+        help="Dataset CSV to inspect.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DIAGNOSTICS_DIR,
+        help="Directory for CSV reports when --save is used.",
+    )
+    args = parser.parse_args(argv)
+    return DiagnosticsOptions(
+        input_path=args.input_path,
+        output_dir=args.output_dir,
+        save=args.save,
+        verbose=args.verbose,
+    )
+
+
+# Print and tally one PASS/FAIL check.
+def report_check(options, passed, message):
+    if passed:
+        options.passed_checks += 1
+    else:
+        options.failed_checks += 1
+    print(f"{'PASS' if passed else 'FAIL'} - {message}")
+
+
 # =========================================================
 # LOAD DATA
 # =========================================================
 
 # Load and validate the combined dataset before running diagnostics.
-def load_dataset():
+def load_dataset(input_path=DATASET_FILE):
     # Fail with the expected path when the dataset is missing.
-    if not DATASET_FILE.exists():
+    if not input_path.exists():
         raise FileNotFoundError(
-            f"Synthetic dataset not found: {DATASET_FILE}"
+            f"Synthetic dataset not found: {input_path}"
         )
 
     # Read the combined synthetic dataset.
-    df = pd.read_csv(DATASET_FILE)
+    df = pd.read_csv(input_path)
 
     # Columns required by the diagnostic calculations.
     required_columns = {
@@ -216,13 +275,16 @@ def print_section(title):
     print("=" * 70)
 
 
-# Write a diagnostic DataFrame to the diagnostics folder.
-def save_report(dataframe, filename):
+# Write a diagnostic DataFrame to the selected output folder.
+def save_report(options, dataframe, filename):
+    if not options.save:
+        return
+
     # Create the diagnostics folder before writing reports.
-    DIAGNOSTICS_DIR.mkdir(parents=True, exist_ok=True)
+    options.output_dir.mkdir(parents=True, exist_ok=True)
 
     # Build the report path from the requested filename.
-    output_file = DIAGNOSTICS_DIR / filename
+    output_file = options.output_dir / filename
 
     # Write the report with its index so row labels are preserved.
     dataframe.to_csv(output_file, index=True)
@@ -258,53 +320,65 @@ def classify_dataset(df):
 # =========================================================
 
 # Print a high-level overview of the dataset.
-def investigate_dataset_overview(df):
+def investigate_dataset_overview(options, df):
     # Print the section heading.
     print_section("1. DATASET OVERVIEW")
 
-    # Report the total row count.
-    print(f"Total transactions: {len(df):,}")
-    # Report the number of columns.
-    print(f"Total columns: {len(df.columns)}")
-    # Count distinct senders.
-    print(f"Unique sender accounts: {df['nameOrig'].nunique():,}")
-    # Count distinct recipients.
-    print(f"Unique recipient accounts: {df['nameDest'].nunique():,}")
-    # Count distinct simulation steps.
-    print(f"Unique transaction steps: {df['step'].nunique():,}")
-    # Report the minimum and maximum step.
-    print(
-        f"Transaction step range: "
-        f"{df['step'].min()} - {df['step'].max()}"
-    )
+    if options.verbose:
+        # Report the total row count.
+        print(f"Total transactions: {len(df):,}")
+        # Report the number of columns.
+        print(f"Total columns: {len(df.columns)}")
+        # Count distinct senders.
+        print(f"Unique sender accounts: {df['nameOrig'].nunique():,}")
+        # Count distinct recipients.
+        print(f"Unique recipient accounts: {df['nameDest'].nunique():,}")
+        # Count distinct simulation steps.
+        print(f"Unique transaction steps: {df['step'].nunique():,}")
+        # Report the minimum and maximum step.
+        print(
+            f"Transaction step range: "
+            f"{df['step'].min()} - {df['step'].max()}"
+        )
 
-    # Show row counts for each dataset group.
-    print("\nTransaction counts by dataset group:")
-    print(df["dataset_group"].value_counts().to_string())
+        # Show row counts for each dataset group.
+        print("\nTransaction counts by dataset group:")
+        print(df["dataset_group"].value_counts().to_string())
 
-    # Show row counts for each scenario label.
-    print("\nTransaction counts by scenario:")
-    print(df["ato_scenario"].value_counts().to_string())
+        # Show row counts for each scenario label.
+        print("\nTransaction counts by scenario:")
+        print(df["ato_scenario"].value_counts().to_string())
 
-    # Show the DataFrame dtypes.
-    print("\nData types:")
-    print(df.dtypes.to_string())
+        # Show the DataFrame dtypes.
+        print("\nData types:")
+        print(df.dtypes.to_string())
 
-    # Report missing values when any exist.
-    print("\nMissing values:")
-    missing = df.isna().sum()
-    print(
-        missing[missing > 0].to_string()
-        if missing.any()
-        else "No missing values."
-    )
+        # Report missing values when any exist.
+        print("\nMissing values:")
+        missing = df.isna().sum()
+        print(
+            missing[missing > 0].to_string()
+            if missing.any()
+            else "No missing values."
+        )
 
-    # Count completely duplicated rows.
-    print("\nDuplicate complete rows:")
-    print(int(df.duplicated().sum()))
+        # Count completely duplicated rows.
+        print("\nDuplicate complete rows:")
+        print(int(df.duplicated().sum()))
 
-    # Note that no transaction identifier exists for duplicate checks.
-    print("\nDuplicate transaction identifiers are not available.")
+        # Note that no transaction identifier exists for duplicate checks.
+        print("\nDuplicate transaction identifiers are not available.")
+    else:
+        missing_count = int(df.isna().sum().sum())
+        print(
+            f"Rows: {len(df):,} | columns: {len(df.columns)} | "
+            f"senders: {df['nameOrig'].nunique():,} | "
+            f"recipients: {df['nameDest'].nunique():,} | "
+            f"steps: {df['step'].nunique():,} | "
+            f"range: {df['step'].min()}-{df['step'].max()} | "
+            f"missing: {missing_count:,} | "
+            f"duplicate rows: {int(df.duplicated().sum()):,}"
+        )
 
     # Build a column-level overview table for export.
     overview = pd.DataFrame({
@@ -319,7 +393,7 @@ def investigate_dataset_overview(df):
     })
 
     # Save the column overview report.
-    save_report(overview, "dataset_column_overview.csv")
+    save_report(options, overview, "dataset_column_overview.csv")
 
 
 # =========================================================
@@ -327,12 +401,9 @@ def investigate_dataset_overview(df):
 # =========================================================
 
 # Print transaction type and amount distributions.
-def investigate_transaction_distributions(df):
+def investigate_transaction_distributions(options, df):
     # Print the section heading.
     print_section("2. TRANSACTION DISTRIBUTIONS")
-
-    # Introduce the transaction-type table.
-    print("\nTransaction type distribution:")
 
     # Count transaction types within each dataset group.
     type_distribution = (
@@ -341,10 +412,10 @@ def investigate_transaction_distributions(df):
         .unstack(fill_value=0)
     )
 
-    print(type_distribution.to_string())
-
-    # Introduce the amount-statistics table.
-    print("\nTransaction amount statistics:")
+    if options.verbose:
+        # Introduce the transaction-type table.
+        print("\nTransaction type distribution:")
+        print(type_distribution.to_string())
 
     # Compute amount statistics for each dataset group.
     amount_statistics = (
@@ -359,10 +430,10 @@ def investigate_transaction_distributions(df):
         )
     )
 
-    print(amount_statistics.round(2).to_string())
-
-    # Introduce the amount-percentile table.
-    print("\nAmount percentiles by dataset group:")
+    if options.verbose:
+        # Introduce the amount-statistics table.
+        print("\nTransaction amount statistics:")
+        print(amount_statistics.round(2).to_string())
 
     # Collect percentile rows before building the table.
     percentile_rows = []
@@ -381,28 +452,50 @@ def investigate_transaction_distributions(df):
     # Build a DataFrame from the percentile rows.
     percentiles = pd.DataFrame(percentile_rows)
 
-    # Print a pivoted view with groups as columns.
-    print(
-        percentiles.pivot(
-            index="percentile",
-            columns="dataset_group",
-            values="amount",
-        ).round(2).to_string()
-    )
+    if options.verbose:
+        # Introduce the amount-percentile table.
+        print("\nAmount percentiles by dataset group:")
+        # Print a pivoted view with groups as columns.
+        print(
+            percentiles.pivot(
+                index="percentile",
+                columns="dataset_group",
+                values="amount",
+            ).round(2).to_string()
+        )
+    else:
+        group_counts = df.groupby("dataset_group").size().to_dict()
+        print(
+            f"Rows by group: {group_counts} | "
+            f"types: {df['type'].nunique()} | "
+            f"amount median: {df['amount'].median():.2f}"
+        )
 
     # Save the amount-statistics report.
-    save_report(amount_statistics, "transaction_amount_statistics.csv")
+    save_report(
+        options,
+        amount_statistics,
+        "transaction_amount_statistics.csv",
+    )
     # Save the transaction-type report.
-    save_report(type_distribution, "transaction_type_distribution.csv")
+    save_report(
+        options,
+        type_distribution,
+        "transaction_type_distribution.csv",
+    )
     # Save the amount-percentile report.
-    save_report(percentiles, "transaction_amount_percentiles.csv")
+    save_report(
+        options,
+        percentiles,
+        "transaction_amount_percentiles.csv",
+    )
 
     # Compare observed recipient classes with configured sampling rates.
-    investigate_recipient_sampling(df)
+    investigate_recipient_sampling(options, df)
 
 
 # Compare observed recipient-class rates with configured type rates.
-def investigate_recipient_sampling(df):
+def investigate_recipient_sampling(options, df):
     """Compare observed recipient-class rates with configured type rates."""
 
     print_section("RECIPIENT CLASS SAMPLING")
@@ -411,7 +504,11 @@ def investigate_recipient_sampling(df):
     expected_types = set(MERCHANT_RECIPIENT_PROBABILITIES)
     # Require the dataset types to match the configured types.
     if expected_types != set(df["type"].unique()):
-        print("FAIL - Recipient sampling types differ from configuration.")
+        report_check(
+            options,
+            False,
+            "Recipient sampling types differ from configuration.",
+        )
         return False
 
     # Use normal history as the baseline sample.
@@ -492,18 +589,19 @@ def investigate_recipient_sampling(df):
             # Keep the overall result false if any type fails.
             passed = passed and rate_passed
             # Print one PASS/FAIL line for this group and type.
-            print(
-                f"{'PASS' if rate_passed else 'FAIL'} - "
+            report_check(
+                options,
+                rate_passed,
                 f"{group_name} {transaction_type}: "
                 f"{observed_rate:.4%} observed, "
                 f"{expected_rate:.4%} expected, "
-                f"n={count}"
+                f"n={count}",
             )
 
     # Build a DataFrame from the sampling rows.
     report = pd.DataFrame(report_rows)
     # Save the recipient-sampling report.
-    save_report(report, "recipient_class_sampling.csv")
+    save_report(options, report, "recipient_class_sampling.csv")
     # Return the overall sampling result.
     return passed
 
@@ -513,7 +611,7 @@ def investigate_recipient_sampling(df):
 # =========================================================
 
 # Print velocity diagnostics for malicious and legitimate bursts.
-def investigate_velocity(df):
+def investigate_velocity(options, df):
     # Print the section heading.
     print_section("3. VELOCITY BURST DIAGNOSTICS")
 
@@ -539,25 +637,6 @@ def investigate_velocity(df):
         )
     )
 
-    # Introduce the account-level velocity table.
-    print("\nAccount-level velocity:")
-
-    # Print a compact summary of the velocity accounts.
-    print(
-        account_velocity.groupby(level=0)
-        .agg(
-            account_count=("transaction_count", "size"),
-            min_transactions=("transaction_count", "min"),
-            median_transactions=("transaction_count", "median"),
-            max_transactions=("transaction_count", "max"),
-            max_active_steps=("active_steps", "max"),
-        )
-        .to_string()
-    )
-
-    # Introduce the malicious velocity check.
-    print("\nATO velocity accounts with unexpected transaction counts:")
-
     # Select malicious velocity accounts.
     ato_velocity = account_velocity.loc[
         account_velocity.index.get_level_values(0) == "ato"
@@ -568,27 +647,53 @@ def investigate_velocity(df):
         ato_velocity["transaction_count"] != 12
     ]
 
-    # Print unexpected accounts, or a clear success message.
-    print(
-        unexpected.to_string()
-        if not unexpected.empty
-        else "None. All ATO velocity accounts have 12 transactions."
-    )
-
-    # Introduce the legitimate velocity table.
-    print("\nLegitimate velocity accounts:")
-
     # Select legitimate velocity accounts.
     legitimate_velocity = account_velocity.loc[
         account_velocity.index.get_level_values(0)
         == "legitimate_lookalike"
     ]
 
-    # Print the legitimate velocity accounts.
-    print(legitimate_velocity.to_string())
+    if options.verbose:
+        # Introduce the account-level velocity table.
+        print("\nAccount-level velocity:")
+
+        # Print a compact summary of the velocity accounts.
+        print(
+            account_velocity.groupby(level=0)
+            .agg(
+                account_count=("transaction_count", "size"),
+                min_transactions=("transaction_count", "min"),
+                median_transactions=("transaction_count", "median"),
+                max_transactions=("transaction_count", "max"),
+                max_active_steps=("active_steps", "max"),
+            )
+            .to_string()
+        )
+
+        # Introduce the malicious velocity check.
+        print("\nATO velocity accounts with unexpected transaction counts:")
+
+        # Print unexpected accounts, or a clear success message.
+        print(
+            unexpected.to_string()
+            if not unexpected.empty
+            else "None. All ATO velocity accounts have 12 transactions."
+        )
+
+        # Introduce the legitimate velocity table.
+        print("\nLegitimate velocity accounts:")
+
+        # Print the legitimate velocity accounts.
+        print(legitimate_velocity.to_string())
+    else:
+        print(
+            f"ATO accounts: {len(ato_velocity)} | "
+            f"unexpected transaction counts: {len(unexpected)} | "
+            f"legitimate accounts: {len(legitimate_velocity)}"
+        )
 
     # Save the account-velocity report.
-    save_report(account_velocity, "account_velocity_diagnostics.csv")
+    save_report(options, account_velocity, "account_velocity_diagnostics.csv")
 
 
 # =========================================================
@@ -596,7 +701,7 @@ def investigate_velocity(df):
 # =========================================================
 
 # Print amount-deviation diagnostics for ATO and legitimate large amounts.
-def investigate_amount_deviation(df):
+def investigate_amount_deviation(options, df):
     # Print the section heading.
     print_section("4. AMOUNT DEVIATION DIAGNOSTICS")
 
@@ -635,47 +740,61 @@ def investigate_amount_deviation(df):
         relevant["amount"] / relevant["historical_max"]
     )
 
-    # Introduce the amount-ratio comparison.
-    print("\nAmount deviation comparison:")
-
-    # Print ratio summaries for each dataset group.
-    print(
-        relevant.groupby("dataset_group")["amount_ratio"]
-        .agg(
-            count="count",
-            minimum="min",
-            median="median",
-            maximum="max",
-        )
-        .round(4)
-        .to_string()
-    )
-
-    # Introduce the ATO amount-deviation failure check.
-    print("\nATO amount deviations below 2.5x:")
-
     # Find ATO rows below the 2.5x minimum ratio.
     failures = relevant[
         (relevant["dataset_group"] == "ato")
         & (relevant["amount_ratio"] < 2.5 - 1e-10)
     ]
 
-    # Print failures, or a clear success message.
-    print(
-        failures[
-            [
-                "nameOrig",
-                "amount",
-                "historical_median",
-                "amount_ratio",
-            ]
-        ].to_string(index=False)
-        if not failures.empty
-        else "None."
-    )
+    if options.verbose:
+        # Introduce the amount-ratio comparison.
+        print("\nAmount deviation comparison:")
+
+        # Print ratio summaries for each dataset group.
+        print(
+            relevant.groupby("dataset_group")["amount_ratio"]
+            .agg(
+                count="count",
+                minimum="min",
+                median="median",
+                maximum="max",
+            )
+            .round(4)
+            .to_string()
+        )
+
+        # Introduce the ATO amount-deviation failure check.
+        print("\nATO amount deviations below 2.5x:")
+
+        # Print failures, or a clear success message.
+        print(
+            failures[
+                [
+                    "nameOrig",
+                    "amount",
+                    "historical_median",
+                    "amount_ratio",
+                ]
+            ].to_string(index=False)
+            if not failures.empty
+            else "None."
+        )
+    else:
+        ato_ratios = relevant.loc[
+            relevant["dataset_group"] == "ato",
+            "amount_ratio",
+        ]
+        median_ratio = (
+            ato_ratios.median() if not ato_ratios.empty else np.nan
+        )
+        print(
+            f"ATO rows: {len(ato_ratios)} | "
+            f"below 2.5x: {len(failures)} | "
+            f"median ratio: {median_ratio:.4f}"
+        )
 
     # Save the amount-deviation report.
-    save_report(relevant, "amount_deviation_diagnostics.csv")
+    save_report(options, relevant, "amount_deviation_diagnostics.csv")
 
 
 # =========================================================
@@ -683,7 +802,7 @@ def investigate_amount_deviation(df):
 # =========================================================
 
 # Print recipient-familiarity diagnostics for novelty scenarios.
-def investigate_unfamiliar_recipients(df):
+def investigate_unfamiliar_recipients(options, df):
     # Print the section heading.
     print_section("5. UNFAMILIAR RECIPIENT DIAGNOSTICS")
 
@@ -747,31 +866,48 @@ def investigate_unfamiliar_recipients(df):
         * 100
     )
 
-    # Introduce the recipient-familiarity comparison.
-    print("\nRecipient familiarity comparison:")
-    print(summary.round(2).to_string())
+    if options.verbose:
+        # Introduce the recipient-familiarity comparison.
+        print("\nRecipient familiarity comparison:")
+        print(summary.round(2).to_string())
 
-    # Explain what the novelty check compares against.
-    print(
-        "\nATO unfamiliar-recipient and legitimate-new-recipient events "
-        "are checked against all earlier events for that sender."
-    )
+        # Explain what the novelty check compares against.
+        print(
+            "\nATO unfamiliar-recipient and legitimate-new-recipient events "
+            "are checked against all earlier events for that sender."
+        )
+    else:
+        for group, row in summary.iterrows():
+            print(
+                f"{group}: rows={int(row['transactions'])} | "
+                f"unseen={int(row['previously_unseen'])} "
+                f"({row['unseen_percentage']:.2f}%)"
+            )
 
     # Find selected rows whose recipient was already seen.
     failures = relevant[
         relevant["recipient_seen_before_event"]
     ]
     # Print the pass/fail result with the violation count.
-    print(
-        f"{'PASS' if failures.empty else 'FAIL'} - "
-        f"No selected recipient was previously used at its event position "
-        f"({len(failures)} violations)"
+    report_check(
+        options,
+        failures.empty,
+        "No selected recipient was previously used at its event position "
+        f"({len(failures)} violations)",
     )
 
     # Save the summary report.
-    save_report(summary, "recipient_familiarity_summary.csv")
+    save_report(
+        options,
+        summary,
+        "recipient_familiarity_summary.csv",
+    )
     # Save the row-level familiarity report.
-    save_report(relevant, "recipient_familiarity_transactions.csv")
+    save_report(
+        options,
+        relevant,
+        "recipient_familiarity_transactions.csv",
+    )
 
 
 # =========================================================
@@ -779,7 +915,7 @@ def investigate_unfamiliar_recipients(df):
 # =========================================================
 
 # Print transaction-type deviation diagnostics.
-def investigate_transaction_type_deviation(df):
+def investigate_transaction_type_deviation(options, df):
     # Print the section heading.
     print_section("6. TRANSACTION TYPE DEVIATION")
 
@@ -837,32 +973,51 @@ def investigate_transaction_type_deviation(df):
     # Build a DataFrame from the comparison rows.
     result_df = pd.DataFrame(results)
 
-    # Introduce the detailed type comparison.
-    print("\nGenerated transaction types versus historical frequencies:")
+    if options.verbose:
+        # Introduce the detailed type comparison.
+        print("\nGenerated transaction types versus historical frequencies:")
 
-    # Print the detailed rows, or a no-results message.
-    print(
-        result_df.to_string(index=False)
-        if not result_df.empty
-        else "No results."
-    )
-
-    # Introduce the grouped type summary.
-    print("\nScenario group summary:")
-
-    # Print the summary only when there are rows.
-    if not result_df.empty:
-        # Sum historical and generated counts by group and type.
+        # Print the detailed rows, or a no-results message.
         print(
-            result_df.groupby(
-                ["dataset_group", "transaction_type"]
-            )[["historical_count", "generated_count"]]
-            .sum()
-            .to_string()
+            result_df.to_string(index=False)
+            if not result_df.empty
+            else "No results."
+        )
+
+        # Introduce the grouped type summary.
+        print("\nScenario group summary:")
+
+        # Print the summary only when there are rows.
+        if not result_df.empty:
+            # Sum historical and generated counts by group and type.
+            print(
+                result_df.groupby(
+                    ["dataset_group", "transaction_type"]
+                )[["historical_count", "generated_count"]]
+                .sum()
+                .to_string()
+            )
+    else:
+        if result_df.empty:
+            compared_accounts = 0
+            never_used = 0
+        else:
+            compared_accounts = result_df["nameOrig"].nunique()
+            never_used = int(
+                result_df["historical_count"].eq(0).sum()
+            )
+        print(
+            f"Rows: {len(result_df)} | "
+            f"accounts: {compared_accounts} | "
+            f"never-used-before rows: {never_used}"
         )
 
     # Save the type-deviation report.
-    save_report(result_df, "transaction_type_deviation_diagnostics.csv")
+    save_report(
+        options,
+        result_df,
+        "transaction_type_deviation_diagnostics.csv",
+    )
 
 
 # =========================================================
@@ -870,7 +1025,7 @@ def investigate_transaction_type_deviation(df):
 # =========================================================
 
 # Compare legitimate lookalikes with malicious and normal rows.
-def investigate_legitimate_lookalikes(df):
+def investigate_legitimate_lookalikes(options, df):
     # Print the section heading.
     print_section("7. LEGITIMATE LOOKALIKE INVESTIGATION")
 
@@ -880,13 +1035,6 @@ def investigate_legitimate_lookalikes(df):
     ato = df[df["dataset_group"] == "ato"]
     # Select normal-history rows.
     normal = df[df["dataset_group"] == "normal_history"]
-
-    # Introduce dataset-group counts.
-    print("\nTransaction counts:")
-    print(df.groupby("dataset_group").size().to_string())
-
-    # Introduce amount comparisons across groups.
-    print("\nATO versus legitimate transaction statistics:")
 
     # Build a side-by-side amount description table.
     comparison = pd.concat(
@@ -898,25 +1046,43 @@ def investigate_legitimate_lookalikes(df):
         axis=1,
     )
 
-    # Print the comparison with rounded values.
-    print(comparison.round(2).to_string())
+    if options.verbose:
+        # Introduce dataset-group counts.
+        print("\nTransaction counts:")
+        print(df.groupby("dataset_group").size().to_string())
 
-    # Introduce the legitimate scenario distribution.
-    print("\nLegitimate scenario distribution:")
-    print(legitimate["ato_scenario"].value_counts().to_string())
+        # Introduce amount comparisons across groups.
+        print("\nATO versus legitimate transaction statistics:")
 
-    # Introduce the malicious scenario distribution.
-    print("\nATO scenario distribution:")
-    print(ato["ato_scenario"].value_counts().to_string())
+        # Print the comparison with rounded values.
+        print(comparison.round(2).to_string())
 
-    # Clarify that these comparisons are descriptive, not model performance.
-    print(
-        "\nImportant: these are descriptive comparisons, "
-        "not a measure of model detection performance."
-    )
+        # Introduce the legitimate scenario distribution.
+        print("\nLegitimate scenario distribution:")
+        print(legitimate["ato_scenario"].value_counts().to_string())
+
+        # Introduce the malicious scenario distribution.
+        print("\nATO scenario distribution:")
+        print(ato["ato_scenario"].value_counts().to_string())
+
+        # Clarify that these comparisons are descriptive, not model performance.
+        print(
+            "\nImportant: these are descriptive comparisons, "
+            "not a measure of model detection performance."
+        )
+    else:
+        print(
+            f"Rows by group: {df.groupby('dataset_group').size().to_dict()} | "
+            f"legitimate scenarios: "
+            f"{legitimate['ato_scenario'].value_counts().to_dict()}"
+        )
 
     # Save the group comparison report.
-    save_report(comparison, "ato_legitimate_normal_comparison.csv")
+    save_report(
+        options,
+        comparison,
+        "ato_legitimate_normal_comparison.csv",
+    )
 
 
 # =========================================================
@@ -924,7 +1090,7 @@ def investigate_legitimate_lookalikes(df):
 # =========================================================
 
 # Print balance-integrity checks.
-def investigate_balance_integrity(df):
+def investigate_balance_integrity(options, df):
     # Print the section heading.
     print_section("8. BALANCE INTEGRITY")
 
@@ -986,7 +1152,7 @@ def investigate_balance_integrity(df):
             ) + ".csv"
 
             # Save the offending-row report.
-            save_report(rows, filename)
+            save_report(options, rows, filename)
 
 
 # =========================================================
@@ -1209,7 +1375,7 @@ def build_account_balance_ledger(df):
 
 
 # Print balance-continuity diagnostics.
-def investigate_balance_continuity(df):
+def investigate_balance_continuity(options, df):
     # Print the section heading.
     print_section("9. BALANCE CONTINUITY")
 
@@ -1225,44 +1391,52 @@ def investigate_balance_continuity(df):
     # Report recipient mismatch count.
     print(f"Recipient continuity mismatches: {len(recipient_errors):,}")
 
-    # Report sender success when there are no mismatches.
-    if sender_errors.empty:
-        # Print the sender pass result.
-        print("PASS - All sender balances are continuous.")
-    # Otherwise report sender failure and a preview.
-    else:
-        # Print the sender failure result.
-        print("FAIL - Sender balance continuity issues found.")
-        # Introduce the sender mismatch preview.
-        print("\nFirst 10 sender mismatches:")
-        # Print the first ten sender mismatches.
-        print(sender_errors.head(10).to_string(index=False))
+    # Print the sender pass/fail result.
+    report_check(
+        options,
+        sender_errors.empty,
+        "All sender balances are continuous."
+        if sender_errors.empty
+        else "Sender balance continuity issues found.",
+    )
+    # Print the sender preview and save the report when needed.
+    if not sender_errors.empty:
+        if options.verbose:
+            # Introduce the sender mismatch preview.
+            print("\nFirst 10 sender mismatches:")
+            # Print the first ten sender mismatches.
+            print(sender_errors.head(10).to_string(index=False))
         # Save the full sender mismatch report.
         save_report(
+            options,
             sender_errors,
             "sender_balance_continuity_errors.csv",
         )
 
-    # Report recipient success when there are no mismatches.
-    if recipient_errors.empty:
-        # Print the recipient pass result.
-        print("PASS - All recipient balances are continuous.")
-    # Otherwise report recipient failure and a preview.
-    else:
-        # Print the recipient failure result.
-        print("FAIL - Recipient balance continuity issues found.")
-        # Introduce the recipient mismatch preview.
-        print("\nFirst 10 recipient mismatches:")
-        # Print the first ten recipient mismatches.
-        print(recipient_errors.head(10).to_string(index=False))
+    # Print the recipient pass/fail result.
+    report_check(
+        options,
+        recipient_errors.empty,
+        "All recipient balances are continuous."
+        if recipient_errors.empty
+        else "Recipient balance continuity issues found.",
+    )
+    # Print the recipient preview and save the report when needed.
+    if not recipient_errors.empty:
+        if options.verbose:
+            # Introduce the recipient mismatch preview.
+            print("\nFirst 10 recipient mismatches:")
+            # Print the first ten recipient mismatches.
+            print(recipient_errors.head(10).to_string(index=False))
         # Save the full recipient mismatch report.
         save_report(
+            options,
             recipient_errors,
             "recipient_balance_continuity_errors.csv",
         )
 
     # Save the account balance summary.
-    save_report(account_summary, "account_balance_summary.csv")
+    save_report(options, account_summary, "account_balance_summary.csv")
 
     # Return the account summary for reuse.
     return account_summary
@@ -1273,7 +1447,7 @@ def investigate_balance_continuity(df):
 # =========================================================
 
 # Print account-level balance summaries.
-def investigate_account_balances(df):
+def investigate_account_balances(options, df):
     # Print the section heading.
     print_section("10. ACCOUNT-LEVEL BALANCE SUMMARY")
 
@@ -1281,45 +1455,56 @@ def investigate_account_balances(df):
     # incoming and outgoing transactions.
     _, _, account_summary = build_account_balance_ledger(df)
 
-    # Introduce the lowest-balance accounts.
-    print("\nAccounts with the lowest final balances:")
-    # Print the ten accounts with the lowest final balances.
-    print(
-        account_summary.sort_values("final_balance")
-        .head(10)
-        .round(2)
-        .to_string()
-    )
+    if options.verbose:
+        # Introduce the lowest-balance accounts.
+        print("\nAccounts with the lowest final balances:")
+        # Print the ten accounts with the lowest final balances.
+        print(
+            account_summary.sort_values("final_balance")
+            .head(10)
+            .round(2)
+            .to_string()
+        )
 
-    # Introduce transaction-count statistics.
-    print("\nAccount transaction-count statistics:")
-    # Print the transaction-count distribution.
-    print(
-        account_summary["transaction_count"]
-        .describe()
-        .to_string()
-    )
+        # Introduce transaction-count statistics.
+        print("\nAccount transaction-count statistics:")
+        # Print the transaction-count distribution.
+        print(
+            account_summary["transaction_count"]
+            .describe()
+            .to_string()
+        )
 
-    # Introduce balance statistics.
-    print("\nAccount balance statistics:")
-    # Print statistics for initial, minimum, and final balances.
-    print(
-        account_summary[
-            [
-                "initial_balance",
-                "minimum_balance",
-                "final_balance",
-            ]
-        ].describe().round(2).to_string()
-    )
+        # Introduce balance statistics.
+        print("\nAccount balance statistics:")
+        # Print statistics for initial, minimum, and final balances.
+        print(
+            account_summary[
+                [
+                    "initial_balance",
+                    "minimum_balance",
+                    "final_balance",
+                ]
+            ].describe().round(2).to_string()
+        )
+    else:
+        counts = account_summary["transaction_count"]
+        print(
+            f"Accounts: {len(account_summary):,} | "
+            f"transactions min/median/max: "
+            f"{int(counts.min())}/{counts.median():.1f}/"
+            f"{int(counts.max())} | "
+            f"minimum final balance: "
+            f"{account_summary['final_balance'].min():.2f}"
+        )
 
     # This is a separate report from the ledger report created in
     # section 9; both use the same reconstructed balances.
-    save_report(account_summary, "account_balance_summary.csv")
+    save_report(options, account_summary, "account_balance_summary.csv")
 
 
 # Audit active-period background activity and ATO onset cutoffs.
-def investigate_background_activity(df):
+def investigate_background_activity(options, df):
     """Audit active-period ordinary activity and ATO onset cutoffs."""
 
     # Print the section heading.
@@ -1373,7 +1558,7 @@ def investigate_background_activity(df):
     # Print one PASS/FAIL line per check.
     for name, passed in checks.items():
         # Print the check result.
-        print(f"{'PASS' if passed else 'FAIL'} - {name}")
+        report_check(options, passed, name)
 
     # All background checks must pass.
     return all(checks.values())
@@ -1384,7 +1569,7 @@ def investigate_background_activity(df):
 # =========================================================
 
 # Print temporal distribution diagnostics.
-def investigate_temporal_distribution(df):
+def investigate_temporal_distribution(options, df):
     # Print the section heading.
     print_section("11. TEMPORAL DISTRIBUTION")
 
@@ -1395,27 +1580,6 @@ def investigate_temporal_distribution(df):
         .unstack(fill_value=0)
     )
 
-    # Introduce per-step transaction statistics.
-    print("\nTransactions per step:")
-    # Print the per-step distribution summary.
-    print(temporal.describe().round(2).to_string())
-
-    # Introduce the busiest ATO steps.
-    print("\nSteps with highest ATO transaction counts:")
-
-    # Print the busiest ATO steps only when ATO rows exist.
-    if "ato" in temporal.columns:
-        # Print the top ATO steps.
-        print(
-            temporal["ato"]
-            .sort_values(ascending=False)
-            .head(15)
-            .to_string()
-        )
-
-    # Introduce the scenario-only per-step table.
-    print("\nScenario transactions per step:")
-
     # Count non-normal rows per step and group.
     scenario_temporal = (
         df[df["dataset_group"] != "normal_history"]
@@ -1424,13 +1588,54 @@ def investigate_temporal_distribution(df):
         .unstack(fill_value=0)
     )
 
-    # Print the scenario temporal table.
-    print(scenario_temporal.to_string())
+    if options.verbose:
+        # Introduce per-step transaction statistics.
+        print("\nTransactions per step:")
+        # Print the per-step distribution summary.
+        print(temporal.describe().round(2).to_string())
+
+        # Introduce the busiest ATO steps.
+        print("\nSteps with highest ATO transaction counts:")
+
+        # Print the busiest ATO steps only when ATO rows exist.
+        if "ato" in temporal.columns:
+            # Print the top ATO steps.
+            print(
+                temporal["ato"]
+                .sort_values(ascending=False)
+                .head(15)
+                .to_string()
+            )
+
+        # Introduce the scenario-only per-step table.
+        print("\nScenario transactions per step:")
+
+        # Print the scenario temporal table.
+        print(scenario_temporal.to_string())
+    else:
+        max_ato = (
+            int(temporal["ato"].max())
+            if "ato" in temporal.columns
+            else 0
+        )
+        print(
+            f"Steps: {len(temporal)} | "
+            f"max ATO rows per step: {max_ato} | "
+            f"scenario steps: {len(scenario_temporal)}"
+        )
 
     # Save the temporal distribution report.
-    save_report(temporal, "temporal_transaction_distribution.csv")
+    save_report(
+        options,
+        temporal,
+        "temporal_transaction_distribution.csv",
+    )
     # Save the scenario temporal report.
-    save_report(scenario_temporal, "scenario_temporal_distribution.csv")
+    save_report(
+        options,
+        scenario_temporal,
+        "scenario_temporal_distribution.csv",
+    )
 
 
 # =========================================================
@@ -1438,7 +1643,7 @@ def investigate_temporal_distribution(df):
 # =========================================================
 
 # Print label and metadata consistency checks.
-def investigate_label_consistency(df):
+def investigate_label_consistency(options, df):
     # Print the section heading.
     print_section("12. LABEL AND METADATA CONSISTENCY")
 
@@ -1528,7 +1733,7 @@ def investigate_label_consistency(df):
     # Print one PASS/FAIL line per check.
     for name, passed in checks.items():
         # Print the check result.
-        print(f"{'PASS' if passed else 'FAIL'} - {name}")
+        report_check(options, passed, name)
 
 
 # =========================================================
@@ -1536,38 +1741,52 @@ def investigate_label_consistency(df):
 # =========================================================
 
 # Print a final investigation summary.
-def print_investigation_summary(df):
+def print_investigation_summary(options, df):
     # Print the section heading.
     print_section("13. FINAL INVESTIGATION SUMMARY")
 
-    # Report the total dataset size.
-    print(f"Total transactions: {len(df):,}")
+    if options.verbose:
+        # Report the total dataset size.
+        print(f"Total transactions: {len(df):,}")
 
-    # Report the normal-history row count.
-    print(
-        f"Normal history: "
-        f"{(df['dataset_group'] == 'normal_history').sum():,}"
-    )
+        # Report the normal-history row count.
+        print(
+            f"Normal history: "
+            f"{(df['dataset_group'] == 'normal_history').sum():,}"
+        )
 
-    # Report the malicious row count.
-    print(
-        f"ATO transactions: "
-        f"{(df['dataset_group'] == 'ato').sum():,}"
-    )
+        # Report the malicious row count.
+        print(
+            f"ATO transactions: "
+            f"{(df['dataset_group'] == 'ato').sum():,}"
+        )
 
-    # Report the legitimate lookalike row count.
-    print(
-        f"Legitimate lookalikes: "
-        f"{(df['dataset_group'] == 'legitimate_lookalike').sum():,}"
-    )
+        # Report the legitimate lookalike row count.
+        print(
+            f"Legitimate lookalikes: "
+            f"{(df['dataset_group'] == 'legitimate_lookalike').sum():,}"
+        )
 
-    # Report distinct senders.
-    print(f"Unique sender accounts: {df['nameOrig'].nunique():,}")
-    # Report distinct recipients.
-    print(f"Unique recipient accounts: {df['nameDest'].nunique():,}")
+        # Report distinct senders.
+        print(f"Unique sender accounts: {df['nameOrig'].nunique():,}")
+        # Report distinct recipients.
+        print(f"Unique recipient accounts: {df['nameDest'].nunique():,}")
+    else:
+        print(
+            f"Totals: transactions={len(df):,} | "
+            f"normal={(df['dataset_group'] == 'normal_history').sum():,} | "
+            f"ATO={(df['dataset_group'] == 'ato').sum():,} | "
+            f"legitimate="
+            f"{(df['dataset_group'] == 'legitimate_lookalike').sum():,} | "
+            f"senders={df['nameOrig'].nunique():,} | "
+            f"recipients={df['nameDest'].nunique():,}"
+        )
 
     # Report where diagnostic reports are saved.
-    print(f"Diagnostic reports directory: {DIAGNOSTICS_DIR}")
+    if options.save:
+        print(f"Diagnostic reports directory: {options.output_dir}")
+    else:
+        print("Reports: not written (use --save).")
 
     # Remind the reader that diagnostics do not decide readiness by themselves.
     print(
@@ -1581,12 +1800,9 @@ def print_investigation_summary(df):
 # =========================================================
 
 # Run every diagnostic section in order.
-def main():
-    # Ensure the diagnostics output folder exists.
-    DIAGNOSTICS_DIR.mkdir(parents=True, exist_ok=True)
-
+def run_diagnostics(options):
     # Load and validate the dataset once.
-    df = load_dataset()
+    df = load_dataset(options.input_path)
 
     # Create a descriptive group label for investigation.
     df["dataset_group"] = classify_dataset(df)
@@ -1597,33 +1813,46 @@ def main():
     print("=" * 70)
 
     # Run the dataset overview section.
-    investigate_dataset_overview(df)
+    investigate_dataset_overview(options, df)
     # Run the transaction-distribution section.
-    investigate_transaction_distributions(df)
+    investigate_transaction_distributions(options, df)
     # Run the velocity section.
-    investigate_velocity(df)
+    investigate_velocity(options, df)
     # Run the amount-deviation section.
-    investigate_amount_deviation(df)
+    investigate_amount_deviation(options, df)
     # Run the unfamiliar-recipient section.
-    investigate_unfamiliar_recipients(df)
+    investigate_unfamiliar_recipients(options, df)
     # Run the transaction-type section.
-    investigate_transaction_type_deviation(df)
+    investigate_transaction_type_deviation(options, df)
     # Run the legitimate-lookalike section.
-    investigate_legitimate_lookalikes(df)
+    investigate_legitimate_lookalikes(options, df)
     # Run the balance-integrity section.
-    investigate_balance_integrity(df)
+    investigate_balance_integrity(options, df)
     # Run the balance-continuity section.
-    investigate_balance_continuity(df)
+    investigate_balance_continuity(options, df)
     # Run the account-balance section.
-    investigate_account_balances(df)
+    investigate_account_balances(options, df)
     # Run the background-activity section.
-    investigate_background_activity(df)
+    investigate_background_activity(options, df)
     # Run the temporal-distribution section.
-    investigate_temporal_distribution(df)
+    investigate_temporal_distribution(options, df)
     # Run the label-consistency section.
-    investigate_label_consistency(df)
+    investigate_label_consistency(options, df)
     # Print the final investigation summary.
-    print_investigation_summary(df)
+    print_investigation_summary(options, df)
+
+    # End default mode with the PASS/FAIL tally.
+    if not options.verbose:
+        print(
+            f"\nChecks: {options.passed_checks} PASS, "
+            f"{options.failed_checks} FAIL"
+        )
+
+
+# Parse options and run diagnostics when invoked as a script.
+def main(argv=None):
+    options = parse_args(argv)
+    run_diagnostics(options)
 
 
 # Run diagnostics only when this file is executed directly.
