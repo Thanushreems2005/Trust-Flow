@@ -1,0 +1,386 @@
+# Purpose: Test synthetic v2 ATO scenario helpers, shapes, and validation guards.
+# Inputs: Small hand-built fixtures and deterministic random seeds.
+# Outputs: Unit-test pass/fail results.
+# How to run: python -m unittest tests.test_synthetic_v2_ato -v
+# Used by: the full project test suite and the Round V2-3a acceptance run.
+
+# Use the standard library test framework already used by the project.
+import unittest
+
+# Use a seeded random source for deterministic helper tests.
+import random
+
+# Build small validation fixtures with pandas.
+import pandas as pd
+
+# Import the shared constants used by the assertions.
+from src.data.synthetic_v2.config import (
+    CUSTOMER_ZIPF_EXPONENT,
+    MAX_TRANSACTION_AMOUNT,
+    MERCHANT_ZIPF_EXPONENT,
+    MIN_TRANSACTION_AMOUNT,
+    MIXED_SIGNAL_PAIRS,
+    OUTPUT_COLUMNS,
+    TEST_END,
+    TEST_START,
+    VALIDATION_END,
+    VALIDATION_START,
+    VALIDATION_COHORT_SHARE,
+)
+
+# Import the canonical account pools and the sampler builder.
+from src.data.synthetic_v2.step01_generate_normal_histories import (
+    _build_sampler,
+    generate_accounts,
+)
+
+# Import the ATO helpers under test.
+from src.data.synthetic_v2.step02_generate_ato_scenarios import (
+    _distribute_count,
+    _hour_is_outside,
+    _lognormal_ratio_amount,
+    _normal_amount,
+    _ratio_amount,
+    _sample_off_hours_steps,
+    _split_selected_accounts,
+    _steps_from_counts,
+    build_summary,
+    generate_ato_account_events,
+    generate_lookalike_account_events,
+    shuffle_events_within_steps,
+    window_label_for_step,
+)
+
+# Import the structural validator helper under test.
+from src.data.synthetic_v2.validate_ato_dataset import structural_errors
+
+
+# Build one simple profile used by helper tests.
+def _profile():
+    # Return a profile with a fixed home window and amount spread.
+    return {
+        "customer_id": "C000001",
+        "primary_type": "PAYMENT",
+        "amount_median": 1_000.0,
+        "amount_sigma": 0.50,
+        "home_window_start": 0,
+        "home_window_length": 8,
+        "new_recipient_prob": 0.20,
+        "favourite_recipients": ["M00001", "M00002"],
+    }
+
+
+# Build one mutable recipient state used by helper tests.
+def _state():
+    # Return a state with fixed favourites and no prior seen recipients.
+    return {
+        "favourites": ["M00001", "M00002"],
+        "seen": set(),
+    }
+
+
+# Build one small structural fixture with history and one ATO row.
+def _make_small_combined():
+    # Define a shared set of valid row fields.
+    base = {
+        "type": "PAYMENT",
+        "amount": 100.0,
+        "oldbalanceOrg": 10_000.0,
+        "newbalanceOrig": 9_900.0,
+        "nameDest": "M00001",
+        "oldbalanceDest": 0.0,
+        "newbalanceDest": 100.0,
+        "isFraud": None,
+        "isFlaggedFraud": None,
+        "dataset_source": "synthetic",
+        "recipient_kind": "merchant",
+        "ato_signals": "normal",
+    }
+    # Build the history row at the last history step.
+    history_row = dict(base)
+    # Set the history identity and labels.
+    history_row.update({
+        "step": 720,
+        "event_sequence": 1,
+        "nameOrig": "C000001",
+        "isATO": 0,
+        "ato_scenario": "normal_history",
+        "account_compromised": 0,
+        "window": "history",
+    })
+    # Build the ATO row at the first ATO step.
+    ato_row = dict(base)
+    # Set the ATO identity, amount, balances, and labels.
+    ato_row.update({
+        "step": 721,
+        "event_sequence": 2,
+        "amount": 700.0,
+        "oldbalanceOrg": 9_900.0,
+        "newbalanceOrig": 9_200.0,
+        "nameOrig": "C000002",
+        "oldbalanceDest": 100.0,
+        "newbalanceDest": 800.0,
+        "isATO": 1,
+        "ato_scenario": "ato_velocity_burst",
+        "account_compromised": 1,
+        "window": "validation",
+        "recipient_kind": "mule",
+        "ato_signals": "velocity",
+    })
+    # Return the fixture with the required schema.
+    return pd.DataFrame([history_row, ato_row], columns=OUTPUT_COLUMNS)
+
+
+# Test the ATO helpers and validator guards.
+class TestSyntheticV2Ato(unittest.TestCase):
+    # Verify that the sorted-cohort split follows the configured share.
+    def test_split_selected_accounts_uses_sorted_order(self):
+        # Build an unordered cohort of 35 accounts.
+        accounts = [f"C{index:06d}" for index in range(1, 36)]
+        # Shuffle a copy so the helper must sort before splitting.
+        shuffled = list(accounts)
+        # Scramble the input order deterministically.
+        random.Random(7).shuffle(shuffled)
+        # Split the cohort with the configured share.
+        validation, test = _split_selected_accounts(
+            shuffled,
+            VALIDATION_COHORT_SHARE,
+        )
+        # Assert that validation is the first 14 sorted IDs.
+        self.assertEqual(validation, sorted(accounts)[:14])
+        # Assert that test is the remaining sorted IDs.
+        self.assertEqual(test, sorted(accounts)[14:])
+        # Assert that the two sides are disjoint.
+        self.assertEqual(set(validation) & set(test), set())
+
+    # Verify that transaction counts are distributed without empty steps.
+    def test_distribute_count_preserves_total_and_minimum(self):
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Distribute 16 events over three steps.
+        counts = _distribute_count(16, 3, rng)
+        # Assert that the total is unchanged.
+        self.assertEqual(sum(counts), 16)
+        # Assert that every step receives at least one event.
+        self.assertTrue(all(count >= 1 for count in counts))
+        # Assert that the duration is preserved.
+        self.assertEqual(len(counts), 3)
+
+    # Verify that per-step counts become a chronological step list.
+    def test_steps_from_counts_are_chronological(self):
+        # Convert three per-step counts into steps.
+        steps = _steps_from_counts(721, [2, 1, 3])
+        # Assert that the step list is sorted.
+        self.assertEqual(steps, sorted(steps))
+        # Assert that the total row count is preserved.
+        self.assertEqual(len(steps), 6)
+        # Assert that the first step is the requested onset.
+        self.assertEqual(steps[0], 721)
+        # Assert that the last step is the requested end.
+        self.assertEqual(steps[-1], 723)
+
+    # Verify that off-hours sampling uses the outside share inside the search span.
+    def test_off_hours_sampling_matches_share_and_span(self):
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Read the simple profile.
+        profile = _profile()
+        # Sample six off-hours rows from step 721.
+        steps = _sample_off_hours_steps(721, 6, profile, rng)
+        # Assert that every step is inside the configured search span.
+        self.assertTrue(all(721 <= step < 721 + 24 for step in steps))
+        # Count outside rows.
+        outside_count = sum(1 for step in steps if _hour_is_outside(step, profile))
+        # Assert that the sample uses the configured 80% outside share.
+        self.assertEqual(outside_count, 5)
+
+    # Verify that normal amounts stay bounded and cent-rounded.
+    def test_normal_amount_is_bounded(self):
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Draw a batch of normal amounts.
+        amounts = [_normal_amount(1_000.0, _profile(), rng) for _ in range(100)]
+        # Assert that every amount meets the global lower bound.
+        self.assertTrue(all(amount >= MIN_TRANSACTION_AMOUNT for amount in amounts))
+        # Assert that every amount meets the global upper bound.
+        self.assertTrue(all(amount <= MAX_TRANSACTION_AMOUNT for amount in amounts))
+        # Assert that every amount is cent-rounded.
+        self.assertTrue(all(round(amount, 2) == amount for amount in amounts))
+
+    # Verify that ratio amounts stay inside their requested band.
+    def test_ratio_amount_respects_band(self):
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Draw a batch of ratio amounts.
+        amounts = [_ratio_amount(1_000.0, 0.8, 2.0, rng) for _ in range(100)]
+        # Assert that every amount respects the band after rounding.
+        self.assertTrue(all(800.0 <= amount <= 2_000.0 for amount in amounts))
+
+    # Verify that lognormal ratio amounts respect clipping and the cap.
+    def test_lognormal_ratio_amount_respects_clip_and_cap(self):
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Draw a batch with a tight cap.
+        amounts = [
+            _lognormal_ratio_amount(
+                1_000.0,
+                3.0,
+                0.45,
+                1.8,
+                12.0,
+                rng,
+                amount_cap=5_000.0,
+            )
+            for _ in range(100)
+        ]
+        # Assert that every amount respects the lower clip.
+        self.assertTrue(all(amount >= 1_800.0 for amount in amounts))
+        # Assert that every amount respects the cap.
+        self.assertTrue(all(amount <= 5_000.0 for amount in amounts))
+
+    # Verify that window labels match the fixed step boundaries.
+    def test_window_labels_match_boundaries(self):
+        # Assert the last history step.
+        self.assertEqual(window_label_for_step(720), "history")
+        # Assert the first validation step.
+        self.assertEqual(window_label_for_step(VALIDATION_START), "validation")
+        # Assert the last validation step.
+        self.assertEqual(window_label_for_step(VALIDATION_END), "validation")
+        # Assert the first test step.
+        self.assertEqual(window_label_for_step(TEST_START), "test")
+        # Assert the last test step.
+        self.assertEqual(window_label_for_step(TEST_END), "test")
+
+    # Verify that same-step shuffling is deterministic and keeps step order.
+    def test_shuffle_events_within_steps_is_deterministic(self):
+        # Build three events across two steps.
+        events = [
+            {"step": 2, "nameOrig": "C1", "nameDest": "M1"},
+            {"step": 1, "nameOrig": "C2", "nameDest": "M2"},
+            {"step": 2, "nameOrig": "C3", "nameDest": "M3"},
+        ]
+        # Shuffle with one seed.
+        first = shuffle_events_within_steps(events, random.Random(11))
+        # Shuffle with the same seed again.
+        second = shuffle_events_within_steps(events, random.Random(11))
+        # Assert that the order is reproducible.
+        self.assertEqual(first, second)
+        # Assert that steps remain nondecreasing.
+        self.assertEqual([event["step"] for event in first], [1, 2, 2])
+
+    # Verify that mixed unfamiliar off-hours rows carry both signals and hours.
+    def test_mixed_unfamiliar_off_hours_rows(self):
+        # Create the canonical account pools.
+        customers, merchants, mules = generate_accounts()
+        # Build the merchant sampler.
+        merchant_sampler = _build_sampler(merchants, MERCHANT_ZIPF_EXPONENT)
+        # Build the customer sampler.
+        customer_sampler = _build_sampler(customers, CUSTOMER_ZIPF_EXPONENT)
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Read the simple profile.
+        profile = _profile()
+        # Generate the off-hours mixed pair by using its pair index.
+        events, onset = generate_ato_account_events(
+            "C000001",
+            "ato_mixed",
+            "validation",
+            MIXED_SIGNAL_PAIRS.index(("unfamiliar", "off_hours")),
+            profile,
+            1_000.0,
+            _state(),
+            mules,
+            set(mules),
+            merchant_sampler,
+            customer_sampler,
+            rng,
+        )
+        # Assert that the account produced the configured burst range.
+        self.assertGreaterEqual(len(events), 6)
+        # Assert that the account stayed inside the mixed maximum.
+        self.assertLessEqual(len(events), 14)
+        # Assert that the mixed pair is recorded on every row.
+        self.assertTrue(
+            all(event["ato_signals"] == "unfamiliar|off_hours" for event in events)
+        )
+        # Assert that every row is outside the home window.
+        self.assertTrue(all(_hour_is_outside(event["step"], profile) for event in events))
+        # Assert that every row is ATO-positive and compromised.
+        self.assertTrue(all(event["isATO"] == 1 for event in events))
+        # Assert that the onset is inside validation.
+        self.assertGreaterEqual(onset, VALIDATION_START)
+
+    # Verify that a large lookalike row is one capped non-ATO row.
+    def test_large_amount_lookalike_is_one_capped_row(self):
+        # Create the canonical account pools.
+        customers, merchants, mules = generate_accounts()
+        # Build the merchant sampler.
+        merchant_sampler = _build_sampler(merchants, MERCHANT_ZIPF_EXPONENT)
+        # Build the customer sampler.
+        customer_sampler = _build_sampler(customers, CUSTOMER_ZIPF_EXPONENT)
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Generate one large-amount lookalike account.
+        events = generate_lookalike_account_events(
+            "C000001",
+            "legitimate_large_amount",
+            "validation",
+            _profile(),
+            1_000.0,
+            _state(),
+            mules,
+            set(mules),
+            merchant_sampler,
+            customer_sampler,
+            rng,
+        )
+        # Assert that exactly one row was produced.
+        self.assertEqual(len(events), 1)
+        # Assert that the row is not ATO-positive.
+        self.assertEqual(events[0]["isATO"], 0)
+        # Assert that the row is not compromised.
+        self.assertEqual(events[0]["account_compromised"], 0)
+        # Assert that the amount respects the normal maximum.
+        self.assertLessEqual(events[0]["amount"], MAX_TRANSACTION_AMOUNT)
+
+    # Verify that the summary contains no runtime text.
+    def test_summary_is_deterministic_and_has_no_runtime(self):
+        # Build a tiny combined frame with one ATO row.
+        frame = pd.DataFrame([{
+            "isATO": 1,
+            "ato_scenario": "ato_velocity_burst",
+            "nameOrig": "C000001",
+            "window": "validation",
+        }])
+        # Build the summary text.
+        summary = build_summary(frame, 0)
+        # Assert that the summary has no runtime field.
+        self.assertNotIn("runtime", summary.lower())
+        # Assert that the summary is stable across repeated calls.
+        self.assertEqual(summary, build_summary(frame, 0))
+
+    # Verify that the structural validator accepts the small valid fixture.
+    def test_structural_validator_accepts_small_fixture(self):
+        # Build the small combined fixture.
+        frame = _make_small_combined()
+        # Run the structural checks.
+        errors = structural_errors(frame)
+        # Assert that no structural error was reported.
+        self.assertEqual(errors, [])
+
+    # Verify that the structural validator reports a missing column.
+    def test_structural_validator_rejects_missing_column(self):
+        # Build the small combined fixture.
+        frame = _make_small_combined()
+        # Remove one required audit column.
+        frame = frame.drop(columns=["recipient_kind"])
+        # Run the structural checks.
+        errors = structural_errors(frame)
+        # Assert that the schema mismatch is reported.
+        self.assertTrue(any("Schema mismatch" in error for error in errors))
+
+
+# Run the tests when this file is executed directly.
+if __name__ == "__main__":
+    # Start unittest's command-line runner.
+    unittest.main()

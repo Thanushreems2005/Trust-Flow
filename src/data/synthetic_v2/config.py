@@ -24,6 +24,12 @@ CUSTOMER_PROFILES_FILE = SYNTHETIC_V2_DATA_DIR / "customer_profiles.csv"
 # Store the normal-history CSV beside the profiles.
 NORMAL_HISTORY_FILE = SYNTHETIC_V2_DATA_DIR / "normal_account_histories.csv"
 
+# Store the combined history, background, ATO, and lookalike dataset.
+SYNTHETIC_ATO_FILE = SYNTHETIC_V2_DATA_DIR / "synthetic_ato_transactions.csv"
+
+# Store the human-readable combined dataset summary.
+SYNTHETIC_ATO_SUMMARY_FILE = SYNTHETIC_V2_DATA_DIR / "synthetic_ato_summary.txt"
+
 
 # ---------------------------------------------------------
 # REPRODUCIBILITY
@@ -92,6 +98,18 @@ ATO_START_MIN_STEP = HISTORY_STEPS + 1
 
 # Longest ATO sequence; set by the low-and-slow scenario.
 MAX_ATO_DURATION_STEPS = 30
+
+# Latest validation onset; derived as validation end minus the maximum duration.
+ATO_START_MAX_VALIDATION = VALIDATION_END - MAX_ATO_DURATION_STEPS
+
+# Latest test onset; derived as test end minus the maximum duration.
+ATO_START_MAX_TEST = TEST_END - MAX_ATO_DURATION_STEPS
+
+# Share of each sorted cohort assigned to validation; chosen by the authors.
+VALIDATION_COHORT_SHARE = 0.40
+
+# Use the same fixed temporal split for lookalike cohorts; chosen by the authors.
+LOOKALIKE_VALIDATION_SHARE = VALIDATION_COHORT_SHARE
 
 
 # ---------------------------------------------------------
@@ -213,6 +231,308 @@ MAX_NORMAL_TX_PER_STEP = 4
 
 # Minimum normal-history transactions per customer; chosen by the authors.
 MIN_NORMAL_TX_PER_CUSTOMER = 60
+
+
+# ---------------------------------------------------------
+# ATO SCENARIOS
+# ---------------------------------------------------------
+
+# Number of compromised senders in the velocity cohort; chosen by the authors.
+ATO_VELOCITY_ACCOUNTS = 35
+
+# Number of compromised senders in the amount-deviation cohort; chosen by the authors.
+ATO_AMOUNT_ACCOUNTS = 30
+
+# Number of compromised senders in the unfamiliar-recipient cohort; chosen by the authors.
+ATO_UNFAMILIAR_ACCOUNTS = 35
+
+# Number of compromised senders in the type-deviation cohort; chosen by the authors.
+ATO_TYPE_ACCOUNTS = 25
+
+# Number of compromised senders in the off-hours cohort; chosen by the authors.
+ATO_OFF_HOURS_ACCOUNTS = 25
+
+# Number of compromised senders in the low-and-slow cohort; chosen by the authors.
+ATO_LOW_SLOW_ACCOUNTS = 20
+
+# Number of compromised senders in the mixed-signal cohort; chosen by the authors.
+ATO_MIXED_ACCOUNTS = 30
+
+# Scenario ordering and cohort sizes; derived from the per-scenario account counts.
+ATO_SCENARIO_COUNTS = {
+    "ato_velocity_burst": ATO_VELOCITY_ACCOUNTS,
+    "ato_amount_deviation": ATO_AMOUNT_ACCOUNTS,
+    "ato_unfamiliar_recipient": ATO_UNFAMILIAR_ACCOUNTS,
+    "ato_transaction_type_deviation": ATO_TYPE_ACCOUNTS,
+    "ato_off_hours": ATO_OFF_HOURS_ACCOUNTS,
+    "ato_low_and_slow": ATO_LOW_SLOW_ACCOUNTS,
+    "ato_mixed": ATO_MIXED_ACCOUNTS,
+}
+
+# Minimum velocity-scenario transactions; set to overlap the normal per-step maximum.
+VELOCITY_TX_MIN = 4
+
+# Maximum velocity-scenario transactions; chosen by the authors.
+VELOCITY_TX_MAX = 16
+
+# Minimum velocity-scenario duration; chosen by the authors.
+VELOCITY_DURATION_MIN = 1
+
+# Maximum velocity-scenario duration; chosen by the authors.
+VELOCITY_DURATION_MAX = 3
+
+# Minimum amount-deviation transactions; chosen by the authors.
+AMOUNT_TX_MIN = 3
+
+# Maximum amount-deviation transactions; chosen by the authors.
+AMOUNT_TX_MAX = 10
+
+# Median of the lognormal amount-ratio draw; chosen by the authors.
+AMOUNT_RATIO_LOG_MEDIAN = 3.0
+
+# Sigma of the lognormal amount-ratio draw; chosen by the authors.
+AMOUNT_RATIO_LOG_SIGMA = 0.45
+
+# Minimum amount ratio; set to overlap the normal upper tail.
+AMOUNT_RATIO_MIN = 1.8
+
+# Maximum amount ratio; chosen by the authors.
+AMOUNT_RATIO_MAX = 12.0
+
+# Minimum unfamiliar-recipient transactions; chosen by the authors.
+UNFAMILIAR_TX_MIN = 4
+
+# Maximum unfamiliar-recipient transactions; chosen by the authors.
+UNFAMILIAR_TX_MAX = 12
+
+# Share of unfamiliar payments sent to the mule pool; chosen by the authors.
+UNFAMILIAR_MULE_SHARE = 0.75
+
+# Minimum unfamiliar-recipient duration; chosen by the authors.
+UNFAMILIAR_DURATION_MIN = 1
+
+# Maximum unfamiliar-recipient duration; chosen by the authors.
+UNFAMILIAR_DURATION_MAX = 5
+
+# Minimum unfamiliar payment amount ratio; chosen by the authors.
+UNFAMILIAR_AMOUNT_RATIO_MIN = 0.8
+
+# Maximum unfamiliar payment amount ratio; chosen by the authors.
+UNFAMILIAR_AMOUNT_RATIO_MAX = 2.0
+
+# Minimum type-deviation transactions; chosen by the authors.
+TYPE_TX_MIN = 3
+
+# Maximum type-deviation transactions; chosen by the authors.
+TYPE_TX_MAX = 8
+
+# Share of type-deviation rows that use a non-primary type; chosen by the authors.
+TYPE_NON_PRIMARY_SHARE = 0.80
+
+# Minimum type-deviation amount ratio; chosen by the authors.
+TYPE_AMOUNT_RATIO_MIN = 0.8
+
+# Maximum type-deviation amount ratio; chosen by the authors.
+TYPE_AMOUNT_RATIO_MAX = 2.0
+
+# Minimum off-hours transactions; chosen by the authors.
+OFF_HOURS_TX_MIN = 3
+
+# Maximum off-hours transactions; chosen by the authors.
+OFF_HOURS_TX_MAX = 8
+
+# Share of off-hours rows outside the home window; chosen by the authors.
+OFF_HOURS_OUTSIDE_SHARE = 0.80
+
+# Minimum off-hours amount ratio; chosen by the authors.
+OFF_HOURS_AMOUNT_RATIO_MIN = 0.8
+
+# Maximum off-hours amount ratio; chosen by the authors.
+OFF_HOURS_AMOUNT_RATIO_MAX = 2.0
+
+# Number of hours searched when placing off-hours rows; chosen by the authors.
+OFF_HOURS_SEARCH_SPAN = 24
+
+# Minimum low-and-slow transactions; chosen by the authors.
+LOW_SLOW_TX_MIN = 4
+
+# Maximum low-and-slow transactions; chosen by the authors.
+LOW_SLOW_TX_MAX = 10
+
+# Minimum low-and-slow duration; chosen by the authors.
+LOW_SLOW_DURATION_MIN = 10
+
+# Maximum low-and-slow duration; chosen by the authors.
+LOW_SLOW_DURATION_MAX = 30
+
+# Minimum low-and-slow amount ratio; chosen by the authors.
+LOW_SLOW_AMOUNT_RATIO_MIN = 0.6
+
+# Maximum low-and-slow amount ratio; chosen by the authors.
+LOW_SLOW_AMOUNT_RATIO_MAX = 1.8
+
+# Share of low-and-slow rows sent to favourites; chosen by the authors.
+LOW_SLOW_FAVOURITE_SHARE = 0.60
+
+# Minimum mixed-scenario transactions; chosen by the authors.
+MIXED_TX_MIN = 6
+
+# Maximum mixed-scenario transactions; chosen by the authors.
+MIXED_TX_MAX = 14
+
+# Minimum mixed-scenario duration; chosen by the authors.
+MIXED_DURATION_MIN = 1
+
+# Maximum mixed-scenario duration; chosen by the authors.
+MIXED_DURATION_MAX = 5
+
+# Mixed signal pairs in the fixed audit order; derived from the six signal types.
+MIXED_SIGNAL_PAIRS = (
+    ("velocity", "amount"),
+    ("velocity", "unfamiliar"),
+    ("amount", "unfamiliar"),
+    ("unfamiliar", "off_hours"),
+    ("unfamiliar", "type"),
+    ("type", "off_hours"),
+)
+
+# Number of mixed signal pairs; derived from the tuple above.
+MIXED_SIGNAL_PAIR_COUNT = len(MIXED_SIGNAL_PAIRS)
+
+# Labels for the seven malicious scenarios; derived from the scenario-count map.
+ATO_SCENARIO_LABELS = tuple(ATO_SCENARIO_COUNTS)
+
+
+# ---------------------------------------------------------
+# LOOKALIKE SCENARIOS
+# ---------------------------------------------------------
+
+# Number of lookalike accounts in the velocity scenario; chosen by the authors.
+LEGIT_VELOCITY_ACCOUNTS = 120
+
+# Number of lookalike accounts in the large-amount scenario; chosen by the authors.
+LEGIT_LARGE_ACCOUNTS = 120
+
+# Number of lookalike accounts in the new-recipient scenario; chosen by the authors.
+LEGIT_NEW_ACCOUNTS = 120
+
+# Number of lookalike accounts in the type-variation scenario; chosen by the authors.
+LEGIT_TYPE_ACCOUNTS = 80
+
+# Number of lookalike accounts in the off-hours scenario; chosen by the authors.
+LEGIT_OFF_HOURS_ACCOUNTS = 60
+
+# Lookalike scenario ordering and cohort sizes; derived from the counts above.
+LOOKALIKE_SCENARIO_COUNTS = {
+    "legitimate_velocity": LEGIT_VELOCITY_ACCOUNTS,
+    "legitimate_large_amount": LEGIT_LARGE_ACCOUNTS,
+    "legitimate_new_recipients": LEGIT_NEW_ACCOUNTS,
+    "legitimate_type_variation": LEGIT_TYPE_ACCOUNTS,
+    "legitimate_off_hours": LEGIT_OFF_HOURS_ACCOUNTS,
+}
+
+# Labels for the five lookalike scenarios; derived from the lookalike-count map.
+LOOKALIKE_SCENARIO_LABELS = tuple(LOOKALIKE_SCENARIO_COUNTS)
+
+# Minimum lookalike velocity transactions; chosen by the authors.
+LEGIT_VELOCITY_TX_MIN = 4
+
+# Maximum lookalike velocity transactions; chosen by the authors.
+LEGIT_VELOCITY_TX_MAX = 8
+
+# Minimum lookalike velocity duration; chosen by the authors.
+LEGIT_VELOCITY_DURATION_MIN = 1
+
+# Maximum lookalike velocity duration; chosen by the authors.
+LEGIT_VELOCITY_DURATION_MAX = 2
+
+# Median of the large-amount lognormal ratio; chosen by the authors.
+LEGIT_LARGE_RATIO_LOG_MEDIAN = 4.0
+
+# Sigma of the large-amount lognormal ratio; chosen by the authors.
+LEGIT_LARGE_RATIO_LOG_SIGMA = 0.5
+
+# Minimum large-amount ratio; set to overlap normal and ATO amount tails.
+LEGIT_LARGE_RATIO_MIN = 2.0
+
+# Maximum large-amount ratio; chosen by the authors.
+LEGIT_LARGE_RATIO_MAX = 10.0
+
+# Minimum new-recipient lookalike transactions; chosen by the authors.
+LEGIT_NEW_TX_MIN = 3
+
+# Maximum new-recipient lookalike transactions; chosen by the authors.
+LEGIT_NEW_TX_MAX = 6
+
+# Share of new-recipient lookalike rows sent to mules; chosen by the authors.
+LEGIT_NEW_MULE_SHARE = 0.10
+
+# Minimum type-variation lookalike transactions; chosen by the authors.
+LEGIT_TYPE_TX_MIN = 2
+
+# Maximum type-variation lookalike transactions; chosen by the authors.
+LEGIT_TYPE_TX_MAX = 4
+
+# Minimum off-hours lookalike transactions; chosen by the authors.
+LEGIT_OFF_HOURS_TX_MIN = 3
+
+# Maximum off-hours lookalike transactions; chosen by the authors.
+LEGIT_OFF_HOURS_TX_MAX = 5
+
+
+# ---------------------------------------------------------
+# BACKGROUND AND LABELS
+# ---------------------------------------------------------
+
+# Label used for ordinary post-history background rows.
+BACKGROUND_SCENARIO = "background_activity"
+
+# Label used for normal-history rows.
+NORMAL_SCENARIO = "normal_history"
+
+# Signal label used for ordinary background rows.
+BACKGROUND_SIGNAL = "background"
+
+# Signal label used for legitimate lookalike rows.
+LOOKALIKE_SIGNAL = "lookalike"
+
+# Signal label used for normal-history rows.
+NORMAL_SIGNAL = "normal"
+
+# Signal label used for the low-and-slow scenario.
+LOW_SLOW_SIGNAL = "low_slow"
+
+
+# ---------------------------------------------------------
+# ACCEPTANCE THRESHOLDS
+# ---------------------------------------------------------
+
+# Minimum distinct ATO amount ratios for A5; set by the brief.
+A5_MIN_DISTINCT_RATIOS = 20
+
+# Minimum ATO amount-ratio coefficient of variation for A5; set by the brief.
+A5_MIN_CV = 0.15
+
+# Minimum ATO amount-ratio interquartile range for A5; set by the brief.
+A5_MIN_IQR = 0.5
+
+# Minimum total lookalike rows for A6; set by the brief.
+A6_MIN_TOTAL_LOOKALIKE = 800
+
+# Minimum lookalike rows per scenario for A6; set by the brief.
+A6_MIN_PER_SCENARIO = 100
+
+# Minimum distinct compromised senders into the mule pool for A7; set by the brief.
+A7_MIN_COMPROMISED_MULE_SENDERS = 40
+
+# Minimum share of mule-pool rows from non-ATO senders for A7; set by the brief.
+A7_MIN_NON_ATO_MULE_SHARE = 0.05
+
+# Minimum positive ATO rows per scenario per window for A10; set by the brief.
+A10_MIN_ROWS_PER_SCENARIO_WINDOW = 20
+
+# Minimum distinct mixed signal pairs for A11; set by the brief.
+A11_MIN_SIGNAL_PAIRS = 3
 
 
 # ---------------------------------------------------------
