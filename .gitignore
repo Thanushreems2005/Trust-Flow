@@ -47,7 +47,7 @@ Thumbs.db
 
 # Data (large / generated)
 /data/
-models/
+/models/
 !data/**/.gitkeep
 !models/**/.gitkeep
 

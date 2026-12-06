@@ -1,10 +1,12 @@
 # PaySim exploration refactor
 
+> **Cleanup note:** The archived exploration scripts were removed during cleanup. They were never tracked in Git; a copy exists only in the local backup at `../TrustFlow_backup`.
+
 ## Proposed structure
 
 ```text
 src/data/
-├── consolidated/
+├── paysim/
 │   ├── __init__.py
 │   ├── paysim_io.py             # Shared paths, DataFrame loader, chunk iterator
 │   ├── validation.py            # Inspection, file verification, dataset audit
@@ -24,7 +26,7 @@ a separate copy of `temporal_analysis.py`.
 
 ## Original-script mapping
 
-| Existing script | Consolidated module and function(s) |
+| Existing script | New module and function(s) |
 |---|---|
 | `account_activity_analysis.py` | `account_analysis.analyze_account_activity` |
 | `account_analysis.py` | `account_analysis.analyze_account_activity` |
@@ -61,7 +63,7 @@ Analysis functions accept a DataFrame so callers can run one calculation
 independently. The `run_all()` entry point in each analysis module loads its
 needed columns once and prints that module's results.
 
-## Consolidated calculations
+## PaySim calculations
 
 - Amount median and amount percentiles now come from the same amount summary;
   median is retained both as an overall statistic and within the fraud groups.
@@ -125,26 +127,26 @@ Run commands from the TrustFlow repository root with its Python environment
 activated:
 
 ```powershell
-python -m src.data.consolidated.validation
-python -m src.data.consolidated.transaction_analysis
-python -m src.data.consolidated.fraud_analysis
-python -m src.data.consolidated.temporal_analysis
-python -m src.data.consolidated.account_analysis
+python -m src.data.paysim.validate_paysim_raw
+python -m src.data.paysim.transaction_analysis
+python -m src.data.paysim.fraud_analysis
+python -m src.data.paysim.temporal_analysis
+python -m src.data.paysim.account_analysis
 ```
 
 The module commands above work from the repository root. Direct execution by
 file path is also supported, for example:
 
 ```powershell
-python .\src\data\consolidated\account_analysis.py
+python .\src\data\paysim\account_analysis.py
 ```
 
 To call one analysis independently, load only its needed columns and pass the
 DataFrame to the function:
 
 ```python
-from src.data.consolidated.paysim_io import load_dataset
-from src.data.consolidated.fraud_analysis import analyze_fraud_by_type
+from src.data.paysim.paysim_io import load_dataset
+from src.data.paysim.fraud_analysis import analyze_fraud_by_type
 
 df = load_dataset(["type", "isFraud"])
 result = analyze_fraud_by_type(df)
@@ -169,11 +171,11 @@ approximated silently.
 - The tests verify formulas against direct pandas calculations on a fixture;
   they do not replay and compare every original script's complete stdout on
   all 6.36 million records. The original scripts remain in the archive.
-  Compare their outputs against the consolidated functions before considering
+  Compare their outputs against the PaySim functions before considering
   any further archival cleanup.
 - Archived scripts were also syntax-checked. Their 20 project-root references
   now account for the deeper archive folder, and the archived duplicate
-  `temporal_analysis.py` imports the shared loader from the consolidated
+  `temporal_analysis.py` imports the shared loader from the paysim
   package. The archived scripts were not all executed because some recreate
   SQLite tables and would overwrite interim analysis databases.
 - For the full PaySim dataset, the arithmetic mean of the per-step fraud
