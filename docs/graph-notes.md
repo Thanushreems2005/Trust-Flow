@@ -36,16 +36,17 @@ model feature set.
 
 ## Sample-only outputs
 
-- `data/processed/graph_features.csv` has 192 rows and 40 columns. It
-  comes from the first 100 PaySim transactions, so it is a sample, not
-  a full-data account table.
-- `src/graph/graph_analysis.py` produces that file.
+- The removed `data/processed/graph_features.csv` had 192 rows and 40
+  columns. It came from the first 100 PaySim transactions, so it was a
+  sample, not a full-data account table.
+- The removed `src/graph/graph_analysis.py` produced that file.
 - `src/graph/graph_visualization.py` uses a 500-transaction sample and
   only draws a picture.
-- `src/graph/temporal_graph_features.py` uses a 100,000-transaction
-  sample and does not export its result.
-- `all_graph_accounts.csv`, `graph_processing.db`, and the temporal
-  investigation outputs are full-data outputs.
+- The removed `src/graph/temporal_graph_features.py` used a
+  100,000-transaction sample and did not export its result.
+- The removed `all_graph_accounts.csv`, `graph_processing.db`, and
+  `temporal_investigation.db` were full-data outputs. The five temporal
+  CSV summaries remain as full-data outputs.
 
 ## Label-derived columns
 
@@ -104,10 +105,38 @@ already observed transactions only. A random train/test split would
 reuse accounts across time and leak future behaviour. Split by step
 instead.
 
+## What graph_analysis.py computed
+
+Before removal, `graph_analysis.py` covered this sample-level analysis:
+
+- Degree: in-degree, out-degree, unique senders, and unique recipients.
+- Centrality: in-degree and out-degree centrality.
+- Components: weakly connected components and component-size
+  distribution.
+- Weighted amounts: incoming and outgoing totals, averages, and the
+  highest transaction amount.
+- Per-account velocity: maximum sent and received activity over 1-hour,
+  6-hour, and 24-hour windows.
+- Transaction-type mix: overall and per-account counts, totals, and
+  averages by transaction type.
+
+These are candidate M4 ideas, but they must be rebuilt as time-aware
+features using only data available before each prediction point. The
+old sample output combined whole-sample graph values with
+label-derived fraud columns, so it should not be reused directly.
+
+## Dataset roles
+
+PaySim can support recipient-risk work because recipient history is
+available for about 56% of transactions. PaySim cannot support
+sender-behaviour work because sender history is available for only
+about 0.15% of transactions. Account-takeover work therefore uses the
+synthetic data, where sender behaviour can be constructed and
+controlled.
+
 ## Keep or remove
 
-No deletion has been done. The table is a proposal for the next
-approval step.
+The removal decisions below were applied in this cleanup round.
 
 ### `src/graph/`
 
@@ -115,12 +144,12 @@ approval step.
 |---|---|---|
 | `src/graph/__init__.py` | Keep | Empty package marker; package imports need it. |
 | `src/graph/graph_builder.py` | Keep | Small shared loader and graph builder; supports both full and sample loading. |
-| `src/graph/graph_analysis.py` | Remove | Sample-only (100 rows); writes a 192-row feature file with label-derived columns; overlaps newer full scripts. |
+| `src/graph/graph_analysis.py` | Removed | Sample-only (100 rows); wrote a 192-row feature file with label-derived columns; overlapped newer full scripts. |
 | `src/graph/graph_visualization.py` | Keep | Optional sample visual check; writes no data and is easy to separate from modelling. |
 | `src/graph/full_graph_processing.py` | Keep | Full-dataset account aggregation and validation data; clearly EDA-only. |
-| `src/graph/validate_full_graph_processing.py` | Keep | Checks full database and CSV totals; useful before any output removal. |
+| `src/graph/validate_full_graph_processing.py` | Keep | Checks full database and CSV totals; regenerate those outputs when needed. |
 | `src/graph/full_temporal_investigation.py` | Keep | Only full-data, strictly earlier-step investigation; source of the temporal findings. |
-| `src/graph/temporal_graph_features.py` | Remove | 100,000-row duplicate of the temporal logic; writes no output; its self-test assertions can be moved into `tests/` first if wanted. |
+| `src/graph/temporal_graph_features.py` | Removed | 100,000-row duplicate of the temporal logic; wrote no output; its embedded tests were removed with the file, not moved. |
 
 ### `data/processed/`
 
@@ -132,12 +161,12 @@ approval step.
 | `data/processed/temporal_investigation/sender_history_overview.csv` | 248 B | Keep | Small full-data sender summary. |
 | `data/processed/temporal_investigation/recipient_history_overview.csv` | 307 B | Keep | Small full-data recipient summary. |
 | `data/processed/temporal_investigation/step_temporal_metrics.csv` | 24,225 B | Keep | Small 743-step analysis table. |
-| `data/processed/graph_features.csv` | 32,137 B | Remove | Sample-only, stale, and contains label-derived columns. |
-| `data/processed/all_graph_accounts.csv` | 341,761,208 B | Remove | Large full account dump; label-derived columns; no time protection; regenerable. |
-| `data/processed/graph_processing.db` | 524,754,944 B | Remove | Same data as the account CSV; large and regenerable. |
-| `data/processed/temporal_investigation/temporal_investigation.db` | 2,839,031,808 B | Remove | Very large working database; the five CSV summaries are enough for the findings. |
+| `data/processed/graph_features.csv` | 32,137 B | Removed | Sample-only, stale, and contained label-derived columns. |
+| `data/processed/all_graph_accounts.csv` | 341,761,208 B | Removed | Large full account dump; label-derived columns; no time protection; regenerable. |
+| `data/processed/graph_processing.db` | 524,754,944 B | Removed | Same data as the account CSV; large and regenerable. |
+| `data/processed/temporal_investigation/temporal_investigation.db` | 2,839,031,808 B | Removed | Very large working database; the five CSV summaries are enough for the findings. |
 
-The proposed removals total 3,705,580,097 bytes, about 3.45 GiB. The
+The removed files total 3,705,580,097 bytes, about 3.45 GiB. The
 five temporal CSV summaries and `graph_summary.txt` are only about
 26 KB together.
 
@@ -145,7 +174,6 @@ five temporal CSV summaries and `graph_summary.txt` are only about
 
 Keep the full temporal investigation script and its small CSV
 summaries. Keep the full graph processing and validation scripts as
-EDA tools. Remove the sample-only graph feature path and the large
-regenerable databases and account dump after approval. Do not treat
-any whole-dataset graph column or any `fraud_*` column as a model
-input.
+EDA tools. The sample-only graph feature path and the large
+regenerable databases and account dump were removed. Do not treat any
+whole-dataset graph column or any `fraud_*` column as a model input.
