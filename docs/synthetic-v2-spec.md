@@ -1,6 +1,6 @@
 # Synthetic v2 Specification
 
-Design only. No generator code, no generated data, no changes to v1 files or `data/raw`. v1 remains the baseline.
+Specification and implementation contract for synthetic v2. v1 remains the baseline. v1 files, `data/raw`, and `data/synthetic` are not changed.
 
 ## 1. Layout
 
@@ -20,6 +20,7 @@ New outputs:
 
 | Path | Contents |
 |---|---|
+| `data/synthetic_v2/customer_profiles.csv` | One row per customer: primary type, amount median and sigma, home window, activity probabilities, favourite list, new-recipient probability. Ground truth, never a model input. step02 reads it so step01 and step02 stay in sync. |
 | `data/synthetic_v2/normal_account_histories.csv` | Steps 1-720 only. |
 | `data/synthetic_v2/synthetic_ato_transactions.csv` | Combined history, validation, and test rows. |
 | `data/synthetic_v2/synthetic_ato_summary.txt` | Run summary. |
@@ -139,6 +140,8 @@ Rules:
 - ATO rows start at step 721 or later.
 - Background activity for a compromised sender stops at its first ATO step and does not resume.
 - The mule pool has 25 dedicated receiving accounts. They can receive normal and lookalike payments.
+- Mule account IDs use the same customer-style format as ordinary customers: `C` plus six zero-padded digits. No role-revealing prefix. Mules are not senders in normal history.
+- `recipient_kind` is an audit column only. It is never a model input and its values are not derivable from the ID prefix.
 
 ## 4. Hard negatives
 
@@ -316,6 +319,15 @@ Values marked "Chosen by the authors; reason not recorded." have no recorded des
 | `LEGIT_OFF_HOURS_ACCOUNTS` | 60 | Chosen by the authors; reason not recorded. |
 | `LEGIT_OFF_HOURS_TX_MIN` | 3 | Chosen by the authors; reason not recorded. |
 | `LEGIT_OFF_HOURS_TX_MAX` | 5 | Chosen by the authors; reason not recorded. |
+| `WARM_UP_STEPS` | 240 | Chosen by the authors; reason not recorded. |
+| `A1_POST_WARMUP_LOW` | 0.10 | Set by the brief's 10-25% band. |
+| `A1_POST_WARMUP_HIGH` | 0.25 | Set by the brief's 10-25% band. |
+| `ACCEPTANCE_SEEDS` | 2026, 2027, 2028 | Set by the brief for A13. |
+| `A8_ROC_AUC_MAX` | 0.90 | Set by the brief for A8. |
+| `A8_ROC_AUC_MIN_SIGNAL` | 0.60 | Set by the brief for A8. |
+| `LOGISTIC_L2_PENALTY` | 1.0 | Chosen by the authors; reason not recorded. |
+| `LOGISTIC_LEARNING_RATE` | 0.1 | Chosen by the authors; reason not recorded. |
+| `LOGISTIC_ITERATIONS` | 1,000 | Chosen by the authors; reason not recorded. |
 | `BALANCE_TOLERANCE` | 0.02 | Reuses the v1 tolerance. |
 
 ## 8. Acceptance tests
@@ -324,51 +336,62 @@ The diagnostics must pass every check.
 
 | ID | Check | Threshold |
 |---|---|---|
-| A1 | Normal new-recipient rate | Global share of normal-history rows whose recipient is new for that sender is 0.10-0.25 inclusive. |
+| A1 | Normal new-recipient rate | Report two values. Raw novelty: share of normal-history rows whose recipient has not appeared earlier for that sender, including first payments to favourites. Post-warm-up novelty: the same share using only steps above 240. The acceptance band applies to post-warm-up novelty: 0.10-0.25 inclusive. Raw novelty is reported for context and has no acceptance band. |
 | A2 | Normal per-step activity | Max normal transactions per sender per step is at least 2; at least 100 sender-steps have 2 or more normal transactions. |
 | A3 | Per-customer amount profiles | Ratio of the 90th to 10th percentile of per-customer median amounts is at least 3.0. |
 | A4 | Merchant hubs | Merchant recipient in-degree Gini is at least 0.50. |
 | A5 | ATO amount not constant | At least 20 distinct ATO amount ratios; coefficient of variation at least 0.15; interquartile range at least 0.5. |
 | A6 | Lookalike volume | At least 800 lookalike rows in total and at least 100 rows for each of the five lookalike scenarios. |
 | A7 | Mule graph signal | The mule pool receives from at least 40 distinct compromised senders; at least 5% of mule-pool rows come from non-ATO senders. |
-| A8 | Single-rule failure | For every ATO scenario and every feature in the test list, a threshold chosen on validation must not reach precision > 0.90 and recall > 0.90 on test. |
+| A8 | Single-rule failure | For every ATO scenario and every feature in the test list, choose a threshold on validation, score on test, and report ROC-AUC and PR-AUC. AUC below means ROC-AUC. Pass requires: (a) ROC-AUC < 0.90 for every scenario-feature pair; (b) every scenario has at least one feature with ROC-AUC > 0.60; (c) a logistic regression on all test-list features beats the best single feature on `ato_mixed` and `ato_low_and_slow` by ROC-AUC. |
 | A9 | Balance integrity | Continuity violations = 0; arithmetic violations = 0; negative balances = 0; self-transfers = 0. |
 | A10 | Time boundaries | No ATO row before step 721; all rows inside 1-1,560; every ATO scenario has at least 20 positive rows in validation and 20 in test. |
 | A11 | Mixed scenario audit | Every `ato_mixed` row has at least 2 signals; at least 3 distinct signal pairs appear. |
 | A12 | Reproducibility | Raw and LF-normalized SHA-256 are identical across `PYTHONHASHSEED=0,1,2`. |
+| A13 | Seed stability | A1-A11 also pass for seeds 2026, 2027, and 2028. The seed is a command-line option. |
 
 Single-rule test procedure:
 
 1. Features: `amount_to_prior_median`, `sender_tx_count_this_step`, `new_recipient_flag`, `rare_type_flag`, `off_hours_flag`, `recipient_trailing_24h_in_degree`, `recipient_total_in_degree`.
 2. Features use only prior data; audit columns are excluded.
 3. Positives: rows of one ATO scenario. Negatives: all `isATO=0` rows in the same window.
-4. Choose the threshold on validation that maximizes F1, trying both `>=` and `<=`.
-5. Score the same threshold on test.
-6. Report every scenario-feature pair with threshold, precision, and recall.
+4. Choose a threshold on validation, score the same threshold on test, and report ROC-AUC and PR-AUC. ROC-AUC is used by A8.
+5. Try both `>=` and `<=` directions and report the best ROC-AUC for each scenario-feature pair.
+6. Logistic fit for A8(c): standardize features with validation mean and standard deviation, add an intercept, fit with L2 penalty 1.0, learning rate 0.1, and 1,000 iterations. Score test ROC-AUC and compare with the best single-feature test ROC-AUC.
+7. `scikit-learn` is not in `requirements.txt`. Implement ROC-AUC, PR-AUC, and the logistic fit with numpy and pandas only.
 
 ## 9. Reproducibility
 
-- Seed: `2026`.
+- Default seed: `2026`.
+- Acceptance seeds for A13: `2026`, `2027`, `2028`.
 - Use one seeded `random.Random` stream per generator, as v1 does.
 - Sort sets before iteration or sampling; never depend on set or hash order.
 - Regenerate into three directories with `PYTHONHASHSEED=0`, `1`, and `2`.
 - Compare raw and LF-normalized SHA-256 for both CSV files and the summary file.
-- `step01` accepts `--output-dir`.
-- `step02` accepts `--normal-input` and `--output-dir`.
+- `step01` accepts `--output-dir` and `--seed`.
+- `step02` accepts `--normal-input`, `--output-dir`, and `--seed`.
 - Validators and diagnostics accept `--input` and `--output-dir` where they read or write files.
 - Record hashes in `docs/synthetic-v2-baseline.md` using the same table format as `docs/data-baseline.md`. Do not modify the v1 baseline.
 
 Regeneration commands:
 
 ```powershell
-python -m src.data.synthetic_v2.step01_generate_normal_histories --output-dir data/synthetic_v2
-python -m src.data.synthetic_v2.step02_generate_ato_scenarios --normal-input data/synthetic_v2/normal_account_histories.csv --output-dir data/synthetic_v2
+python -m src.data.synthetic_v2.step01_generate_normal_histories --output-dir data/synthetic_v2 --seed 2026
+python -m src.data.synthetic_v2.step02_generate_ato_scenarios --normal-input data/synthetic_v2/normal_account_histories.csv --output-dir data/synthetic_v2 --seed 2026
 python -m src.data.synthetic_v2.validate_normal_histories
 python -m src.data.synthetic_v2.validate_ato_dataset
 python -m src.data.synthetic_v2.diagnose_ato_dataset --save
 ```
 
-## 10. Risks and open questions
+## 10. Risks and decisions
+
+Decisions:
+
+- Mules are dedicated accounts with customer-style IDs. They are not reused ordinary customers and their IDs do not reveal their role.
+- Validation and test use the same scenario mix.
+- Single-rule tuning is done on validation, then scored on test.
+
+Risks:
 
 - Runtime may exceed the estimate at about 650,000 rows because balance processing is row by row.
 - A8 may fail for velocity or amount deviation until the overlap ranges are tuned against real diagnostics.
@@ -377,7 +400,4 @@ python -m src.data.synthetic_v2.diagnose_ato_dataset --save
 - Per-customer medians may be unstable for low-activity customers; `MIN_NORMAL_TX_PER_CUSTOMER` is the guard.
 - Larger initial balances solve solvency but may look unrealistic. Alternative: lower the amount cap for long histories.
 - Lookalike volume is still small relative to normal history; it is mainly a test-window negative set.
-- Should mule accounts be separate customer IDs or reused ordinary customers?
-- Should validation and test use the same scenario mix, or hold out one scenario type entirely?
-- Should the single-rule test pool validation and test windows, or evaluate each window separately?
 - Windows vs Linux CSV line endings may differ; the reproducibility check uses LF-normalized hashes for cross-platform comparison.
