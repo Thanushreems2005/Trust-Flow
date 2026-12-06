@@ -10,6 +10,9 @@
 import math
 # Import random for seeded account selection and transaction planning.
 import random
+# Import argparse and Path for the output-directory option.
+import argparse
+from pathlib import Path
 
 # Import pandas to build and write the history table.
 import pandas as pd
@@ -565,11 +568,28 @@ def print_summary(history, compromised_accounts):
 # MAIN
 # ---------------------------------------------------------
 
+# Parse the output-directory option without running generation.
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Generate normal synthetic histories.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=SYNTHETIC_DATA_DIR,
+        help="Directory for the normal-history CSV.",
+    )
+    return parser.parse_args(argv)
+
+
 # Run the full normal-history pipeline and write the CSV.
-def main():
+def main(argv=None):
+    args = parse_args(argv)
+    output_dir = args.output_dir
+    output_file = output_dir / NORMAL_HISTORY_FILE.name
 
     # Ensure the output directory exists before writing.
-    SYNTHETIC_DATA_DIR.mkdir(
+    output_dir.mkdir(
         parents=True,
         exist_ok=True,
     )
@@ -625,7 +645,7 @@ def main():
 
     # Write the normal-history dataset without the DataFrame index.
     history.to_csv(
-        NORMAL_HISTORY_FILE,
+        output_file,
         index=False,
     )
 
@@ -637,7 +657,7 @@ def main():
 
     # Report where the output was saved.
     print(
-        f"\nSaved normal history to:\n{NORMAL_HISTORY_FILE}"
+        f"\nSaved normal history to:\n{output_file}"
     )
 
 

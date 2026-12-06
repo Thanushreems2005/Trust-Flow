@@ -12,6 +12,9 @@ import math
 import random
 # Import Integral so sequence values can be type-checked.
 from numbers import Integral
+# Import argparse and Path for the input and output options.
+import argparse
+from pathlib import Path
 
 # Import pandas to load history and build the combined dataset.
 import pandas as pd
@@ -141,11 +144,11 @@ def _get_rng(rng=None):
 # ---------------------------------------------------------
 
 # Load the normal history and reject files that cannot support this step.
-def load_normal_history():
+def load_normal_history(normal_input=NORMAL_HISTORY_FILE):
     """Load and validate the previously generated normal history."""
 
     # Read the previous generation output.
-    history = pd.read_csv(NORMAL_HISTORY_FILE)
+    history = pd.read_csv(normal_input)
 
     # Columns this generator needs from the normal-history file.
     required_columns = {
@@ -1564,6 +1567,7 @@ def write_summary(
     scenario_df,
     ato_groups,
     legitimate_groups,
+    summary_file,
 ):
     """Write a summary of the generated dataset."""
 
@@ -1636,7 +1640,7 @@ def write_summary(
     summary_text = "\n".join(lines)
 
     # Write the summary file beside the dataset.
-    SUMMARY_FILE.write_text(
+    summary_file.write_text(
         summary_text,
         encoding="utf-8",
     )
@@ -1649,11 +1653,36 @@ def write_summary(
 # MAIN
 # ---------------------------------------------------------
 
+# Parse the input and output options without running generation.
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Generate ATO and legitimate active-period scenarios.",
+    )
+    parser.add_argument(
+        "--normal-input",
+        type=Path,
+        default=NORMAL_HISTORY_FILE,
+        help="Normal-history CSV produced by step01.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=SYNTHETIC_DATA_DIR,
+        help="Directory for the ATO CSV and summary text.",
+    )
+    return parser.parse_args(argv)
+
+
 # Run the complete active-period generation pipeline.
-def main():
+def main(argv=None):
+    args = parse_args(argv)
+    output_dir = args.output_dir
+    normal_input = args.normal_input
+    output_file = output_dir / OUTPUT_FILE.name
+    summary_file = output_dir / SUMMARY_FILE.name
 
     # Ensure the synthetic output directory exists.
-    SYNTHETIC_DATA_DIR.mkdir(
+    output_dir.mkdir(
         parents=True,
         exist_ok=True,
     )
@@ -1664,7 +1693,7 @@ def main():
     print("Loading normal account histories...")
 
     # Load and validate the normal-history input.
-    history = load_normal_history()
+    history = load_normal_history(normal_input)
 
     print("Building account histories...")
 
@@ -1975,7 +2004,7 @@ def main():
 
     # Write the canonical combined dataset.
     combined.to_csv(
-        OUTPUT_FILE,
+        output_file,
         index=False,
     )
 
@@ -1985,10 +2014,11 @@ def main():
         scenario_df,
         ato_groups,
         legitimate_groups,
+        summary_file,
     )
 
     # Report where the dataset was saved.
-    print(f"\nSaved synthetic dataset to:\n{OUTPUT_FILE}")
+    print(f"\nSaved synthetic dataset to:\n{output_file}")
 
 
 if __name__ == "__main__":
