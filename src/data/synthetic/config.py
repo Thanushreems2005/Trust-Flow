@@ -1,8 +1,8 @@
-# Purpose: Hold the shared settings that control synthetic normal-history generation.
+# Purpose: Hold the shared settings that control synthetic data generation.
 # Inputs: None; values are module constants.
 # Outputs: Reusable paths and numeric/configuration constants.
-# How to run: Imported by the synthetic generation and validation modules.
-# Used by: step01_generate_normal_histories.py and validate_normal_histories.py.
+# How to run: Imported by the synthetic generation, validation, and diagnostic modules.
+# Used by: all modules under src/data/synthetic.
 
 from pathlib import Path
 
@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # Output directory for generated synthetic CSV files.
 SYNTHETIC_DATA_DIR = PROJECT_ROOT / "data" / "synthetic"
 
-# Fixed seed so generated histories are reproducible; 42 is the project's chosen convention.
+# Fixed seed for reproducible generation; value chosen by the authors, reason not recorded.
 RANDOM_SEED = 42
 
 
@@ -25,13 +25,13 @@ RANDOM_SEED = 42
 # ACCOUNT CONFIGURATION
 # ---------------------------------------------------------
 
-# Number of customer accounts; 1,000 keeps generation quick while still giving enough scale.
+# Number of customer accounts; chosen by the authors, reason not recorded.
 TOTAL_ACCOUNTS = 1_000
 
-# Number of future ATO accounts; 100 is ten percent of the customer population.
+# Number of future ATO accounts; chosen by the authors, reason not recorded.
 COMPROMISED_ACCOUNT_COUNT = 100
 
-# Number of merchant recipients; 100 keeps merchant destinations separate from customers.
+# Number of merchant recipient accounts; chosen by the authors, reason not recorded.
 MERCHANT_COUNT = 100
 
 
@@ -39,25 +39,25 @@ MERCHANT_COUNT = 100
 # NORMAL HISTORY CONFIGURATION
 # ---------------------------------------------------------
 
-# Length of normal history in hourly steps; 168 hours equals seven days.
+# Length of normal history in hourly steps; 168 hours equals seven days, but why seven days was chosen is not recorded.
 NORMAL_HISTORY_HOURS = 168
 
 # First active-period step; starts immediately after normal history.
 ACTIVE_PERIOD_START = NORMAL_HISTORY_HOURS + 1
 
-# Last active-period step; 192 gives a 24-step active window after normal history.
+# Last active-period step; sets a 24-step active period, but why 24 steps was chosen is not recorded.
 ACTIVE_PERIOD_END = 192
 
 # Earliest allowed ATO onset; starts with the active period.
 ATO_START_MIN_STEP = ACTIVE_PERIOD_START
 
-# Latest allowed ATO onset; leaves at least five hourly steps before ACTIVE_PERIOD_END.
+# Latest allowed ATO onset; leaves room for a six-step ATO sequence to finish by ACTIVE_PERIOD_END.
 ATO_START_MAX_STEP = 187
 
-# Minimum normal transactions per customer; 20 gives enough history without crowding 168 hours.
+# Minimum normal transactions per customer; chosen by the authors, reason not recorded.
 MIN_NORMAL_TRANSACTIONS = 20
 
-# Maximum normal transactions per customer; 40 caps history density and spending.
+# Maximum normal transactions per customer; chosen by the authors, reason not recorded.
 MAX_NORMAL_TRANSACTIONS = 40
 
 
@@ -65,7 +65,7 @@ MAX_NORMAL_TRANSACTIONS = 40
 # TRANSACTION CONFIGURATION
 # ---------------------------------------------------------
 
-# PaySim transaction types; these names match the raw dataset schema.
+# PaySim transaction type names used by the synthetic data.
 TRANSACTION_TYPES = [
     "PAYMENT",
     "TRANSFER",
@@ -73,7 +73,7 @@ TRANSACTION_TYPES = [
     "DEBIT",
 ]
 
-# Configured type mix summing to 1.0; approximates a normal transaction profile.
+# Configured transaction-type weights summing to 1.0; chosen by the authors, not fitted to PaySim, and the reason for these values is not recorded.
 TRANSACTION_TYPE_PROBABILITIES = [
     0.55,
     0.25,
@@ -83,13 +83,13 @@ TRANSACTION_TYPE_PROBABILITIES = [
 
 # Measured from normal_account_histories.csv and conditioned on type.
 MERCHANT_RECIPIENT_PROBABILITIES = {
-    # Share of PAYMENT transactions sent to a merchant; measured from the normal history.
+    # Measured share of PAYMENT transactions sent to a merchant.
     "PAYMENT": 0.092651,
-    # Share of TRANSFER transactions sent to a merchant; measured from the normal history.
+    # Measured share of TRANSFER transactions sent to a merchant.
     "TRANSFER": 0.092922,
-    # Share of CASH_OUT transactions sent to a merchant; measured from the normal history.
+    # Measured share of CASH_OUT transactions sent to a merchant.
     "CASH_OUT": 0.088672,
-    # Share of DEBIT transactions sent to a merchant; measured from the normal history.
+    # Measured share of DEBIT transactions sent to a merchant.
     "DEBIT": 0.095528,
 }
 
@@ -98,16 +98,16 @@ MERCHANT_RECIPIENT_PROBABILITIES = {
 # TRANSACTION AMOUNT CONFIGURATION
 # ---------------------------------------------------------
 
-# Median normal amount in currency units; 5,000 centers the lognormal distribution.
+# Median normal amount in currency units; chosen by the authors, reason not recorded.
 NORMAL_AMOUNT_MEDIAN = 5_000
 
-# Lognormal sigma in log-space; 0.7 gives moderate spread without extreme outliers.
+# Lognormal sigma in log space; chosen by the authors, reason not recorded.
 NORMAL_AMOUNT_SIGMA = 0.7
 
-# Smallest normal amount in currency units; 50 avoids trivial transactions.
+# Minimum normal amount in currency units; chosen by the authors, reason not recorded.
 MIN_TRANSACTION_AMOUNT = 50
 
-# Largest normal amount in currency units; 50,000 keeps background spending bounded.
+# Maximum normal amount in currency units; chosen by the authors, reason not recorded.
 MAX_TRANSACTION_AMOUNT = 50_000
 
 
@@ -123,10 +123,10 @@ MAX_TRANSACTION_AMOUNT = 50_000
 # balance leaves 1,600,000 after the maximum normal-history spending budget.
 MIN_INITIAL_BALANCE = 4_000_000
 
-# Largest initial balance in currency units; 4,500,000 keeps the same 500,000 range.
+# Largest initial balance in currency units; pairs with MIN_INITIAL_BALANCE to preserve the existing 500,000 range.
 MAX_INITIAL_BALANCE = 4_500_000
 
-# Preserve 40% of the initial balance during normal history.
+# Reserve ratio applied to each initial balance; value chosen by the authors, reason not recorded.
 RESERVED_BALANCE_RATIO = 0.40
 
 
