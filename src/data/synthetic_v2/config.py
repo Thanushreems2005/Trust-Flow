@@ -287,8 +287,8 @@ AMOUNT_TX_MIN = 3
 # Maximum amount-deviation transactions; chosen by the authors.
 AMOUNT_TX_MAX = 10
 
-# Median of the lognormal amount-ratio draw; chosen by the authors.
-AMOUNT_RATIO_LOG_MEDIAN = 3.0
+# Median of the lognormal amount-ratio draw; reduce amount-feature separability so ATO amounts overlap the normal upper tail, as the spec requires.
+AMOUNT_RATIO_LOG_MEDIAN = 2.2
 
 # Sigma of the lognormal amount-ratio draw; chosen by the authors.
 AMOUNT_RATIO_LOG_SIGMA = 0.45
@@ -552,8 +552,14 @@ A3_MIN_MEDIAN_RATIO = 3.0
 # Minimum merchant recipient in-degree Gini for A4; set by the brief.
 A4_MIN_MERCHANT_GINI = 0.50
 
-# Maximum test ROC-AUC for every A8 scenario-feature pair; set by the brief.
+# Informational original test ROC-AUC ceiling for every A8 scenario-feature pair; retained for the A8 table.
 A8_ROC_AUC_MAX = 0.90
+
+# Amended test ROC-AUC ceiling for every A8 scenario-feature pair; set by the Round V2-3c amendment.
+A8_ROC_AUC_AMENDED_MAX = 0.95
+
+# Amended test PR-AUC ceiling for every A8 scenario-feature pair; set by the Round V2-3c amendment.
+A8_PR_AUC_MAX = 0.50
 
 # Minimum best test ROC-AUC for every A8 scenario; set by the brief.
 A8_ROC_AUC_MIN_SIGNAL = 0.60
@@ -570,8 +576,8 @@ LOGISTIC_ITERATIONS = 1_000
 # Prior-share threshold used by the observable rare-type and off-hours flags.
 RARE_PRIOR_SHARE_THRESHOLD = 0.10
 
-# Total runtime limit for the A13 seed-stability run; set by the brief.
-A13_RUNTIME_LIMIT_SECONDS = 600
+# Total runtime limit for the A13 seed-stability run; set by the Round V2-3c brief.
+A13_RUNTIME_LIMIT_SECONDS = 1800
 
 
 # ---------------------------------------------------------

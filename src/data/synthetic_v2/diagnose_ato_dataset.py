@@ -59,8 +59,12 @@ from src.data.synthetic_v2.config import (
     A7_MIN_COMPROMISED_MULE_SENDERS,
     # Import the A7 non-ATO mule-share threshold.
     A7_MIN_NON_ATO_MULE_SHARE,
-    # Import the A8 maximum test AUC.
+    # Import the informational A8 test AUC ceiling.
     A8_ROC_AUC_MAX,
+    # Import the amended A8 test AUC ceiling.
+    A8_ROC_AUC_AMENDED_MAX,
+    # Import the amended A8 test PR-AUC ceiling.
+    A8_PR_AUC_MAX,
     # Import the A8 minimum signal AUC.
     A8_ROC_AUC_MIN_SIGNAL,
     # Import the A10 per-scenario-per-window threshold.
@@ -83,6 +87,8 @@ from src.data.synthetic_v2.config import (
     BACKGROUND_SCENARIO,
     # Import the currency precision.
     CENT_PRECISION,
+    # Import the profile filename used beside the combined input.
+    CUSTOMER_PROFILES_FILE,
     # Import the history length.
     HISTORY_STEPS,
     # Import the lookalike scenario labels.
@@ -917,6 +923,182 @@ def check_a11(dataset):
 
 
 # ---------------------------------------------------------
+# ORACLE: OFF-HOURS EXPLANATION ONLY
+# This oracle is never an A8 feature and never an acceptance check.
+# ---------------------------------------------------------
+
+# Return whether an hour lies inside a wrapping home window.
+def _hour_in_true_window(hour, start, length):
+    # Use modular arithmetic so windows can wrap past midnight.
+    return (hour - start) % 24 < length
+
+
+# Compute the true-home-window off-hours oracle for explanation only.
+def compute_off_hours_oracle(dataset, profiles_path):
+    # Resolve the profile path.
+    profiles_path = Path(profiles_path)
+    # Report unavailability without failing diagnostics when profiles are absent.
+    if not profiles_path.exists():
+        # Return an explicit unavailable result for small fixtures.
+        return {
+            "available": False,
+            "profiles_path": str(profiles_path),
+            "windows": {},
+        }
+    # Read the ground-truth customer profiles.
+    profiles = pd.read_csv(profiles_path)
+    # Require the identity and home-window columns used by the oracle.
+    required = {
+        "customer_id",
+        "home_window_start",
+        "home_window_length",
+    }
+    # Find missing profile columns.
+    missing_columns = required - set(profiles.columns)
+    # Stop clearly when the profile schema is incomplete.
+    if missing_columns:
+        # Raise because the oracle cannot infer true home windows.
+        raise ValueError(
+            f"Missing profile columns for off-hours oracle: {sorted(missing_columns)}"
+        )
+    # Build a customer-to-home-window map.
+    home_windows = {}
+    # Visit every profile row.
+    for row in profiles.itertuples(index=False):
+        # Store the true start and length for this customer.
+        home_windows[row.customer_id] = (
+            int(row.home_window_start),
+            int(row.home_window_length),
+        )
+    # Find dataset senders without a profile.
+    missing_senders = sorted(set(dataset["nameOrig"]) - set(home_windows))
+    # Stop clearly when the oracle cannot score every row.
+    if missing_senders:
+        # Raise with a short sample of the missing IDs.
+        raise ValueError(
+            f"Missing profiles for off-hours oracle senders: {missing_senders[:5]}"
+        )
+    # Start with no outside-window scores.
+    outside_scores = []
+    # Walk rows in the verified order.
+    for row in dataset.itertuples(index=False):
+        # Read the sender's true home window.
+        start, length = home_windows[row.nameOrig]
+        # Score outside as one and inside as zero.
+        outside_scores.append(
+            0.0
+            if _hour_in_true_window(int(row.step) % 24, start, length)
+            else 1.0
+        )
+    # Build a score series aligned to the dataset index.
+    outside = pd.Series(outside_scores, index=dataset.index, dtype=float)
+    # Start with no per-window oracle results.
+    windows = {}
+    # Compute the oracle in both fixed windows.
+    for window in WINDOW_LABELS:
+        # Select this window.
+        window_mask = dataset["window"].eq(window)
+        # Select off-hours ATO positives.
+        positive = (
+            window_mask
+            & dataset["isATO"].eq(1)
+            & dataset["ato_scenario"].eq("ato_off_hours")
+        )
+        # Select all non-ATO negatives in the same window.
+        negative = window_mask & dataset["isATO"].eq(0)
+        # Combine positives and negatives for the ROC-AUC comparison.
+        rows = positive | negative
+        # Compute the true-outside ROC-AUC.
+        auc = roc_auc(outside[rows].to_numpy(), positive[rows].to_numpy())
+        # Compute the share of off-hours positives outside the true window.
+        outside_share = (
+            float(outside[positive].mean()) if positive.any() else float("nan")
+        )
+        # Store this window's explanation metrics.
+        windows[window] = {
+            "roc_auc": auc,
+            "outside_share": outside_share,
+            "positives": int(positive.sum()),
+            "negatives": int(negative.sum()),
+        }
+    # Return the oracle result with the profile source.
+    return {
+        "available": True,
+        "profiles_path": str(profiles_path),
+        "windows": windows,
+    }
+
+
+# Print the off-hours oracle and its plain-language interpretation.
+def print_off_hours_oracle(oracle, observed_test_auc):
+    # Print the clearly labelled oracle heading.
+    print("\nORACLE (off-hours explanation only; not an A8 feature or acceptance check)")
+    # Print the profile source.
+    print(f"Profiles: {oracle['profiles_path']}")
+    # Handle missing profiles explicitly.
+    if not oracle["available"]:
+        # Report that the oracle could not run.
+        print("Oracle unavailable: customer_profiles.csv was not found.")
+        # Stop after the unavailable message.
+        return
+    # Print every window's oracle result.
+    for window in WINDOW_LABELS:
+        # Read the window result.
+        result = oracle["windows"][window]
+        # Format the ROC-AUC.
+        auc_text = (
+            f"{result['roc_auc']:.4f}"
+            if math_is_finite(result["roc_auc"])
+            else "nan"
+        )
+        # Format the outside share.
+        share_text = (
+            f"{result['outside_share']:.4f}"
+            if math_is_finite(result["outside_share"])
+            else "nan"
+        )
+        # Print the window metrics.
+        print(
+            f"{window}: outside_true_window ROC-AUC={auc_text}; "
+            f"outside_share={share_text}; "
+            f"positives={result['positives']}; negatives={result['negatives']}"
+        )
+    # Read the two shares for the interpretation rule.
+    shares = [
+        oracle["windows"][window]["outside_share"]
+        for window in WINDOW_LABELS
+    ]
+    # Format the observed A8 flag AUC for comparison.
+    observed_text = (
+        f"{observed_test_auc:.4f}"
+        if math_is_finite(observed_test_auc)
+        else "nan"
+    )
+    # Treat the generator as matching the 80% spec when both shares are near it.
+    generator_matches_spec = all(
+        math_is_finite(share) and 0.70 <= share <= 0.90
+        for share in shares
+    )
+    # State the interpretation plainly.
+    if generator_matches_spec:
+        # Explain that the weak flag comes from the feature definition, not generation.
+        print(
+            f"Interpretation: off-hours rows are outside the true home window at "
+            f"the specified rate, so the weak observed off_hours_flag "
+            f"(test AUC {observed_text}) is a feature-definition issue, not a generator bug. "
+            f"The true-window oracle is also weak because many non-ATO rows are "
+            f"outside their own true windows."
+        )
+    else:
+        # Explain that the generator share is the likely cause.
+        print(
+            f"Interpretation: the outside share does not match the specified 80%, "
+            f"so the weak observed off_hours_flag (test AUC {observed_text}) "
+            f"points to a generator bug."
+        )
+
+
+# ---------------------------------------------------------
 # A8 SINGLE-RULE TEST
 # ---------------------------------------------------------
 
@@ -1108,6 +1290,9 @@ def compute_a8(dataset, features):
                 "validation_roc_auc": selected_val_auc,
                 "test_roc_auc": test_auc,
                 "test_pr_auc": test_pr,
+                "informational_below_0_90": bool(
+                    math_is_finite(test_auc) and test_auc < A8_ROC_AUC_MAX
+                ),
             })
             # Keep finite test AUCs for the scenario's best-signal check.
             if math_is_finite(test_auc):
@@ -1165,6 +1350,12 @@ def compute_a8(dataset, features):
         for row in table
         if math_is_finite(row["test_roc_auc"])
     ]
+    # Compute the maximum finite test PR-AUC across all scenario-feature pairs.
+    finite_pair_prs = [
+        row["test_pr_auc"]
+        for row in table
+        if math_is_finite(row["test_pr_auc"])
+    ]
     # Find the pair with the maximum test AUC for reporting.
     if finite_pair_aucs:
         # Find the maximum test AUC.
@@ -1181,10 +1372,32 @@ def compute_a8(dataset, features):
         maximum_pair_auc = float("nan")
         # Mark the maximum label undefined.
         maximum_label = "none"
-    # Require every scenario-feature pair to stay below the A8 ceiling.
+    # Find the pair with the maximum test PR-AUC for reporting.
+    if finite_pair_prs:
+        # Find the maximum test PR-AUC.
+        maximum_pair_pr = max(finite_pair_prs)
+        # Find the row carrying the maximum.
+        maximum_pr_row = max(
+            (row for row in table if math_is_finite(row["test_pr_auc"])),
+            key=lambda row: row["test_pr_auc"],
+        )
+        # Build the maximum-PR-pair label.
+        maximum_pr_label = f"{maximum_pr_row['scenario']}/{maximum_pr_row['feature']}"
+    else:
+        # Mark the maximum PR-AUC undefined.
+        maximum_pair_pr = float("nan")
+        # Mark the maximum-PR-pair label undefined.
+        maximum_pr_label = "none"
+    # Count pairs that still exceed the original informational AUC ceiling.
+    above_original_auc = sum(
+        auc >= A8_ROC_AUC_MAX for auc in finite_pair_aucs
+    )
+    # Require every scenario-feature pair to stay below both amended ceilings.
     a_pass = (
         len(finite_pair_aucs) == len(table)
-        and all(auc < A8_ROC_AUC_MAX for auc in finite_pair_aucs)
+        and len(finite_pair_prs) == len(table)
+        and all(auc < A8_ROC_AUC_AMENDED_MAX for auc in finite_pair_aucs)
+        and all(pr < A8_PR_AUC_MAX for pr in finite_pair_prs)
     )
     # Build a best-AUC map for the signal-floor check.
     best_by_scenario = {}
@@ -1230,11 +1443,19 @@ def compute_a8(dataset, features):
     results = [
         _result(
             "A8a",
-            "A8a max single-rule test AUC",
-            f"{maximum_pair_auc:.4f} ({maximum_label})"
-            if math_is_finite(maximum_pair_auc)
-            else "nan",
-            f"<{A8_ROC_AUC_MAX}",
+            "A8a amended single-rule ceiling",
+            (
+                f"max_ROC={maximum_pair_auc:.4f} ({maximum_label}); "
+                f"max_PR={maximum_pair_pr:.4f} ({maximum_pr_label}); "
+                f"above_0.90={above_original_auc}"
+            )
+            if math_is_finite(maximum_pair_auc) and math_is_finite(maximum_pair_pr)
+            else (
+                f"max_ROC={maximum_pair_auc:.4f}; "
+                f"max_PR={maximum_pair_pr:.4f}; "
+                f"above_0.90={above_original_auc}"
+            ),
+            f"ROC<{A8_ROC_AUC_AMENDED_MAX} and PR<{A8_PR_AUC_MAX}; info AUC<{A8_ROC_AUC_MAX}",
             a_pass,
         ),
         _result(
@@ -1378,10 +1599,10 @@ def print_a8_table(a8_table):
     # Print the table header.
     print(
         f"{'Scenario':<34} {'Feature':<34} {'Dir':<3} "
-        f"{'Val AUC':>9} {'Test AUC':>9} {'Test PR':>9}"
+        f"{'Val AUC':>9} {'Test AUC':>9} {'Test PR':>9} {'Info<0.90':>9}"
     )
     # Print a separator.
-    print("-" * 106)
+    print("-" * 116)
     # Print every scenario-feature row.
     for row in a8_table:
         # Format the validation AUC.
@@ -1402,10 +1623,12 @@ def print_a8_table(a8_table):
             if math_is_finite(row["test_pr_auc"])
             else "nan"
         )
+        # Format the informational original-ceiling flag.
+        info_flag = "yes" if row["informational_below_0_90"] else "no"
         # Print the formatted row.
         print(
             f"{row['scenario']:<34} {row['feature']:<34} {row['direction']:<3} "
-            f"{val_auc:>9} {test_auc:>9} {test_pr:>9}"
+            f"{val_auc:>9} {test_auc:>9} {test_pr:>9} {info_flag:>9}"
         )
 
 
@@ -1738,6 +1961,26 @@ def main(argv=None):
     print_summary(dataset, elapsed)
     # Print the compact acceptance table.
     print_acceptance_table(evaluation["results"])
+    # Find the observed off-hours flag row for oracle comparison.
+    off_hours_row = next(
+        (
+            row
+            for row in evaluation["a8_table"]
+            if row["scenario"] == "ato_off_hours"
+            and row["feature"] == "off_hours_flag"
+        ),
+        None,
+    )
+    # Read the observed test AUC or use NaN when the row is absent.
+    observed_off_hours_auc = (
+        off_hours_row["test_roc_auc"] if off_hours_row else float("nan")
+    )
+    # Resolve the profiles beside the combined input.
+    profiles_path = options.input_path.parent / CUSTOMER_PROFILES_FILE.name
+    # Compute the explanation-only off-hours oracle.
+    off_hours_oracle = compute_off_hours_oracle(dataset, profiles_path)
+    # Print the oracle and its interpretation.
+    print_off_hours_oracle(off_hours_oracle, observed_off_hours_auc)
     # Print the full A8 tables only when verbose was requested.
     if options.verbose:
         # Print the scenario x feature AUC table.
