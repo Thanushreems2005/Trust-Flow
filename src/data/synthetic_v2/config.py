@@ -534,6 +534,45 @@ A10_MIN_ROWS_PER_SCENARIO_WINDOW = 20
 # Minimum distinct mixed signal pairs for A11; set by the brief.
 A11_MIN_SIGNAL_PAIRS = 3
 
+# Minimum post-warm-up normal novelty for A1; set by the brief's 10-25% band.
+A1_POST_WARMUP_LOW = 0.10
+
+# Maximum post-warm-up normal novelty for A1; set by the brief's 10-25% band.
+A1_POST_WARMUP_HIGH = 0.25
+
+# Minimum maximum normal transactions per sender-step for A2; set by the brief.
+A2_MIN_MAX_PER_SENDER_STEP = 2
+
+# Minimum sender-steps with at least two normal transactions for A2; set by the brief.
+A2_MIN_SENDER_STEPS = 100
+
+# Minimum p90/p10 ratio of realised per-customer median amounts for A3; set by the brief.
+A3_MIN_MEDIAN_RATIO = 3.0
+
+# Minimum merchant recipient in-degree Gini for A4; set by the brief.
+A4_MIN_MERCHANT_GINI = 0.50
+
+# Maximum test ROC-AUC for every A8 scenario-feature pair; set by the brief.
+A8_ROC_AUC_MAX = 0.90
+
+# Minimum best test ROC-AUC for every A8 scenario; set by the brief.
+A8_ROC_AUC_MIN_SIGNAL = 0.60
+
+# L2 penalty for the A8 logistic fit; chosen by the authors, reason not recorded.
+LOGISTIC_L2_PENALTY = 1.0
+
+# Learning rate for the A8 logistic fit; chosen by the authors, reason not recorded.
+LOGISTIC_LEARNING_RATE = 0.1
+
+# Iteration count for the A8 logistic fit; chosen by the authors, reason not recorded.
+LOGISTIC_ITERATIONS = 1_000
+
+# Prior-share threshold used by the observable rare-type and off-hours flags.
+RARE_PRIOR_SHARE_THRESHOLD = 0.10
+
+# Total runtime limit for the A13 seed-stability run; set by the brief.
+A13_RUNTIME_LIMIT_SECONDS = 600
+
 
 # ---------------------------------------------------------
 # BALANCES

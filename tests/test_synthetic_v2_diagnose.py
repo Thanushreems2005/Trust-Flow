@@ -1,0 +1,221 @@
+# Purpose: Test synthetic v2 diagnostics, prior-only features, and report writing.
+# Inputs: Small hand-built combined-dataset fixtures.
+# Outputs: Unit-test pass/fail results.
+# How to run: python -m unittest tests.test_synthetic_v2_diagnose -v
+# Used by: the full project test suite and the Round V2-3b acceptance run.
+
+# Use the standard library test framework already used by the project.
+import unittest
+
+# Capture CLI output without printing it during tests.
+import contextlib
+
+# Build temporary input and output directories.
+import tempfile
+
+# Capture CLI output with a text buffer.
+import io
+
+# Resolve temporary paths.
+from pathlib import Path
+
+# Build and compare small fixtures with pandas.
+import pandas as pd
+
+# Import the exact combined schema required by the loader.
+from src.data.synthetic_v2.config import OUTPUT_COLUMNS
+
+# Import the diagnostics helpers under test.
+from src.data.synthetic_v2.diagnose_ato_dataset import (
+    build_feature_frame,
+    load_dataset,
+    main,
+    pr_auc,
+    roc_auc,
+)
+
+
+# Build one valid combined row with the required schema.
+def _row(
+    step,
+    event_sequence,
+    name_orig,
+    name_dest,
+    amount,
+    old_balance_orig,
+    new_balance_orig,
+    old_balance_dest,
+    new_balance_dest,
+    is_ato,
+    scenario,
+    window,
+    signals,
+):
+    # Return the row in the exact output-column order.
+    return {
+        "step": step,
+        "event_sequence": event_sequence,
+        "type": "PAYMENT",
+        "amount": amount,
+        "nameOrig": name_orig,
+        "oldbalanceOrg": old_balance_orig,
+        "newbalanceOrig": new_balance_orig,
+        "nameDest": name_dest,
+        "oldbalanceDest": old_balance_dest,
+        "newbalanceDest": new_balance_dest,
+        "isFraud": None,
+        "isFlaggedFraud": None,
+        "isATO": is_ato,
+        "ato_scenario": scenario,
+        "dataset_source": "synthetic",
+        "account_compromised": is_ato,
+        "window": window,
+        "recipient_kind": "merchant",
+        "ato_signals": signals,
+    }
+
+
+# Build a small ordered fixture with history, validation, and test rows.
+def _fixture():
+    # Define the rows in strict event order.
+    rows = [
+        _row(720, 1, "C000001", "M00001", 100.0, 10_000.0, 9_900.0, 0.0, 100.0, 0, "normal_history", "history", "normal"),
+        _row(720, 2, "C000001", "M00002", 120.0, 9_900.0, 9_780.0, 0.0, 120.0, 0, "normal_history", "history", "normal"),
+        _row(721, 3, "C000002", "M00001", 700.0, 10_000.0, 9_300.0, 100.0, 800.0, 1, "ato_mixed", "validation", "velocity|amount"),
+        _row(721, 4, "C000003", "M00003", 50.0, 10_000.0, 9_950.0, 0.0, 50.0, 0, "background", "validation", "background"),
+        _row(1041, 5, "C000004", "M00002", 700.0, 10_000.0, 9_300.0, 120.0, 820.0, 1, "ato_mixed", "test", "velocity|amount"),
+        _row(1041, 6, "C000005", "M00003", 50.0, 10_000.0, 9_950.0, 50.0, 100.0, 0, "background", "test", "background"),
+    ]
+    # Return the fixture with the exact schema.
+    return pd.DataFrame(rows, columns=OUTPUT_COLUMNS)
+
+
+# Build a temporary combined CSV from the fixture.
+def _write_fixture(directory):
+    # Resolve the fixture path.
+    path = Path(directory) / "synthetic_ato_transactions.csv"
+    # Write the fixture without a pandas index.
+    _fixture().to_csv(path, index=False)
+    # Return the path for the CLI test.
+    return path
+
+
+# Test that later-row changes cannot alter earlier feature values.
+class PriorOnlyFeatureTests(unittest.TestCase):
+    # Verify the strict prior-row feature boundary.
+    def test_changing_later_row_does_not_change_earlier_features(self):
+        # Build the original dataset.
+        dataset = _fixture()
+        # Compute the original feature frame.
+        original = build_feature_frame(dataset)
+        # Copy the dataset so the fixture stays reusable.
+        changed = dataset.copy()
+        # Change the last row's amount after every earlier row has been scored.
+        changed.loc[changed.index[-1], "amount"] = 999_999.0
+        # Change the last row's type after every earlier row has been scored.
+        changed.loc[changed.index[-1], "type"] = "TRANSFER"
+        # Change the last row's recipient after every earlier row has been scored.
+        changed.loc[changed.index[-1], "nameDest"] = "M99999"
+        # Compute features again with the changed later row.
+        updated = build_feature_frame(changed)
+        # Assert every row except the changed row is identical.
+        pd.testing.assert_frame_equal(original.iloc[:-1], updated.iloc[:-1])
+
+
+# Test the standalone AUC helpers.
+class AucHelperTests(unittest.TestCase):
+    # Verify perfect ranking produces unit AUC and unit average precision.
+    def test_perfect_ranking(self):
+        # Use two negatives followed by one positive.
+        labels = [0, 0, 1]
+        # Use scores that rank the positive last.
+        scores = [0.0, 1.0, 2.0]
+        # Assert perfect ROC-AUC.
+        self.assertEqual(roc_auc(scores, labels), 1.0)
+        # Assert perfect PR-AUC.
+        self.assertEqual(pr_auc(scores, labels), 1.0)
+
+    # Verify a one-class input is undefined rather than silently wrong.
+    def test_one_class_is_nan(self):
+        # Assert ROC-AUC is NaN without positives.
+        self.assertTrue(pd.isna(roc_auc([1.0, 2.0], [0, 0])))
+        # Assert PR-AUC is NaN without positives.
+        self.assertTrue(pd.isna(pr_auc([1.0, 2.0], [0, 0])))
+
+
+# Test loader and CLI behaviour on a small fixture.
+class DiagnoseCliTests(unittest.TestCase):
+    # Verify the loader accepts the exact fixture schema.
+    def test_loader_accepts_fixture(self):
+        # Create a temporary directory.
+        with tempfile.TemporaryDirectory() as temporary:
+            # Write the fixture CSV.
+            path = _write_fixture(temporary)
+            # Load the fixture through the production loader.
+            dataset = load_dataset(path)
+            # Assert the row count survives loading.
+            self.assertEqual(len(dataset), 6)
+
+    # Verify the default run prints a summary but writes no files.
+    def test_default_run_writes_nothing(self):
+        # Create a temporary directory.
+        with tempfile.TemporaryDirectory() as temporary:
+            # Write the fixture CSV.
+            path = _write_fixture(temporary)
+            # Choose an output directory that must remain absent.
+            output_dir = Path(temporary) / "diagnostics"
+            # Capture the default CLI output.
+            output = io.StringIO()
+            # Run the CLI without --save or --verbose.
+            with contextlib.redirect_stdout(output):
+                # Execute the production entry point.
+                main(["--input", str(path), "--output-dir", str(output_dir)])
+            # Assert the acceptance table was printed.
+            self.assertIn("Acceptance table", output.getvalue())
+            # Assert verbose tables stay hidden by default.
+            self.assertNotIn("Scenario x feature AUC table", output.getvalue())
+            # Assert the default run created no output directory.
+            self.assertFalse(output_dir.exists())
+
+    # Verify --save writes the three expected CSV reports.
+    def test_save_writes_reports(self):
+        # Create a temporary directory.
+        with tempfile.TemporaryDirectory() as temporary:
+            # Write the fixture CSV.
+            path = _write_fixture(temporary)
+            # Choose the requested report directory.
+            output_dir = Path(temporary) / "diagnostics"
+            # Capture the verbose CLI output.
+            output = io.StringIO()
+            # Run the CLI with --save and --verbose.
+            with contextlib.redirect_stdout(output):
+                # Execute the production entry point.
+                main([
+                    "--input",
+                    str(path),
+                    "--output-dir",
+                    str(output_dir),
+                    "--save",
+                    "--verbose",
+                ])
+            # Assert the verbose AUC table was printed.
+            self.assertIn("Scenario x feature AUC table", output.getvalue())
+            # Assert the acceptance report exists.
+            self.assertTrue((output_dir / "acceptance_checks.csv").exists())
+            # Assert the scenario-feature report exists.
+            self.assertTrue((output_dir / "scenario_feature_auc.csv").exists())
+            # Assert the logistic report exists.
+            self.assertTrue((output_dir / "logistic_comparison.csv").exists())
+            # Read the acceptance report.
+            acceptance = pd.read_csv(output_dir / "acceptance_checks.csv")
+            # Assert the report has the expected columns.
+            self.assertEqual(
+                list(acceptance.columns),
+                ["id", "check", "measured", "threshold", "result"],
+            )
+
+
+# Run the tests when this module is executed directly.
+if __name__ == "__main__":
+    # Start the standard unittest runner.
+    unittest.main()

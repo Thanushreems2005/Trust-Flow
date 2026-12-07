@@ -330,6 +330,45 @@ Values marked "Chosen by the authors; reason not recorded." have no recorded des
 | `LOGISTIC_ITERATIONS` | 1,000 | Chosen by the authors; reason not recorded. |
 | `BALANCE_TOLERANCE` | 0.02 | Reuses the v1 tolerance. |
 
+## Implementation decisions
+
+These entries record choices made where the specification is silent. They are not design rationales.
+
+| Area | Decision |
+|---|---|
+| Amount-deviation shape | Duration equals transaction count, so there is one transaction per consecutive step. |
+| Type-deviation shape | Duration equals transaction count, so there is one transaction per consecutive step. |
+| Velocity shape | Duration is `min(drawn duration, transaction count)`; every step in that duration receives at least one row, and extra rows are assigned uniformly. |
+| Unfamiliar shape | Duration is `min(drawn duration, transaction count)`; every step in that duration receives at least one row, and extra rows are assigned uniformly. |
+| Mixed shape | Duration is `min(drawn duration, transaction count)`; every step in that duration receives at least one row, and extra rows are assigned uniformly. |
+| Low-and-slow steps | The onset is forced into the home window, remaining rows sample optional in-window steps with replacement, and rows are sorted chronologically. A step may repeat. |
+| Low-and-slow onset | An onset is eligible only when its duration contains at least two in-window steps. |
+| Low-and-slow duration | Duration is `max(drawn duration, transaction count)`. |
+| Off-hours shape | Duration equals transaction count; rows are spread over a 24-step search span rather than a consecutive block. |
+| Off-hours mix | Outside count is `round(count * 0.80)` clamped to `[1, count - 1]`; remaining rows are inside. |
+| Off-hours onset | The onset is forced outside the home window and is counted as one outside row. |
+| Off-hours step sampling | Remaining outside and inside steps are sampled without replacement and sorted chronologically. |
+| Mixed off-hours pair | When the pair contains `off_hours`, the onset is an outside block covering the full mixed duration. |
+| Mixed amount | Every `ato_mixed` row uses the amount-deviation lognormal ratio distribution, even when the pair does not contain `amount`. |
+| Mixed type | Every row in a mixed pair containing `type` uses a non-primary type; other mixed rows use the normal type draw. |
+| Mixed pair assignment | Pairs are assigned by `cohort_index % 6` using the sorted cohort index separately in validation and test. |
+| Type/off-hours amount | Type-deviation and off-hours rows use `UNFAMILIAR_AMOUNT_RATIO_MIN/MAX`; `TYPE_AMOUNT_RATIO_*` and `OFF_HOURS_AMOUNT_RATIO_*` are not read by step02. |
+| Account assignment | The customer pool is shuffled once; compromised accounts take the first slice, lookalike accounts the next slice, and each scenario takes a contiguous slice. |
+| Cohort split | Each scenario slice is sorted by account ID, then split 40% validation and 60% test; lookalike uses its configured validation share. |
+| Recipient state | ATO, lookalike, and background generation use independent copies of the post-history recipient state. |
+| Background rate | A customer's per-step background activity probability is `observed history transaction count / 720`. |
+| Background cadence | Background generates at most one row per active step. |
+| Background truncation | Background stops at a compromised sender's first ATO step. |
+| Background solvency | A background row is skipped when its amount exceeds the sender's current balance; ATO and lookalike rows raise instead. |
+| Same-step order | Post-history events are shuffled within each step before `event_sequence` is assigned. |
+| Summary content | The summary reports dataset facts and excludes runtime. |
+| A8 prior share | `rare_type_flag` and `off_hours_flag` use a prior-share threshold of `0.10`. |
+| A8 no-history fallback | No prior sender history makes both flags `1`; no prior amount makes `amount_to_prior_median` `1.0`. |
+| A8 trailing window | `recipient_trailing_24h_in_degree` counts prior recipient rows with `step >= current_step - 24`, including earlier same-step rows. |
+| A8 direction | The direction with the better validation ROC-AUC is selected; ties use `>=`. |
+| A8 PR-AUC | PR-AUC is step-wise average precision over distinct score groups. |
+| A8 logistic | Validation mean and standard deviation standardise both windows; L2 does not penalise the intercept. |
+
 ## 8. Acceptance tests
 
 The diagnostics must pass every check.
