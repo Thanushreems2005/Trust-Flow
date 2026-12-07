@@ -16,6 +16,7 @@ import pandas as pd
 # Import the shared constants used by the assertions.
 from src.data.synthetic_v2.config import (
     CUSTOMER_ZIPF_EXPONENT,
+    MAX_NORMAL_TX_PER_STEP,
     MAX_TRANSACTION_AMOUNT,
     MERCHANT_ZIPF_EXPONENT,
     MIN_TRANSACTION_AMOUNT,
@@ -36,6 +37,7 @@ from src.data.synthetic_v2.step01_generate_normal_histories import (
 
 # Import the ATO helpers under test.
 from src.data.synthetic_v2.step02_generate_ato_scenarios import (
+    _background_steps,
     _distribute_count,
     _hour_is_outside,
     _lognormal_ratio_amount,
@@ -65,6 +67,8 @@ def _profile():
         "amount_sigma": 0.50,
         "home_window_start": 0,
         "home_window_length": 8,
+        "active_prob_in": 0.50,
+        "active_prob_out": 0.10,
         "new_recipient_prob": 0.20,
         "favourite_recipients": ["M00001", "M00002"],
     }
@@ -193,6 +197,45 @@ class TestSyntheticV2Ato(unittest.TestCase):
         outside_count = sum(1 for step in steps if _hour_is_outside(step, profile))
         # Assert that the sample uses the configured 80% outside share.
         self.assertEqual(outside_count, 5)
+
+    # Verify background steps follow profile probabilities and can burst.
+    def test_background_steps_follow_profile_probabilities_and_bursts(self):
+        # Build a profile with no inside-window activity and full outside activity.
+        profile = _profile()
+        # Remove the home window so every hour is outside.
+        profile["home_window_length"] = 0
+        # Disable in-window activity.
+        profile["active_prob_in"] = 0.0
+        # Enable every out-of-window step.
+        profile["active_prob_out"] = 1.0
+        # Create one deterministic random source.
+        rng = random.Random(2026)
+        # Generate 200 post-history steps.
+        slots = _background_steps(profile, 8, 207, rng)
+        # Assert every slot lies in the requested range.
+        self.assertTrue(all(8 <= step <= 207 for step in slots))
+        # Assert the slots stay chronological.
+        self.assertEqual(slots, sorted(slots))
+        # Assert every requested step is active.
+        self.assertEqual(set(slots), set(range(8, 208)))
+        # Count transactions per step.
+        counts = pd.Series(slots).value_counts()
+        # Assert that at least one step has more than one transaction.
+        self.assertGreater(int((counts > 1).sum()), 0)
+        # Assert that the step01 cap is respected.
+        self.assertLessEqual(int(counts.max()), MAX_NORMAL_TX_PER_STEP)
+        # Build a profile that is active only outside the true home window.
+        inside_profile = _profile()
+        # Disable in-window activity.
+        inside_profile["active_prob_in"] = 0.0
+        # Enable every out-of-window step.
+        inside_profile["active_prob_out"] = 1.0
+        # Create a second deterministic random source.
+        inside_rng = random.Random(2026)
+        # Generate only in-window steps with in-window activity disabled.
+        inside_slots = _background_steps(inside_profile, 0, 7, inside_rng)
+        # Assert that no in-window slots are produced.
+        self.assertEqual(inside_slots, [])
 
     # Verify that normal amounts stay bounded and cent-rounded.
     def test_normal_amount_is_bounded(self):

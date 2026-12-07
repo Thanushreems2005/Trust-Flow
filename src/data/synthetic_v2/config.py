@@ -534,6 +534,15 @@ A10_MIN_ROWS_PER_SCENARIO_WINDOW = 20
 # Minimum distinct mixed signal pairs for A11; set by the brief.
 A11_MIN_SIGNAL_PAIRS = 3
 
+# Allowed outside-home-window share gap for A14; set by the Round V2-3d brief.
+A14_OUTSIDE_SHARE_TOLERANCE = 0.03
+
+# Allowed sender-step burst share gap for A14; set by the Round V2-3d brief.
+A14_SENDER_STEP_SHARE_TOLERANCE = 0.03
+
+# Allowed relative activity-rate gap for A14; set by the Round V2-3d brief.
+A14_ACTIVITY_RATE_TOLERANCE = 0.20
+
 # Minimum post-warm-up normal novelty for A1; set by the brief's 10-25% band.
 A1_POST_WARMUP_LOW = 0.10
 

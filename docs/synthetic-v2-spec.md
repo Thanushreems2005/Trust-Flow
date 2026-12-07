@@ -139,6 +139,7 @@ Rules:
 - `ato_mixed` rows carry at least two signal names in `ato_signals`.
 - ATO rows start at step 721 or later.
 - Background activity for a compromised sender stops at its first ATO step and does not resume.
+- Background activity uses the same per-customer in-window and out-of-window probabilities, `1 + Poisson` extra transactions, and per-step cap as normal history.
 - The mule pool has 25 dedicated receiving accounts. They can receive normal and lookalike payments.
 - Mule account IDs use the same customer-style format as ordinary customers: `C` plus six zero-padded digits. No role-revealing prefix. Mules are not senders in normal history.
 - `recipient_kind` is an audit column only. It is never a model input and its values are not derivable from the ID prefix.
@@ -186,7 +187,7 @@ Lookalike rows are `isATO=0`, `account_compromised=0`, and use `legitimate_*` sc
 | Compromised senders | 200 |
 | Lookalike accounts | 500 |
 | Normal-history rows | about 330,000 |
-| Background rows | about 330,000 |
+| Background rows | about 350,000 |
 | ATO rows | about 1,600 |
 | Lookalike rows | about 1,900 |
 | Total rows | about 650,000 |
@@ -328,6 +329,9 @@ Values marked "Chosen by the authors; reason not recorded." have no recorded des
 | `A8_PR_AUC_MAX` | 0.50 | Amended A8 PR-AUC ceiling set by the Round V2-3c brief. |
 | `A8_ROC_AUC_MIN_SIGNAL` | 0.60 | Set by the brief for A8. |
 | `A13_RUNTIME_LIMIT_SECONDS` | 1,800 | Set by the Round V2-3c brief for the three-seed A13 run. |
+| `A14_OUTSIDE_SHARE_TOLERANCE` | 0.03 | Set by the Round V2-3d brief. |
+| `A14_SENDER_STEP_SHARE_TOLERANCE` | 0.03 | Set by the Round V2-3d brief. |
+| `A14_ACTIVITY_RATE_TOLERANCE` | 0.20 | Set by the Round V2-3d brief. |
 | `LOGISTIC_L2_PENALTY` | 1.0 | Chosen by the authors; reason not recorded. |
 | `LOGISTIC_LEARNING_RATE` | 0.1 | Chosen by the authors; reason not recorded. |
 | `LOGISTIC_ITERATIONS` | 1,000 | Chosen by the authors; reason not recorded. |
@@ -360,8 +364,8 @@ These entries record choices made where the specification is silent. They are no
 | Account assignment | The customer pool is shuffled once; compromised accounts take the first slice, lookalike accounts the next slice, and each scenario takes a contiguous slice. |
 | Cohort split | Each scenario slice is sorted by account ID, then split 40% validation and 60% test; lookalike uses its configured validation share. |
 | Recipient state | ATO, lookalike, and background generation use independent copies of the post-history recipient state. |
-| Background rate | A customer's per-step background activity probability is `observed history transaction count / 720`. |
-| Background cadence | Background generates at most one row per active step. |
+| Background rate | A customer's per-step background activity uses profile `active_prob_in` inside the true home window and `active_prob_out` outside it, matching step01. |
+| Background cadence | An active background step generates `1 + Poisson(BATCH_EXTRA_POISSON_LAMBDA)` rows capped at `MAX_NORMAL_TX_PER_STEP`, matching step01. |
 | Background truncation | Background stops at a compromised sender's first ATO step. |
 | Background solvency | A background row is skipped when its amount exceeds the sender's current balance; ATO and lookalike rows raise instead. |
 | Same-step order | Post-history events are shuffled within each step before `event_sequence` is assigned. |
@@ -374,6 +378,14 @@ These entries record choices made where the specification is silent. They are no
 | A8 logistic | Validation mean and standard deviation standardise both windows; L2 does not penalise the intercept. |
 
 ## Amendment log
+
+### Background activity model and A14
+
+- Bug: background generation used `observed history transaction count / 720` and generated at most one row per active step, ignoring the profile activity probabilities and step01's extra-transaction draw.
+- Fix: step02 imports step01's Poisson and home-window helpers, reads `active_prob_in` and `active_prob_out`, generates `1 + Poisson` rows per active step capped at `MAX_NORMAL_TX_PER_STEP`, and still stops at the first ATO step.
+- New check: A14 compares normal post-history against normal history for outside-window share (within 3 percentage points), sender-step burst share (within 3 percentage points), and transactions per customer per 100 steps (within 20%).
+- Oracle result after the fix: official validation true-window ROC-AUC `0.8364`; test `0.8507`.
+- Timing: Round V2-3d.
 
 ### A8a single-rule ceiling
 
@@ -401,7 +413,8 @@ The diagnostics must pass every check.
 | A10 | Time boundaries | No ATO row before step 721; all rows inside 1-1,560; every ATO scenario has at least 20 positive rows in validation and 20 in test. |
 | A11 | Mixed scenario audit | Every `ato_mixed` row has at least 2 signals; at least 3 distinct signal pairs appear. |
 | A12 | Reproducibility | Raw and LF-normalized SHA-256 are identical across `PYTHONHASHSEED=0,1,2`. |
-| A13 | Seed stability | A1-A11 also pass for seeds 2026, 2027, and 2028. The seed is a command-line option. |
+| A13 | Seed stability | A1-A11 and A14 also pass for seeds 2026, 2027, and 2028. The seed is a command-line option. |
+| A14 | Background consistency | Normal post-history must match normal history on: (a) outside-true-window share within 3 percentage points; (b) sender-step share with 2 or more transactions within 3 percentage points; (c) transactions per customer per 100 steps within 20%. |
 
 Single-rule test procedure:
 

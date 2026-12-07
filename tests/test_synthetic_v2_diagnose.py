@@ -22,17 +22,25 @@ from pathlib import Path
 # Build and compare small fixtures with pandas.
 import pandas as pd
 
-# Import the exact combined schema required by the loader.
-from src.data.synthetic_v2.config import OUTPUT_COLUMNS
+# Import the exact combined schema and profile filename.
+from src.data.synthetic_v2.config import (
+    BACKGROUND_SCENARIO,
+    CUSTOMER_PROFILES_FILE,
+    OUTPUT_COLUMNS,
+)
 
 # Import the diagnostics helpers under test.
 from src.data.synthetic_v2.diagnose_ato_dataset import (
     build_feature_frame,
+    check_a14,
     load_dataset,
     main,
     pr_auc,
     roc_auc,
 )
+
+# Import the shared A14 metric helper under test.
+from src.data.synthetic_v2.validate_ato_dataset import compute_a14_metrics
 
 
 # Build one valid combined row with the required schema.
@@ -100,6 +108,43 @@ def _write_fixture(directory):
     return path
 
 
+# Build a small history and background fixture with matching activity shapes.
+def _a14_fixture():
+    # Define history rows with one inside burst and one outside row.
+    rows = [
+        _row(1, 1, "C000001", "M00001", 100.0, 10_000.0, 9_900.0, 0.0, 100.0, 0, "normal_history", "history", "normal"),
+        _row(1, 2, "C000001", "M00002", 100.0, 9_900.0, 9_800.0, 0.0, 100.0, 0, "normal_history", "history", "normal"),
+        _row(12, 3, "C000001", "M00001", 100.0, 9_800.0, 9_700.0, 100.0, 200.0, 0, "normal_history", "history", "normal"),
+        _row(721, 4, "C000001", "M00001", 100.0, 9_700.0, 9_600.0, 200.0, 300.0, 0, BACKGROUND_SCENARIO, "validation", "background"),
+        _row(721, 5, "C000001", "M00002", 100.0, 9_600.0, 9_500.0, 100.0, 200.0, 0, BACKGROUND_SCENARIO, "validation", "background"),
+        _row(732, 6, "C000001", "M00001", 100.0, 9_500.0, 9_400.0, 300.0, 400.0, 0, BACKGROUND_SCENARIO, "validation", "background"),
+    ]
+    # Return the fixture with the exact schema.
+    return pd.DataFrame(rows, columns=OUTPUT_COLUMNS)
+
+
+# Write the A14 fixture and its matching profiles.
+def _write_a14_fixture(directory):
+    # Resolve the combined fixture path.
+    path = Path(directory) / "synthetic_ato_transactions.csv"
+    # Write the combined fixture without a pandas index.
+    _a14_fixture().to_csv(path, index=False)
+    # Build the minimal true-home-window profile table.
+    profiles = pd.DataFrame(
+        [
+            {
+                "customer_id": "C000001",
+                "home_window_start": 0,
+                "home_window_length": 8,
+            }
+        ]
+    )
+    # Write the profiles beside the combined fixture.
+    profiles.to_csv(Path(directory) / CUSTOMER_PROFILES_FILE.name, index=False)
+    # Return the combined fixture path.
+    return path
+
+
 # Test that later-row changes cannot alter earlier feature values.
 class PriorOnlyFeatureTests(unittest.TestCase):
     # Verify the strict prior-row feature boundary.
@@ -141,6 +186,57 @@ class AucHelperTests(unittest.TestCase):
         self.assertTrue(pd.isna(roc_auc([1.0, 2.0], [0, 0])))
         # Assert PR-AUC is NaN without positives.
         self.assertTrue(pd.isna(pr_auc([1.0, 2.0], [0, 0])))
+
+
+# Test A14 background consistency against the normal history.
+class BackgroundConsistencyTests(unittest.TestCase):
+    # Verify matching history and background shapes pass A14.
+    def test_a14_metrics_match_history(self):
+        # Create a temporary directory.
+        with tempfile.TemporaryDirectory() as temporary:
+            # Write the A14 fixture and profiles.
+            path = _write_a14_fixture(temporary)
+            # Load the fixture through the production loader.
+            dataset = load_dataset(path)
+            # Resolve the profiles path.
+            profiles_path = Path(temporary) / CUSTOMER_PROFILES_FILE.name
+            # Compute the shared A14 metrics.
+            metrics = compute_a14_metrics(dataset, profiles_path)
+            # Assert that A14 could run.
+            self.assertTrue(metrics["available"])
+            # Assert the matching outside-window shares.
+            self.assertAlmostEqual(metrics["history_outside"], 1 / 3)
+            # Assert the matching post-history outside-window shares.
+            self.assertAlmostEqual(metrics["post_outside"], 1 / 3)
+            # Assert the matching sender-step burst shares.
+            self.assertAlmostEqual(metrics["history_burst"], 0.5)
+            # Assert the matching post-history burst shares.
+            self.assertAlmostEqual(metrics["post_burst"], 0.5)
+            # Run the A14 rows used by the acceptance table.
+            rows = check_a14(dataset, profiles_path)
+            # Assert the three expected A14 row IDs.
+            self.assertEqual([row["id"] for row in rows], ["A14a", "A14b", "A14c"])
+            # Assert that every A14 row passes.
+            self.assertTrue(all(row["passed"] for row in rows))
+
+    # Verify a background outside-share mismatch fails A14a.
+    def test_a14_fails_on_outside_share_mismatch(self):
+        # Create a temporary directory.
+        with tempfile.TemporaryDirectory() as temporary:
+            # Write the A14 fixture and profiles.
+            path = _write_a14_fixture(temporary)
+            # Load the fixture through the production loader.
+            dataset = load_dataset(path)
+            # Move the outside background row inside the home window.
+            dataset.loc[dataset["step"] == 732, "step"] = 722
+            # Resolve the profiles path.
+            profiles_path = Path(temporary) / CUSTOMER_PROFILES_FILE.name
+            # Run the A14 rows used by the acceptance table.
+            rows = check_a14(dataset, profiles_path)
+            # Assert that the outside-share component fails.
+            self.assertFalse(rows[0]["passed"])
+            # Assert that the burst component still passes.
+            self.assertTrue(rows[1]["passed"])
 
 
 # Test loader and CLI behaviour on a small fixture.

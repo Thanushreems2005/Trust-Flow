@@ -46,6 +46,8 @@ from src.data.synthetic_v2.config import (
     AMOUNT_TX_MIN,
     # Import the validator balance tolerance for reconstruction checks.
     BALANCE_TOLERANCE,
+    # Import the step01 extra-transactions Poisson mean.
+    BATCH_EXTRA_POISSON_LAMBDA,
     # Import the background scenario label.
     BACKGROUND_SCENARIO,
     # Import the background signal label.
@@ -118,6 +120,8 @@ from src.data.synthetic_v2.config import (
     LOW_SLOW_TX_MIN,
     # Import the global maximum transaction amount.
     MAX_TRANSACTION_AMOUNT,
+    # Import the step01 normal per-step transaction cap.
+    MAX_NORMAL_TX_PER_STEP,
     # Import the merchant popularity exponent.
     MERCHANT_ZIPF_EXPONENT,
     # Import the global minimum transaction amount.
@@ -214,6 +218,8 @@ from src.data.synthetic_v2.step01_generate_normal_histories import (
     _draw_type,
     # Reuse the wrapping home-window check for off-hours logic.
     _hour_in_window,
+    # Reuse the step01 Poisson draw for extra transactions per active step.
+    _poisson,
     # Reuse the unseen-mule draw for unfamiliar and lookalike rows.
     _sample_new_mule,
     # Reuse the unseen-ordinary draw for new-recipient rows.
@@ -364,6 +370,10 @@ def build_profile_map(profiles_frame):
             "home_window_start": int(row.home_window_start),
             # Keep the home window length.
             "home_window_length": int(row.home_window_length),
+            # Keep the in-window activity probability for background generation.
+            "active_prob_in": float(row.active_prob_in),
+            # Keep the out-of-window activity probability for background generation.
+            "active_prob_out": float(row.active_prob_out),
             # Keep the new-recipient probability.
             "new_recipient_prob": float(row.new_recipient_prob),
             # Keep the ordered favourite list.
@@ -1470,6 +1480,43 @@ def generate_lookalike_account_events(account, scenario, window_label, profile,
 # BACKGROUND EVENT GENERATION
 # ---------------------------------------------------------
 
+# Build post-history activity slots with step01's per-customer model.
+def _background_steps(profile, first_step, last_step, rng):
+    # Start with no activity slots.
+    slots = []
+    # Return immediately when the requested range is empty.
+    if last_step < first_step:
+        # Return the empty slot list.
+        return slots
+    # Visit every requested post-history step in chronological order.
+    for step in range(first_step, last_step + 1):
+        # Map the step to an hour of day using the spec rule.
+        hour = step % 24
+        # Use the profile's in-window probability inside the true home window.
+        if _hour_in_window(
+            hour,
+            profile["home_window_start"],
+            profile["home_window_length"],
+        ):
+            # Read the in-window activity probability.
+            activity_probability = profile["active_prob_in"]
+        else:
+            # Read the out-of-window activity probability.
+            activity_probability = profile["active_prob_out"]
+        # Skip the step when the customer is inactive.
+        if rng.random() >= activity_probability:
+            # Move to the next step.
+            continue
+        # Draw one plus a Poisson extra, matching step01.
+        transaction_count = 1 + _poisson(rng, BATCH_EXTRA_POISSON_LAMBDA)
+        # Apply the same normal per-step cap as step01.
+        transaction_count = min(transaction_count, MAX_NORMAL_TX_PER_STEP)
+        # Add the step once per transaction at this step.
+        slots.extend([step] * transaction_count)
+    # Return the chronological slot list.
+    return slots
+
+
 # Generate ordinary post-history background rows for every customer.
 def generate_background_events(customer_accounts, profiles, account_histories,
                                states, mule_accounts, mule_set, merchant_sampler,
@@ -1481,22 +1528,20 @@ def generate_background_events(customer_accounts, profiles, account_histories,
     for account in sorted(customer_accounts):
         # Read the customer's profile.
         profile = profiles[account]
-        # Read the observed normal-history transaction count.
-        observed_count = account_histories[account]["transaction_count"]
-        # Convert the observed count into a per-step activity rate.
-        active_probability = observed_count / HISTORY_STEPS
         # Read the first ATO step for compromised accounts.
         ato_onset = onset_by_account.get(account)
-        # Visit every post-history step in chronological order.
-        for step in range(VALIDATION_START, TEST_END + 1):
-            # Stop background activity at the first ATO step for compromised accounts.
-            if ato_onset is not None and step >= ato_onset:
-                # Move to the next account because this sender is compromised.
-                break
-            # Skip inactive steps with the observed normal-history rate.
-            if rng.random() >= active_probability:
-                # Move to the next step.
-                continue
+        # Start background activity at the first post-history step.
+        first_step = VALIDATION_START
+        # Default background activity to the last test step.
+        last_step = TEST_END
+        # Stop background activity before the first ATO step for compromised accounts.
+        if ato_onset is not None:
+            # Keep only steps strictly before the ATO onset.
+            last_step = min(last_step, ato_onset - 1)
+        # Build activity slots with the same model used by step01.
+        steps = _background_steps(profile, first_step, last_step, rng)
+        # Visit every activity slot in chronological order.
+        for step in steps:
             # Draw a normal recipient.
             recipient, recipient_kind = _sample_normal_recipient(
                 account,

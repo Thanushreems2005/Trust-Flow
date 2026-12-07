@@ -73,6 +73,12 @@ from src.data.synthetic_v2.config import (
     A11_MIN_SIGNAL_PAIRS,
     # Import the A13 runtime limit.
     A13_RUNTIME_LIMIT_SECONDS,
+    # Import the A14 outside-window share tolerance.
+    A14_OUTSIDE_SHARE_TOLERANCE,
+    # Import the A14 sender-step burst share tolerance.
+    A14_SENDER_STEP_SHARE_TOLERANCE,
+    # Import the A14 activity-rate tolerance.
+    A14_ACTIVITY_RATE_TOLERANCE,
     # Import the accepted seeds for A13 reporting.
     ACCEPTANCE_SEEDS,
     # Import the scenario account counts.
@@ -119,6 +125,12 @@ from src.data.synthetic_v2.config import (
     TOTAL_CUSTOMERS,
     # Import the warm-up boundary for A1.
     WARM_UP_STEPS,
+)
+
+# Reuse the validator's A14 metric computation so both reports agree.
+from src.data.synthetic_v2.validate_ato_dataset import (
+    # Import the shared A14 metric helper.
+    compute_a14_metrics,
 )
 
 
@@ -922,6 +934,67 @@ def check_a11(dataset):
     )
 
 
+# Compute A14 background consistency against the normal history.
+def check_a14(dataset, profiles_path):
+    # Treat a missing path as unavailable rather than raising.
+    if profiles_path is None:
+        # Build an unavailable metric bundle.
+        metrics = {"available": False}
+    else:
+        # Compute the shared A14 metrics.
+        metrics = compute_a14_metrics(dataset, profiles_path)
+    # Return three failing rows when profiles are unavailable.
+    if not metrics["available"]:
+        # Return the unavailable A14 rows.
+        return [
+            _result(
+                "A14a",
+                "A14a outside-window share",
+                "unavailable",
+                "profiles",
+                False,
+            ),
+            _result(
+                "A14b",
+                "A14b sender-step burst share",
+                "unavailable",
+                "profiles",
+                False,
+            ),
+            _result(
+                "A14c",
+                "A14c activity rate",
+                "unavailable",
+                "profiles",
+                False,
+            ),
+        ]
+    # Return the three A14 rows with post/history pairs.
+    return [
+        _result(
+            "A14a",
+            "A14a outside-window share",
+            f"{metrics['post_outside']:.4f}/{metrics['history_outside']:.4f}",
+            f"|d|<={A14_OUTSIDE_SHARE_TOLERANCE}",
+            metrics["outside_delta"] <= A14_OUTSIDE_SHARE_TOLERANCE,
+        ),
+        _result(
+            "A14b",
+            "A14b sender-step burst share",
+            f"{metrics['post_burst']:.4f}/{metrics['history_burst']:.4f}",
+            f"|d|<={A14_SENDER_STEP_SHARE_TOLERANCE}",
+            metrics["burst_delta"] <= A14_SENDER_STEP_SHARE_TOLERANCE,
+        ),
+        _result(
+            "A14c",
+            "A14c activity rate",
+            f"{metrics['post_rate']:.2f}/{metrics['history_rate']:.2f}",
+            f"rel<={A14_ACTIVITY_RATE_TOLERANCE}",
+            metrics["rate_delta"] <= A14_ACTIVITY_RATE_TOLERANCE,
+        ),
+    ]
+
+
 # ---------------------------------------------------------
 # ORACLE: OFF-HOURS EXPLANATION ONLY
 # This oracle is never an A8 feature and never an acceptance check.
@@ -1079,15 +1152,31 @@ def print_off_hours_oracle(oracle, observed_test_auc):
         math_is_finite(share) and 0.70 <= share <= 0.90
         for share in shares
     )
+    # Read the test-window oracle AUC for the interpretation.
+    test_oracle_auc = oracle["windows"]["test"]["roc_auc"]
+    # Format the test-window oracle AUC.
+    test_oracle_text = (
+        f"{test_oracle_auc:.4f}"
+        if math_is_finite(test_oracle_auc)
+        else "nan"
+    )
     # State the interpretation plainly.
-    if generator_matches_spec:
-        # Explain that the weak flag comes from the feature definition, not generation.
+    if generator_matches_spec and math_is_finite(test_oracle_auc) and test_oracle_auc > 0.75:
+        # Explain that the observed flag lags the strong true-window oracle.
         print(
             f"Interpretation: off-hours rows are outside the true home window at "
-            f"the specified rate, so the weak observed off_hours_flag "
-            f"(test AUC {observed_text}) is a feature-definition issue, not a generator bug. "
-            f"The true-window oracle is also weak because many non-ATO rows are "
-            f"outside their own true windows."
+            f"the specified rate, and the true-window oracle is strong "
+            f"(test AUC {test_oracle_text}). The weaker observed off_hours_flag "
+            f"(test AUC {observed_text}) is therefore a feature-definition gap, "
+            f"not a background-generator bug."
+        )
+    elif generator_matches_spec:
+        # Report the matching share with a still-weak oracle.
+        print(
+            f"Interpretation: off-hours rows are outside the true home window at "
+            f"the specified rate, but the true-window oracle remains weak "
+            f"(test AUC {test_oracle_text}); the observed off_hours_flag "
+            f"(test AUC {observed_text}) still needs explanation."
         )
     else:
         # Explain that the generator share is the likely cause.
@@ -1497,8 +1586,8 @@ def compute_a8(dataset, features):
 # EVALUATION AND REPORTING
 # ---------------------------------------------------------
 
-# Run every A1-A11 check and return the report tables.
-def evaluate_dataset(dataset):
+# Run every A1-A14 check and return the report tables.
+def evaluate_dataset(dataset, profiles_path=None):
     # Build the observable features once for all rows.
     features = build_feature_frame(dataset)
     # Start the acceptance rows with A1 through A7.
@@ -1521,10 +1610,14 @@ def evaluate_dataset(dataset):
         check_a10(dataset),
         check_a11(dataset),
     ])
+    # Append the A14 background-consistency rows.
+    results.extend(check_a14(dataset, profiles_path))
     # Build the per-check summary used by A13.
     summary = {row["id"]: row["passed"] for row in results}
     # Aggregate the three A8 parts into one A8 result.
     summary["A8"] = summary["A8a"] and summary["A8b"] and summary["A8c"]
+    # Aggregate the three A14 parts into one A14 result.
+    summary["A14"] = summary["A14a"] and summary["A14b"] and summary["A14c"]
     # Return the report bundle.
     return {
         "results": results,
@@ -1780,14 +1873,30 @@ def _generate_and_evaluate_seed(seed, remaining_seconds, verbose):
             print(step02.stdout.strip())
         # Load the generated combined dataset.
         dataset = load_dataset(temp_dir / "synthetic_ato_transactions.csv")
-        # Evaluate the generated dataset.
-        return evaluate_dataset(dataset)
+        # Evaluate the generated dataset with its generated profiles.
+        return evaluate_dataset(
+            dataset,
+            temp_dir / CUSTOMER_PROFILES_FILE.name,
+        )
 
 
 # Print the A13 seed x check table.
 def print_seed_table(seed_rows):
     # Define the checks shown in the seed table.
-    checks = ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11"]
+    checks = [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "A9",
+        "A10",
+        "A11",
+        "A14",
+    ]
     # Print the section heading.
     print("\nA13 seed x check table")
     # Build the header with every check name.
@@ -1826,7 +1935,10 @@ def run_a13(options):
     # Record the current-input evaluation start.
     current_start = time.perf_counter()
     # Evaluate the current input as the 2026 baseline.
-    current_evaluation = evaluate_dataset(dataset)
+    current_evaluation = evaluate_dataset(
+        dataset,
+        options.input_path.parent / CUSTOMER_PROFILES_FILE.name,
+    )
     # Record the current-input evaluation time.
     current_runtime = time.perf_counter() - current_start
     # Start the seed rows with the current input.
@@ -1910,7 +2022,7 @@ def run_a13(options):
                 "timeout": row["timeout"],
                 **{
                     check: bool(row["summary"].get(check))
-                    for check in ("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11")
+                    for check in ("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A14")
                 },
             }
             for row in seed_rows
@@ -1931,7 +2043,7 @@ def run_a13(options):
     passed = (
         total_runtime <= A13_RUNTIME_LIMIT_SECONDS
         and all(not row["timeout"] for row in seed_rows)
-        and all(all(row["summary"].get(check) for check in ("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11")) for row in seed_rows)
+        and all(all(row["summary"].get(check) for check in ("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "A11", "A14")) for row in seed_rows)
     )
     # Return success only when A13 passes.
     return 0 if passed else 1
@@ -1953,8 +2065,11 @@ def main(argv=None):
     dataset = load_dataset(options.input_path)
     # Record the diagnostic start time.
     started = time.perf_counter()
-    # Run every acceptance check.
-    evaluation = evaluate_dataset(dataset)
+    # Run every acceptance check with the profiles beside the input.
+    evaluation = evaluate_dataset(
+        dataset,
+        options.input_path.parent / CUSTOMER_PROFILES_FILE.name,
+    )
     # Measure the runtime.
     elapsed = time.perf_counter() - started
     # Print the short summary.

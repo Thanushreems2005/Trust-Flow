@@ -39,6 +39,12 @@ from src.data.synthetic_v2.config import (
     A10_MIN_ROWS_PER_SCENARIO_WINDOW,
     # Import the A11 distinct-pair threshold.
     A11_MIN_SIGNAL_PAIRS,
+    # Import the A14 outside-window share tolerance.
+    A14_OUTSIDE_SHARE_TOLERANCE,
+    # Import the A14 sender-step burst share tolerance.
+    A14_SENDER_STEP_SHARE_TOLERANCE,
+    # Import the A14 activity-rate tolerance.
+    A14_ACTIVITY_RATE_TOLERANCE,
     # Import the scenario account counts.
     ATO_SCENARIO_COUNTS,
     # Import the scenario labels in fixed order.
@@ -53,6 +59,8 @@ from src.data.synthetic_v2.config import (
     CENT_PRECISION,
     # Import the compromised-account count.
     COMPROMISED_ACCOUNT_COUNT,
+    # Import the customer-profile filename used for A14.
+    CUSTOMER_PROFILES_FILE,
     # Import the lookalike scenario counts.
     LOOKALIKE_SCENARIO_COUNTS,
     # Import the lookalike scenario labels.
@@ -81,6 +89,12 @@ from src.data.synthetic_v2.config import (
     MULE_COUNT,
     # Import the total customer count.
     TOTAL_CUSTOMERS,
+)
+
+# Reuse the true home-window rule from step01 for A14.
+from src.data.synthetic_v2.step01_generate_normal_histories import (
+    # Import the wrapping home-window check.
+    _hour_in_window,
 )
 
 
@@ -449,6 +463,201 @@ def cohort_checks(dataset, results):
         )
 
 
+# Compute the outside-home-window share for a set of rows.
+def _outside_share(rows, home_windows):
+    # Return NaN when there are no rows to score.
+    if len(rows) == 0:
+        # Use NaN so the caller can report unavailable data.
+        return float("nan")
+    # Read each sender's true home-window start.
+    starts = rows["nameOrig"].map(
+        lambda account: home_windows.get(account, (None, None))[0]
+    )
+    # Read each sender's true home-window length.
+    lengths = rows["nameOrig"].map(
+        lambda account: home_windows.get(account, (None, None))[1]
+    )
+    # Return NaN when any sender lacks a profile.
+    if starts.isna().any() or lengths.isna().any():
+        # Use NaN so the caller can report missing profiles.
+        return float("nan")
+    # Map each step to the hour of day used by step01.
+    hours = rows["step"] % 24
+    # Count rows outside the sender's true home window.
+    outside_count = 0
+    # Visit every row once.
+    for hour, start, length in zip(hours, starts, lengths):
+        # Test the wrapping home window exactly as step01 does.
+        if not _hour_in_window(int(hour), int(start), int(length)):
+            # Count this row as outside.
+            outside_count += 1
+    # Return the outside share.
+    return outside_count / len(rows)
+
+
+# Compute the share of sender-steps with two or more transactions.
+def _sender_step_burst_share(rows):
+    # Return NaN when there are no rows to score.
+    if len(rows) == 0:
+        # Use NaN so the caller can report unavailable data.
+        return float("nan")
+    # Count transactions for every sender-step pair.
+    counts = rows.groupby(["nameOrig", "step"], sort=False).size()
+    # Return the share of sender-steps with at least two transactions.
+    return float((counts >= 2).mean())
+
+
+# Compute A14 background-consistency metrics against normal history.
+def compute_a14_metrics(dataset, profiles_path):
+    # Resolve the profile path.
+    profiles_path = Path(profiles_path)
+    # Report unavailability without raising when profiles are absent.
+    if not profiles_path.exists():
+        # Return an explicit unavailable result.
+        return {
+            "available": False,
+            "reason": "customer_profiles.csv not found",
+            "profiles_path": str(profiles_path),
+        }
+    # Read the ground-truth customer profiles.
+    profiles = pd.read_csv(profiles_path)
+    # Require the identity and home-window columns used by A14.
+    required = {
+        "customer_id",
+        "home_window_start",
+        "home_window_length",
+    }
+    # Find any missing required columns.
+    missing_columns = required - set(profiles.columns)
+    # Report unavailable metrics when the profile schema is incomplete.
+    if missing_columns:
+        # Return an explicit unavailable result.
+        return {
+            "available": False,
+            "reason": f"missing profile columns: {sorted(missing_columns)}",
+            "profiles_path": str(profiles_path),
+        }
+    # Build the true home-window lookup used by A14.
+    home_windows = {
+        row.customer_id: (row.home_window_start, row.home_window_length)
+        for row in profiles.itertuples(index=False)
+    }
+    # Select normal-history rows.
+    history_rows = dataset.loc[
+        (dataset["ato_scenario"] == NORMAL_SCENARIO)
+        & (dataset["isATO"] == 0)
+    ]
+    # Select normal post-history background rows.
+    post_rows = dataset.loc[
+        (dataset["ato_scenario"] == BACKGROUND_SCENARIO)
+        & (dataset["isATO"] == 0)
+    ]
+    # Compute the history outside-window share.
+    history_outside = _outside_share(history_rows, home_windows)
+    # Compute the post-history outside-window share.
+    post_outside = _outside_share(post_rows, home_windows)
+    # Compute the history sender-step burst share.
+    history_burst = _sender_step_burst_share(history_rows)
+    # Compute the post-history sender-step burst share.
+    post_burst = _sender_step_burst_share(post_rows)
+    # Count the post-history steps used by the activity-rate denominator.
+    post_steps = TEST_END - VALIDATION_START + 1
+    # Compute history transactions per customer per 100 steps.
+    history_rate = (
+        len(history_rows) / (TOTAL_CUSTOMERS * HISTORY_STEPS) * 100
+        if TOTAL_CUSTOMERS and HISTORY_STEPS
+        else float("nan")
+    )
+    # Compute post-history transactions per customer per 100 steps.
+    post_rate = (
+        len(post_rows) / (TOTAL_CUSTOMERS * post_steps) * 100
+        if TOTAL_CUSTOMERS and post_steps
+        else float("nan")
+    )
+    # Compute the absolute outside-share gap.
+    outside_delta = abs(post_outside - history_outside)
+    # Compute the absolute burst-share gap.
+    burst_delta = abs(post_burst - history_burst)
+    # Compute the relative activity-rate gap.
+    rate_delta = (
+        abs(post_rate - history_rate) / history_rate
+        if history_rate
+        else float("inf")
+    )
+    # Return every A14 metric and gap.
+    return {
+        "available": True,
+        "profiles_path": str(profiles_path),
+        "history_outside": history_outside,
+        "post_outside": post_outside,
+        "outside_delta": outside_delta,
+        "history_burst": history_burst,
+        "post_burst": post_burst,
+        "burst_delta": burst_delta,
+        "history_rate": history_rate,
+        "post_rate": post_rate,
+        "rate_delta": rate_delta,
+    }
+
+
+# Check A14 background consistency against the observed normal history.
+def background_checks(dataset, profiles_path, results):
+    # Compute the A14 metrics.
+    metrics = compute_a14_metrics(dataset, profiles_path)
+    # Report every A14 component as unavailable when profiles are missing.
+    if not metrics["available"]:
+        # Add the outside-share result.
+        add_result(
+            results,
+            "A14a outside-window share",
+            "unavailable",
+            "profiles",
+            False,
+        )
+        # Add the sender-step burst result.
+        add_result(
+            results,
+            "A14b sender-step burst share",
+            "unavailable",
+            "profiles",
+            False,
+        )
+        # Add the activity-rate result.
+        add_result(
+            results,
+            "A14c activity rate",
+            "unavailable",
+            "profiles",
+            False,
+        )
+        # Stop because no A14 component can be computed.
+        return
+    # Add the outside-window share result.
+    add_result(
+        results,
+        "A14a outside-window share",
+        f"{metrics['post_outside']:.4f}/{metrics['history_outside']:.4f}",
+        f"|d|<={A14_OUTSIDE_SHARE_TOLERANCE}",
+        metrics["outside_delta"] <= A14_OUTSIDE_SHARE_TOLERANCE,
+    )
+    # Add the sender-step burst result.
+    add_result(
+        results,
+        "A14b sender-step burst share",
+        f"{metrics['post_burst']:.4f}/{metrics['history_burst']:.4f}",
+        f"|d|<={A14_SENDER_STEP_SHARE_TOLERANCE}",
+        metrics["burst_delta"] <= A14_SENDER_STEP_SHARE_TOLERANCE,
+    )
+    # Add the activity-rate result.
+    add_result(
+        results,
+        "A14c activity rate",
+        f"{metrics['post_rate']:.2f}/{metrics['history_rate']:.2f}",
+        f"rel<={A14_ACTIVITY_RATE_TOLERANCE}",
+        metrics["rate_delta"] <= A14_ACTIVITY_RATE_TOLERANCE,
+    )
+
+
 # Check A5, A6, A7, and A10 row-volume requirements.
 def volume_checks(dataset, normal_history, results):
     # Compute the observed normal-history median per sender.
@@ -807,6 +1016,10 @@ def main(argv=None):
     cohort_checks(dataset, results)
     # Run volume checks.
     volume_checks(dataset, normal_history, results)
+    # Resolve the profiles beside the normal-history input.
+    profiles_path = Path(args.normal_input).parent / CUSTOMER_PROFILES_FILE.name
+    # Run A14 background-consistency checks.
+    background_checks(dataset, profiles_path, results)
     # Run balance checks.
     balance_checks(dataset, results)
     # Run mixed checks.
