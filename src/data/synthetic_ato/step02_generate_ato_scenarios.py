@@ -887,14 +887,16 @@ def _choose_outside_onset(low, high, duration, profile, rng):
 # COHORT ASSIGNMENT
 # ---------------------------------------------------------
 
-# Split a selected cohort into validation and test accounts by sorted ID.
-def _split_selected_accounts(selected_accounts, validation_share):
-    # Sort the selected accounts so the split is based on IDs, not row order.
+# Split a selected cohort into validation and test accounts by a seeded shuffle.
+def _split_selected_accounts(selected_accounts, validation_share, rng):
+    # Sort first so the result does not depend on the caller's list order.
     ordered_accounts = sorted(selected_accounts)
+    # Randomise the cohort with the run's single seeded random source.
+    rng.shuffle(ordered_accounts)
     # Compute the validation count with truncation so the split is deterministic.
     validation_count = int(len(ordered_accounts) * validation_share)
-    # Return validation and test lists in sorted order.
-    return ordered_accounts[:validation_count], ordered_accounts[validation_count:]
+    # Return sorted lists so generation order stays unchanged.
+    return sorted(ordered_accounts[:validation_count]), sorted(ordered_accounts[validation_count:])
 
 
 # Assign every compromised and lookalike account to a scenario and window.
@@ -931,10 +933,11 @@ def assign_cohorts(customer_accounts, rng):
         selected = compromised_selected[ato_offset:ato_offset + count]
         # Advance the compromised slice position.
         ato_offset += count
-        # Split the scenario cohort by sorted account ID.
+        # Split the scenario cohort by the seeded shuffle.
         validation_accounts, test_accounts = _split_selected_accounts(
             selected,
             VALIDATION_COHORT_SHARE,
+            rng,
         )
         # Store both windows for this scenario.
         ato_cohorts[scenario] = {
@@ -953,10 +956,11 @@ def assign_cohorts(customer_accounts, rng):
         selected = lookalike_selected[lookalike_offset:lookalike_offset + count]
         # Advance the lookalike slice position.
         lookalike_offset += count
-        # Split the scenario cohort by sorted account ID.
+        # Split the scenario cohort by the seeded shuffle.
         validation_accounts, test_accounts = _split_selected_accounts(
             selected,
             LOOKALIKE_VALIDATION_SHARE,
+            rng,
         )
         # Store both windows for this scenario.
         lookalike_cohorts[scenario] = {

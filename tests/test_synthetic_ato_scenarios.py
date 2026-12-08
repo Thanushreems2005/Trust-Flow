@@ -10,6 +10,9 @@ import unittest
 # Use a seeded random source for deterministic helper tests.
 import random
 
+# Use the standard-library median for cohort ID checks.
+import statistics
+
 # Build small validation fixtures with pandas.
 import pandas as pd
 
@@ -46,6 +49,7 @@ from src.data.synthetic_ato.step02_generate_ato_scenarios import (
     _sample_off_hours_steps,
     _split_selected_accounts,
     _steps_from_counts,
+    assign_cohorts,
     build_summary,
     generate_ato_account_events,
     generate_lookalike_account_events,
@@ -137,25 +141,75 @@ def _make_small_combined():
 
 # Test the ATO helpers and validator guards.
 class TestSyntheticAtoScenarios(unittest.TestCase):
-    # Verify that the sorted-cohort split follows the configured share.
-    def test_split_selected_accounts_uses_sorted_order(self):
+    # Verify that the cohort split follows a seeded shuffle and configured share.
+    def test_split_selected_accounts_uses_seeded_shuffle(self):
         # Build an unordered cohort of 35 accounts.
         accounts = [f"C{index:06d}" for index in range(1, 36)]
-        # Shuffle a copy so the helper must sort before splitting.
+        # Shuffle a copy so the helper receives a non-sorted list.
         shuffled = list(accounts)
         # Scramble the input order deterministically.
         random.Random(7).shuffle(shuffled)
-        # Split the cohort with the configured share.
+        # Split the cohort with the configured share and one fixed seed.
         validation, test = _split_selected_accounts(
             shuffled,
             VALIDATION_COHORT_SHARE,
+            random.Random(7),
         )
-        # Assert that validation is the first 14 sorted IDs.
-        self.assertEqual(validation, sorted(accounts)[:14])
-        # Assert that test is the remaining sorted IDs.
-        self.assertEqual(test, sorted(accounts)[14:])
+        # Assert the configured validation count.
+        self.assertEqual(len(validation), 14)
+        # Assert the configured test count.
+        self.assertEqual(len(test), 21)
         # Assert that the two sides are disjoint.
         self.assertEqual(set(validation) & set(test), set())
+        # Assert that no account is lost or duplicated.
+        self.assertEqual(sorted(validation + test), sorted(accounts))
+        # Assert that validation keeps the sorted generation order.
+        self.assertEqual(validation, sorted(validation))
+        # Assert that test keeps the sorted generation order.
+        self.assertEqual(test, sorted(test))
+        # Repeat the split with the same seed.
+        validation_again, test_again = _split_selected_accounts(
+            shuffled,
+            VALIDATION_COHORT_SHARE,
+            random.Random(7),
+        )
+        # Assert that the same seed gives the same validation cohort.
+        self.assertEqual(validation, validation_again)
+        # Assert that the same seed gives the same test cohort.
+        self.assertEqual(test, test_again)
+        # Split with a different seed.
+        validation_other, _ = _split_selected_accounts(
+            shuffled,
+            VALIDATION_COHORT_SHARE,
+            random.Random(8),
+        )
+        # Assert that a different seed changes the split.
+        self.assertNotEqual(validation, validation_other)
+
+    # Verify that the fixed seeded split keeps cohort ID ranges overlapping.
+    def test_cohort_split_has_overlapping_id_ranges(self):
+        # Build the 2,000 canonical customer IDs.
+        accounts = [f"C{index:06d}" for index in range(1, 2001)]
+        # Create the same single seeded random source used by step02.
+        rng = random.Random(2026)
+        # Assign cohorts with the fixed seeded split.
+        ato_cohorts, _, _, _ = assign_cohorts(accounts, rng)
+        # Collect compromised validation accounts across all scenarios.
+        validation = [account for scenario in ato_cohorts.values() for account in scenario["validation"]]
+        # Collect compromised test accounts across all scenarios.
+        test = [account for scenario in ato_cohorts.values() for account in scenario["test"]]
+        # Convert validation IDs to numeric values.
+        validation_ids = [int(account[1:]) for account in validation]
+        # Convert test IDs to numeric values.
+        test_ids = [int(account[1:]) for account in test]
+        # Compute the validation-cohort median ID.
+        validation_median = statistics.median(validation_ids)
+        # Compute the test-cohort median ID.
+        test_median = statistics.median(test_ids)
+        # Compute the full customer ID range.
+        full_range = max(int(account[1:]) for account in accounts) - min(int(account[1:]) for account in accounts)
+        # Assert the medians differ by less than 15% of the full ID range.
+        self.assertLess(abs(validation_median - test_median), 0.15 * full_range)
 
     # Verify that transaction counts are distributed without empty steps.
     def test_distribute_count_preserves_total_and_minimum(self):

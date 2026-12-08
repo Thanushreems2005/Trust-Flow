@@ -408,6 +408,12 @@ These entries record choices made where the specification is silent. They are no
 - Timing: revised after seeing Round V2-3b results.
 - Reporting: the original ROC-AUC < 0.90 threshold remains visible as an informational table column.
 
+### Cohort split
+
+- Cohort split changed from sorted account ID to seeded random permutation. Found by the independent verification script (V8: nameOrig_numeric AUC 0.6795). Not a threshold change.
+- The seeded permutation applies to both compromised and lookalike cohorts and leaves the 40/60 validation/test share unchanged.
+- Timing: Round V2-F.
+
 ## 8. Acceptance tests
 
 The diagnostics must pass every check.

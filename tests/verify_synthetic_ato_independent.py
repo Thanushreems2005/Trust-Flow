@@ -144,19 +144,19 @@ SIGNAL_COLUMNS = {
 # Copy the seed-2026 per-scenario best-feature values from docs/synthetic-ato-baseline.md.
 EXPECTED_AUC = {
     # The velocity burst best feature and test AUC.
-    "ato_velocity_burst": ("sender_tx_count_this_step", 0.8804),
+    "ato_velocity_burst": ("sender_tx_count_this_step", 0.8457),
     # The amount deviation best feature and test AUC.
-    "ato_amount_deviation": ("amount_to_prior_median", 0.8930),
+    "ato_amount_deviation": ("amount_to_prior_median", 0.8836),
     # The unfamiliar recipient best feature and test AUC.
-    "ato_unfamiliar_recipient": ("new_recipient_flag", 0.9022),
+    "ato_unfamiliar_recipient": ("new_recipient_flag", 0.9146),
     # The transaction-type deviation best feature and test AUC.
-    "ato_transaction_type_deviation": ("rare_type_flag", 0.7839),
+    "ato_transaction_type_deviation": ("rare_type_flag", 0.7840),
     # The off-hours best feature and test AUC.
-    "ato_off_hours": ("off_hours_flag", 0.6427),
+    "ato_off_hours": ("off_hours_flag", 0.6551),
     # The low-and-slow best feature and test AUC.
-    "ato_low_and_slow": ("new_recipient_flag", 0.6325),
+    "ato_low_and_slow": ("sender_tx_count_this_step", 0.6091),
     # The mixed best feature and test AUC.
-    "ato_mixed": ("amount_to_prior_median", 0.8804),
+    "ato_mixed": ("amount_to_prior_median", 0.8737),
 }
 
 # Copy the documented amount-ratio bands used for the V10 snapshot.
@@ -307,83 +307,123 @@ def balance_integrity(frame):
         "self": self_transfers,
     }
 
-# Return the V8 leakage-table status for a scored feature.
-def leakage_status(column, auc):
-    # Skip a feature with no variation.
-    if not np.isfinite(auc):
-        # Mark constant or missing features explicitly.
-        return "SKIP_CONSTANT"
-    # Allow the documented raw amount signal.
+# Return the V8 leakage-table status for a feature scored in both post-history windows.
+def leakage_status(column, validation_auc, test_auc):
+    # Allow the documented raw amount signal in either window.
     if column in SIGNAL_COLUMNS:
         # Mark the raw amount as an allowed signal.
         return "SIGNAL"
-    # Flag a non-signal feature above the documented threshold.
-    if auc > 0.60:
-        # Mark the leakage flag.
-        return "FLAG"
+    # Collect the windows that cross the leakage threshold.
+    flagged_windows = []
+    # Flag a validation-window feature above the documented threshold.
+    if np.isfinite(validation_auc) and validation_auc > 0.60:
+        # Record the validation window.
+        flagged_windows.append("validation")
+    # Flag a test-window feature above the documented threshold.
+    if np.isfinite(test_auc) and test_auc > 0.60:
+        # Record the test window.
+        flagged_windows.append("test")
+    # Mark both-window flags explicitly.
+    if len(flagged_windows) == 2:
+        # Return the both-window status.
+        return "FLAG_BOTH"
+    # Mark a single-window flag.
+    if len(flagged_windows) == 1:
+        # Return the named-window status.
+        return f"FLAG_{flagged_windows[0].upper()}"
+    # Skip a feature that is constant in both windows.
+    if not np.isfinite(validation_auc) and not np.isfinite(test_auc):
+        # Mark constant or missing features explicitly.
+        return "SKIP_CONSTANT"
     # Mark all other features as acceptable.
     return "OK"
 
-# Build the V8 leakage table from test-window rows.
+# Build the V8 leakage table from validation and test-window rows.
 def leakage_table(frame):
-    # Select only test-window rows.
+    # Select the validation-window rows.
+    validation = frame[frame["window"] == "validation"].copy()
+    # Select the test-window rows.
     test = frame[frame["window"] == "test"].copy()
-    # Extract the binary label once.
-    labels = test["isATO"].astype(int).to_numpy()
+    # Extract the validation label once.
+    validation_labels = validation["isATO"].astype(int).to_numpy()
+    # Extract the test label once.
+    test_labels = test["isATO"].astype(int).to_numpy()
     # Start the visible table rows.
     rows = []
     # List every excluded label and audit column.
     for column in AUDIT_COLUMNS:
         # Add an explicit excluded row.
-        rows.append((column, "-", "EXCLUDED"))
+        rows.append((column, "-", "-", "EXCLUDED"))
     # List the two empty PaySim labels.
     for column in ["isFraud", "isFlaggedFraud"]:
         # Add an explicit all-NaN skip row.
-        rows.append((column, "-", "SKIP_ALL_NAN"))
+        rows.append((column, "-", "-", "SKIP_ALL_NAN"))
     # Point high-cardinality raw IDs to the explicit ID scans below.
     for column in ["nameOrig", "nameDest"]:
         # Add an explicit high-cardinality row.
-        rows.append((column, "-", "SCAN_VIA_ID_FIELDS"))
+        rows.append((column, "-", "-", "SCAN_VIA_ID_FIELDS"))
     # Score each transaction-type indicator separately.
-    for value in sorted(test["type"].dropna().unique()):
-        # Compute the best-direction AUC for this type indicator.
-        auc = roc_auc_max(labels, (test["type"] == value).astype(int))
+    for value in sorted(set(validation["type"].dropna()).union(set(test["type"].dropna()))):
+        # Compute the best-direction validation AUC for this type indicator.
+        validation_auc = roc_auc_max(validation_labels, (validation["type"] == value).astype(int))
+        # Compute the best-direction test AUC for this type indicator.
+        test_auc = roc_auc_max(test_labels, (test["type"] == value).astype(int))
         # Add one type-indicator row.
-        rows.append((f"type={value}", fmt(auc), leakage_status(f"type={value}", auc)))
-    # Score each numeric raw column.
+        rows.append((f"type={value}", fmt(validation_auc), fmt(test_auc), leakage_status(f"type={value}", validation_auc, test_auc)))
+    # Score each numeric raw column in both windows.
     for column in ["step", "event_sequence", "amount", "oldbalanceOrg", "newbalanceOrig", "oldbalanceDest", "newbalanceDest"]:
-        # Compute the best-direction AUC for the raw column.
-        auc = roc_auc_max(labels, test[column].to_numpy())
+        # Compute the best-direction validation AUC for the raw column.
+        validation_auc = roc_auc_max(validation_labels, validation[column].to_numpy())
+        # Compute the best-direction test AUC for the raw column.
+        test_auc = roc_auc_max(test_labels, test[column].to_numpy())
         # Add the raw-column row.
-        rows.append((column, fmt(auc), leakage_status(column, auc)))
-    # Compute the step-parity AUC.
-    parity_auc = roc_auc_max(labels, (test["step"] % 2).astype(int).to_numpy())
+        rows.append((column, fmt(validation_auc), fmt(test_auc), leakage_status(column, validation_auc, test_auc)))
+    # Compute the validation step-parity AUC.
+    validation_parity_auc = roc_auc_max(validation_labels, (validation["step"] % 2).astype(int).to_numpy())
+    # Compute the test step-parity AUC.
+    test_parity_auc = roc_auc_max(test_labels, (test["step"] % 2).astype(int).to_numpy())
     # Add the step-parity row.
-    rows.append(("step_parity", fmt(parity_auc), leakage_status("step_parity", parity_auc)))
-    # Compute the sender ID numeric value.
-    orig_numeric = test["nameOrig"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
-    # Score the sender ID numeric value.
-    orig_numeric_auc = roc_auc_max(labels, orig_numeric)
+    rows.append(("step_parity", fmt(validation_parity_auc), fmt(test_parity_auc), leakage_status("step_parity", validation_parity_auc, test_parity_auc)))
+    # Compute the validation sender ID numeric value.
+    validation_orig_numeric = validation["nameOrig"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Compute the test sender ID numeric value.
+    test_orig_numeric = test["nameOrig"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Score the validation sender ID numeric value.
+    validation_orig_numeric_auc = roc_auc_max(validation_labels, validation_orig_numeric)
+    # Score the test sender ID numeric value.
+    test_orig_numeric_auc = roc_auc_max(test_labels, test_orig_numeric)
     # Add the sender ID numeric row.
-    rows.append(("nameOrig_numeric", fmt(orig_numeric_auc), leakage_status("nameOrig_numeric", orig_numeric_auc)))
-    # Compute the recipient ID numeric value.
-    dest_numeric = test["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
-    # Score the recipient ID numeric value.
-    dest_numeric_auc = roc_auc_max(labels, dest_numeric)
+    rows.append(("nameOrig_numeric", fmt(validation_orig_numeric_auc), fmt(test_orig_numeric_auc), leakage_status("nameOrig_numeric", validation_orig_numeric_auc, test_orig_numeric_auc)))
+    # Compute the validation recipient ID numeric value.
+    validation_dest_numeric = validation["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Compute the test recipient ID numeric value.
+    test_dest_numeric = test["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Score the validation recipient ID numeric value.
+    validation_dest_numeric_auc = roc_auc_max(validation_labels, validation_dest_numeric)
+    # Score the test recipient ID numeric value.
+    test_dest_numeric_auc = roc_auc_max(test_labels, test_dest_numeric)
     # Add the recipient ID numeric row.
-    rows.append(("nameDest_numeric", fmt(dest_numeric_auc), leakage_status("nameDest_numeric", dest_numeric_auc)))
-    # Compute the sender ID string length.
-    orig_length = test["nameOrig"].astype(str).str.len().to_numpy()
-    # Score the sender ID string length.
-    orig_length_auc = roc_auc_max(labels, orig_length)
+    rows.append(("nameDest_numeric", fmt(validation_dest_numeric_auc), fmt(test_dest_numeric_auc), leakage_status("nameDest_numeric", validation_dest_numeric_auc, test_dest_numeric_auc)))
+    # Compute the validation sender ID string length.
+    validation_orig_length = validation["nameOrig"].astype(str).str.len().to_numpy()
+    # Compute the test sender ID string length.
+    test_orig_length = test["nameOrig"].astype(str).str.len().to_numpy()
+    # Score the validation sender ID string length.
+    validation_orig_length_auc = roc_auc_max(validation_labels, validation_orig_length)
+    # Score the test sender ID string length.
+    test_orig_length_auc = roc_auc_max(test_labels, test_orig_length)
     # Add the sender ID length row.
-    rows.append(("nameOrig_length", fmt(orig_length_auc), leakage_status("nameOrig_length", orig_length_auc)))
-    # Compute the recipient ID string length.
-    dest_length = test["nameDest"].astype(str).str.len().to_numpy()
-    # Score the recipient ID string length.
-    dest_length_auc = roc_auc_max(labels, dest_length)
+    rows.append(("nameOrig_length", fmt(validation_orig_length_auc), fmt(test_orig_length_auc), leakage_status("nameOrig_length", validation_orig_length_auc, test_orig_length_auc)))
+    # Compute the validation recipient ID string length.
+    validation_dest_length = validation["nameDest"].astype(str).str.len().to_numpy()
+    # Compute the test recipient ID string length.
+    test_dest_length = test["nameDest"].astype(str).str.len().to_numpy()
+    # Score the validation recipient ID string length.
+    validation_dest_length_auc = roc_auc_max(validation_labels, validation_dest_length)
+    # Score the test recipient ID string length.
+    test_dest_length_auc = roc_auc_max(test_labels, test_dest_length)
     # Add the recipient ID length row.
-    rows.append(("nameDest_length", fmt(dest_length_auc), leakage_status("nameDest_length", dest_length_auc)))
+    rows.append(("nameDest_length", fmt(validation_dest_length_auc), fmt(test_dest_length_auc), leakage_status("nameDest_length", validation_dest_length_auc, test_dest_length_auc)))
     # Return the completed leakage table.
     return rows
 
@@ -415,18 +455,18 @@ def print_table(title, rows):
         # Print one aligned row.
         print(f"{number:<7} | {check:<50} | {measured:<62} | {expected:<42} | {status}")
 
-# Print the three-column V8 leakage table.
+# Print the four-column V8 leakage table.
 def print_leakage_table(title, rows):
     # Print the section title.
     print(title)
     # Print the column header.
-    print(f"{'Feature/Column':<38} | {'AUC':<10} | Status")
+    print(f"{'Feature/Column':<38} | {'Validation':<10} | {'Test':<10} | Status")
     # Print the header separator.
-    print("-" * 64)
+    print("-" * 80)
     # Print every leakage row.
-    for feature, auc, status in rows:
+    for feature, validation_auc, test_auc, status in rows:
         # Print one aligned leakage row.
-        print(f"{feature:<38} | {auc:<10} | {status}")
+        print(f"{feature:<38} | {validation_auc:<10} | {test_auc:<10} | {status}")
 
 # Run all independent checks and return the process exit code.
 def main():
@@ -572,12 +612,12 @@ def main():
     frame = compute_features(frame)
     # Build the V8 leakage table.
     leak_rows = leakage_table(frame)
-    # Collect leakage flags.
-    leak_flags = [row for row in leak_rows if row[2] == "FLAG"]
-    # Build a readable flag summary.
-    flag_text = "; ".join(f"{row[0]}={row[1]}" for row in leak_flags) if leak_flags else "none"
+    # Collect leakage flags in either post-history window.
+    leak_flags = [row for row in leak_rows if row[3].startswith("FLAG")]
+    # Build a readable flag summary with both window values.
+    flag_text = "; ".join(f"{row[0]}={row[3]} [{row[1]}/{row[2]}]" for row in leak_flags) if leak_flags else "none"
     # Add the V8 leakage check.
-    add_result(rows, "V8", "Test-window raw leakage above 0.60", f"flags={len(leak_flags)} ({flag_text})", "no non-signal AUC > 0.60", len(leak_flags) == 0)
+    add_result(rows, "V8", "Validation/test raw leakage above 0.60", f"flags={len(leak_flags)} ({flag_text})", "no non-signal AUC > 0.60 in either window", len(leak_flags) == 0)
     # Check each documented scenario against its seed-2026 best-feature AUC.
     for index, (scenario, (feature, expected_auc)) in enumerate(EXPECTED_AUC.items(), start=1):
         # Compute the independent test AUC for the documented feature.
@@ -629,7 +669,7 @@ def main():
     # Print a blank line before the leakage table.
     print()
     # Print the V8 leakage table.
-    print_leakage_table("V8 leakage table (test-window rows, best-direction ROC-AUC)", leak_rows)
+    print_leakage_table("V8 leakage table (validation and test rows, best-direction ROC-AUC)", leak_rows)
     # Print a blank line before the V10 snapshot.
     print()
     # Print the V10 ratio snapshot title.
