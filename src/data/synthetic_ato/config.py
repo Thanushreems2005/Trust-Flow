@@ -1,8 +1,8 @@
-# Purpose: Hold synthetic v2 paths, counts, probabilities, and time-window settings.
+# Purpose: Hold synthetic ATO paths, counts, probabilities, and time-window settings.
 # Inputs: None; values are module constants.
 # Outputs: Reusable paths and numeric/configuration constants.
-# How to run: Imported by the v2 generator, validator, and tests.
-# Used by: all modules under src/data/synthetic_v2.
+# How to run: Imported by the synthetic ATO generator, validator, and tests.
+# Used by: all modules under src/data/synthetic_ato.
 
 # Import Path so paths work from any working directory.
 from pathlib import Path
@@ -12,23 +12,23 @@ from pathlib import Path
 # PROJECT PATHS
 # ---------------------------------------------------------
 
-# Resolve the repository root from this file under src/data/synthetic_v2.
+# Resolve the repository root from this file under src/data/synthetic_ato.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-# Keep all v2 generated files separate from the v1 baseline.
-SYNTHETIC_V2_DATA_DIR = PROJECT_ROOT / "data" / "synthetic_v2"
+# Keep generated files under data/synthetic_ato.
+SYNTHETIC_ATO_DATA_DIR = PROJECT_ROOT / "data" / "synthetic_ato"
 
 # Store customer ground-truth profiles beside the normal history.
-CUSTOMER_PROFILES_FILE = SYNTHETIC_V2_DATA_DIR / "customer_profiles.csv"
+CUSTOMER_PROFILES_FILE = SYNTHETIC_ATO_DATA_DIR / "customer_profiles.csv"
 
 # Store the normal-history CSV beside the profiles.
-NORMAL_HISTORY_FILE = SYNTHETIC_V2_DATA_DIR / "normal_account_histories.csv"
+NORMAL_HISTORY_FILE = SYNTHETIC_ATO_DATA_DIR / "normal_account_histories.csv"
 
 # Store the combined history, background, ATO, and lookalike dataset.
-SYNTHETIC_ATO_FILE = SYNTHETIC_V2_DATA_DIR / "synthetic_ato_transactions.csv"
+SYNTHETIC_ATO_FILE = SYNTHETIC_ATO_DATA_DIR / "synthetic_ato_transactions.csv"
 
 # Store the human-readable combined dataset summary.
-SYNTHETIC_ATO_SUMMARY_FILE = SYNTHETIC_V2_DATA_DIR / "synthetic_ato_summary.txt"
+SYNTHETIC_ATO_SUMMARY_FILE = SYNTHETIC_ATO_DATA_DIR / "synthetic_ato_summary.txt"
 
 
 # ---------------------------------------------------------
@@ -49,7 +49,7 @@ WARM_UP_STEPS = 240
 # ACCOUNT COUNTS
 # ---------------------------------------------------------
 
-# Number of customer senders in v2; chosen by the authors.
+# Number of customer senders in synthetic_ato; chosen by the authors.
 TOTAL_CUSTOMERS = 2_000
 
 # Number of merchant recipients; chosen by the authors.
@@ -645,7 +645,7 @@ V1_COLUMNS = [
     "account_compromised",
 ]
 
-# Append the v2 audit columns after the v1 schema.
+# Append the synthetic ATO audit columns after the v1 schema.
 AUDIT_COLUMNS = [
     "window",
     "recipient_kind",

@@ -4,7 +4,7 @@ This document records the feature engineering that existed before the data-layer
 
 ## Scope and definitions
 
-- Input transaction table: `data/synthetic/synthetic_ato_transactions.csv`
+- Current input transaction table for a rebuild: `data/synthetic_ato/synthetic_ato_transactions.csv`; the old notes below were written against the retired v1 dataset.
 - Old output tables: `data/processed/features/*.csv`
 - Old integrated output: `data/processed/features/integrated_ato_features.csv`
 - A transaction is identified by sender `nameOrig`, recipient `nameDest`, `step`, and amount.

@@ -1,8 +1,8 @@
-# Purpose: Validate the synthetic v2 normal-history CSV against the contract.
-# Inputs: A normal-history CSV path from the command line or the default v2 path.
+# Purpose: Validate the synthetic ATO normal-history CSV against the contract.
+# Inputs: A normal-history CSV path from the command line or the default synthetic ATO path.
 # Outputs: A validation report on stdout and a non-zero exit code on failure.
-# How to run: python -m src.data.synthetic_v2.validate_normal_histories --history-file data/synthetic_v2/normal_account_histories.csv
-# Used by: the Part 2 acceptance run and future v2 pipeline checks.
+# How to run: python -m src.data.synthetic_ato.validate_normal_histories --history-file data/synthetic_ato/normal_account_histories.csv
+# Used by: the Part 2 acceptance run and future synthetic ATO pipeline checks.
 
 # Parse the input path without reading any data.
 import argparse
@@ -16,8 +16,8 @@ from pathlib import Path
 # Use pandas for the tabular checks.
 import pandas as pd
 
-# Import the shared v2 constants used by the checks.
-from src.data.synthetic_v2.config import (
+# Import the shared synthetic ATO constants used by the checks.
+from src.data.synthetic_ato.config import (
     BALANCE_TOLERANCE,
     HISTORY_STEPS,
     MIN_NORMAL_TX_PER_CUSTOMER,
@@ -228,7 +228,7 @@ def validate_normal_histories(frame):
 # Parse the validator command-line options.
 def parse_args(argv=None):
     # Create the validator argument parser.
-    parser = argparse.ArgumentParser(description="Validate synthetic v2 normal histories.")
+    parser = argparse.ArgumentParser(description="Validate synthetic ATO normal histories.")
     # Let callers choose a non-default history file.
     parser.add_argument(
         "--history-file",

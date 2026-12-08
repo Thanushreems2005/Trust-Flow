@@ -1,7 +1,7 @@
-# Purpose: Test synthetic v2 ATO scenario helpers, shapes, and validation guards.
+# Purpose: Test synthetic ATO scenario helpers, shapes, and validation guards.
 # Inputs: Small hand-built fixtures and deterministic random seeds.
 # Outputs: Unit-test pass/fail results.
-# How to run: python -m unittest tests.test_synthetic_v2_ato -v
+# How to run: python -m unittest tests.test_synthetic_ato_scenarios -v
 # Used by: the full project test suite and the Round V2-3a acceptance run.
 
 # Use the standard library test framework already used by the project.
@@ -14,7 +14,7 @@ import random
 import pandas as pd
 
 # Import the shared constants used by the assertions.
-from src.data.synthetic_v2.config import (
+from src.data.synthetic_ato.config import (
     CUSTOMER_ZIPF_EXPONENT,
     MAX_NORMAL_TX_PER_STEP,
     MAX_TRANSACTION_AMOUNT,
@@ -30,13 +30,13 @@ from src.data.synthetic_v2.config import (
 )
 
 # Import the canonical account pools and the sampler builder.
-from src.data.synthetic_v2.step01_generate_normal_histories import (
+from src.data.synthetic_ato.step01_generate_normal_histories import (
     _build_sampler,
     generate_accounts,
 )
 
 # Import the ATO helpers under test.
-from src.data.synthetic_v2.step02_generate_ato_scenarios import (
+from src.data.synthetic_ato.step02_generate_ato_scenarios import (
     _background_steps,
     _distribute_count,
     _hour_is_outside,
@@ -54,7 +54,7 @@ from src.data.synthetic_v2.step02_generate_ato_scenarios import (
 )
 
 # Import the structural validator helper under test.
-from src.data.synthetic_v2.validate_ato_dataset import structural_errors
+from src.data.synthetic_ato.validate_ato_dataset import structural_errors
 
 
 # Build one simple profile used by helper tests.
@@ -136,7 +136,7 @@ def _make_small_combined():
 
 
 # Test the ATO helpers and validator guards.
-class TestSyntheticV2Ato(unittest.TestCase):
+class TestSyntheticAtoScenarios(unittest.TestCase):
     # Verify that the sorted-cohort split follows the configured share.
     def test_split_selected_accounts_uses_sorted_order(self):
         # Build an unordered cohort of 35 accounts.

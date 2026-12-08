@@ -1,8 +1,8 @@
-# Purpose: Generate synthetic v2 customer profiles and normal account histories.
-# Inputs: Constants from src/data/synthetic_v2/config.py and command-line options.
-# Outputs: data/synthetic_v2/normal_account_histories.csv and data/synthetic_v2/customer_profiles.csv.
-# How to run: python -m src.data.synthetic_v2.step01_generate_normal_histories --output-dir data/synthetic_v2 --seed 2026
-# Used by: the v2 validator, the later step02 generator, and tests/test_synthetic_v2_normal.py.
+# Purpose: Generate synthetic ATO customer profiles and normal account histories.
+# Inputs: Constants from src/data/synthetic_ato/config.py and command-line options.
+# Outputs: data/synthetic_ato/normal_account_histories.csv and data/synthetic_ato/customer_profiles.csv.
+# How to run: python -m src.data.synthetic_ato.step01_generate_normal_histories --output-dir data/synthetic_ato --seed 2026
+# Used by: the synthetic ATO validator, the later step02 generator, and tests/test_synthetic_ato_normal.py.
 
 # Parse command-line options without touching any file.
 import argparse
@@ -25,8 +25,8 @@ from pathlib import Path
 # Build and write DataFrames with pandas, matching the v1 CSV workflow.
 import pandas as pd
 
-# Import all v2 settings from the shared config module.
-from src.data.synthetic_v2.config import (
+# Import all synthetic ATO settings from the shared config module.
+from src.data.synthetic_ato.config import (
     ACTIVE_PROB_IN_MAX,
     ACTIVE_PROB_IN_MIN,
     ACTIVE_PROB_OUT_MAX,
@@ -71,7 +71,7 @@ from src.data.synthetic_v2.config import (
     PRIMARY_TYPE_SHARE,
     PROFILE_COLUMNS,
     RESERVED_BALANCE_RATIO,
-    SYNTHETIC_V2_DATA_DIR,
+    SYNTHETIC_ATO_DATA_DIR,
     TOTAL_CUSTOMERS,
     TRANSACTION_TYPES,
 )
@@ -679,7 +679,7 @@ def _print_summary(history, profiles, elapsed_seconds):
     # Count transactions per sender for a spread check.
     sender_counts = history.groupby("nameOrig").size()
     # Print the headline counts.
-    print("\n===== SYNTHETIC V2 NORMAL HISTORY =====")
+    print("\n===== SYNTHETIC ATO NORMAL HISTORY =====")
     # Report the total row count.
     print(f"Total transactions: {len(history):,}")
     # Report the customer count.
@@ -712,13 +712,13 @@ def _print_summary(history, profiles, elapsed_seconds):
 
 # Parse options without running generation.
 def parse_args(argv=None):
-    # Create the v2 normal-history argument parser.
-    parser = argparse.ArgumentParser(description="Generate synthetic v2 normal histories.")
+    # Create the synthetic ATO normal-history argument parser.
+    parser = argparse.ArgumentParser(description="Generate synthetic ATO normal histories.")
     # Let callers choose the output directory.
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=SYNTHETIC_V2_DATA_DIR,
+        default=SYNTHETIC_ATO_DATA_DIR,
         help="Directory for the profile and normal-history CSVs.",
     )
     # Let callers choose the seed for A13 and reproducibility checks.

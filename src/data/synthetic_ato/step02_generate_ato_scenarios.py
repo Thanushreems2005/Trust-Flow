@@ -1,8 +1,8 @@
-# Purpose: Generate synthetic v2 ATO, lookalike, and post-history background rows.
+# Purpose: Generate synthetic ATO, lookalike, and post-history background rows.
 # Inputs: normal_account_histories.csv, customer_profiles.csv, config constants, and CLI options.
 # Outputs: synthetic_ato_transactions.csv and synthetic_ato_summary.txt.
-# How to run: python -m src.data.synthetic_v2.step02_generate_ato_scenarios --normal-input data/synthetic_v2/normal_account_histories.csv --output-dir data/synthetic_v2 --seed 2026
-# Used by: validate_ato_dataset.py, later diagnostics, and tests/test_synthetic_v2_ato.py.
+# How to run: python -m src.data.synthetic_ato.step02_generate_ato_scenarios --normal-input data/synthetic_ato/normal_account_histories.csv --output-dir data/synthetic_ato --seed 2026
+# Used by: validate_ato_dataset.py, later diagnostics, and tests/test_synthetic_ato_ato.py.
 
 # Parse the input, output, and seed options without touching any file.
 import argparse
@@ -22,8 +22,8 @@ from pathlib import Path
 # Build and write DataFrames with pandas.
 import pandas as pd
 
-# Import the shared v2 constants used by this generator.
-from src.data.synthetic_v2.config import (
+# Import the shared synthetic ATO constants used by this generator.
+from src.data.synthetic_ato.config import (
     # Import the latest validation onset bound.
     ATO_START_MAX_VALIDATION,
     # Import the latest test onset bound.
@@ -160,8 +160,8 @@ from src.data.synthetic_v2.config import (
     SYNTHETIC_ATO_FILE,
     # Import the combined summary filename.
     SYNTHETIC_ATO_SUMMARY_FILE,
-    # Import the default v2 output directory.
-    SYNTHETIC_V2_DATA_DIR,
+    # Import the default synthetic ATO output directory.
+    SYNTHETIC_ATO_DATA_DIR,
     # Import the last test step.
     TEST_END,
     # Import the first test step.
@@ -209,7 +209,7 @@ from src.data.synthetic_v2.config import (
 )
 
 # Import reusable normal-behaviour helpers from step01 instead of duplicating them.
-from src.data.synthetic_v2.step01_generate_normal_histories import (
+from src.data.synthetic_ato.step01_generate_normal_histories import (
     # Reuse the Zipf sampler builder for merchant and customer recipient pools.
     _build_sampler,
     # Reuse the recipient-kind audit classifier.
@@ -1760,7 +1760,7 @@ def build_summary(combined, history_rows):
     )
     # Start the summary lines.
     lines = [
-        # Add a fixed title with no runtime so hashes are stable.
+        # Keep the legacy title and omit runtime so existing summary hashes stay stable.
         "Synthetic v2 combined dataset summary",
         # Report the total row count.
         f"total_rows={total_rows}",
@@ -1986,18 +1986,18 @@ def run(normal_input, output_dir, seed):
 def main(argv=None):
     # Create the argument parser.
     parser = argparse.ArgumentParser(
-        description="Generate synthetic v2 ATO, lookalike, and background rows."
+        description="Generate synthetic ATO, lookalike, and background rows."
     )
     # Add the normal-history input option.
     parser.add_argument(
         "--normal-input",
-        default=str(SYNTHETIC_V2_DATA_DIR / "normal_account_histories.csv"),
+        default=str(SYNTHETIC_ATO_DATA_DIR / "normal_account_histories.csv"),
         help="Path to normal_account_histories.csv.",
     )
     # Add the output-directory option.
     parser.add_argument(
         "--output-dir",
-        default=str(SYNTHETIC_V2_DATA_DIR),
+        default=str(SYNTHETIC_ATO_DATA_DIR),
         help="Directory for synthetic_ato_transactions.csv and its summary.",
     )
     # Add the seed option.

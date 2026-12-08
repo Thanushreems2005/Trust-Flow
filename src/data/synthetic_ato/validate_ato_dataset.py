@@ -1,7 +1,7 @@
-# Purpose: Validate the combined synthetic v2 ATO dataset against the scenario contract.
+# Purpose: Validate the combined synthetic ATO dataset against the scenario contract.
 # Inputs: synthetic_ato_transactions.csv and normal_account_histories.csv.
 # Outputs: Printed validation table; exits nonzero when a hard check fails.
-# How to run: python -m src.data.synthetic_v2.validate_ato_dataset --input data/synthetic_v2/synthetic_ato_transactions.csv
+# How to run: python -m src.data.synthetic_ato.validate_ato_dataset --input data/synthetic_ato/synthetic_ato_transactions.csv
 # Used by: developers and pipeline checks after step02.
 
 # Parse optional input paths without touching any file.
@@ -19,8 +19,8 @@ import numpy as np
 # Use pandas to load and group the CSVs.
 import pandas as pd
 
-# Import the shared v2 settings used by the checks.
-from src.data.synthetic_v2.config import (
+# Import the shared synthetic ATO settings used by the checks.
+from src.data.synthetic_ato.config import (
     # Import the A5 distinct-ratio threshold.
     A5_MIN_DISTINCT_RATIOS,
     # Import the A5 coefficient-of-variation threshold.
@@ -92,7 +92,7 @@ from src.data.synthetic_v2.config import (
 )
 
 # Reuse the true home-window rule from step01 for A14.
-from src.data.synthetic_v2.step01_generate_normal_histories import (
+from src.data.synthetic_ato.step01_generate_normal_histories import (
     # Import the wrapping home-window check.
     _hour_in_window,
 )
@@ -946,7 +946,7 @@ def mixed_checks(dataset, results):
 # Print the validation table and return whether all checks passed.
 def print_report(results, structural):
     # Print the structural section first.
-    print("Synthetic v2 ATO validation")
+    print("Synthetic ATO validation")
     print("=" * 78)
     # Stop before the table when structural checks failed.
     if structural:
@@ -984,7 +984,7 @@ def print_report(results, structural):
 def main(argv=None):
     # Create the argument parser.
     parser = argparse.ArgumentParser(
-        description="Validate the combined synthetic v2 ATO dataset."
+        description="Validate the combined synthetic ATO dataset."
     )
     # Add the combined dataset option.
     parser.add_argument(

@@ -1,6 +1,6 @@
-# Synthetic v2 Specification
+# Synthetic ATO Specification
 
-Specification and implementation contract for synthetic v2. v1 remains the baseline. v1 files, `data/raw`, and `data/synthetic` are not changed.
+Specification and implementation contract for the `synthetic_ato` dataset. `synthetic_ato` replaces synthetic v1 as the account-takeover data for Model B; PaySim remains the source data for Model A. The retired v1 code and data are archived by tag `synthetic-v1-baseline` and documented in `docs/synthetic-v1-baseline.md`.
 
 ## 1. Layout
 
@@ -8,23 +8,23 @@ New code:
 
 | File | Purpose |
 |---|---|
-| `src/data/synthetic_v2/__init__.py` | Package marker. |
-| `src/data/synthetic_v2/config.py` | v2 constants and paths. |
-| `src/data/synthetic_v2/step01_generate_normal_histories.py` | Customer profiles and normal history. |
-| `src/data/synthetic_v2/step02_generate_ato_scenarios.py` | ATO, lookalike, and background rows. |
-| `src/data/synthetic_v2/validate_normal_histories.py` | Schema, time, label, balance checks. |
-| `src/data/synthetic_v2/validate_ato_dataset.py` | Scenario and acceptance checks. |
-| `src/data/synthetic_v2/diagnose_ato_dataset.py` | Diagnostics and single-rule tests. |
+| `src/data/synthetic_ato/__init__.py` | Package marker. |
+| `src/data/synthetic_ato/config.py` | synthetic ATO constants and paths. |
+| `src/data/synthetic_ato/step01_generate_normal_histories.py` | Customer profiles and normal history. |
+| `src/data/synthetic_ato/step02_generate_ato_scenarios.py` | ATO, lookalike, and background rows. |
+| `src/data/synthetic_ato/validate_normal_histories.py` | Schema, time, label, balance checks. |
+| `src/data/synthetic_ato/validate_ato_dataset.py` | Scenario and acceptance checks. |
+| `src/data/synthetic_ato/diagnose_ato_dataset.py` | Diagnostics and single-rule tests. |
 
 New outputs:
 
 | Path | Contents |
 |---|---|
-| `data/synthetic_v2/customer_profiles.csv` | One row per customer: primary type, amount median and sigma, home window, activity probabilities, favourite list, new-recipient probability. Ground truth, never a model input. step02 reads it so step01 and step02 stay in sync. |
-| `data/synthetic_v2/normal_account_histories.csv` | Steps 1-720 only. |
-| `data/synthetic_v2/synthetic_ato_transactions.csv` | Combined history, validation, and test rows. |
-| `data/synthetic_v2/synthetic_ato_summary.txt` | Run summary. |
-| `data/synthetic_v2/diagnostics/` | Diagnostic reports. |
+| `data/synthetic_ato/customer_profiles.csv` | One row per customer: primary type, amount median and sigma, home window, activity probabilities, favourite list, new-recipient probability. Ground truth, never a model input. step02 reads it so step01 and step02 stay in sync. |
+| `data/synthetic_ato/normal_account_histories.csv` | Steps 1-720 only. |
+| `data/synthetic_ato/synthetic_ato_transactions.csv` | Combined history, validation, and test rows. |
+| `data/synthetic_ato/synthetic_ato_summary.txt` | Run summary. |
+| `data/synthetic_ato/diagnostics/` | Diagnostic reports. |
 
 ### CSV schema
 
@@ -450,16 +450,16 @@ Single-rule test procedure:
 - `step01` accepts `--output-dir` and `--seed`.
 - `step02` accepts `--normal-input`, `--output-dir`, and `--seed`.
 - Validators and diagnostics accept `--input` and `--output-dir` where they read or write files.
-- Record hashes in `docs/synthetic-v2-baseline.md` using the same table format as `docs/data-baseline.md`. Do not modify the v1 baseline.
+- Record hashes in `docs/synthetic-ato-baseline.md` using the same table format as `docs/data-baseline.md`. The retired v1 baseline is kept in `docs/synthetic-v1-baseline.md`.
 
 Regeneration commands:
 
 ```powershell
-python -m src.data.synthetic_v2.step01_generate_normal_histories --output-dir data/synthetic_v2 --seed 2026
-python -m src.data.synthetic_v2.step02_generate_ato_scenarios --normal-input data/synthetic_v2/normal_account_histories.csv --output-dir data/synthetic_v2 --seed 2026
-python -m src.data.synthetic_v2.validate_normal_histories
-python -m src.data.synthetic_v2.validate_ato_dataset
-python -m src.data.synthetic_v2.diagnose_ato_dataset --save
+python -m src.data.synthetic_ato.step01_generate_normal_histories --output-dir data/synthetic_ato --seed 2026
+python -m src.data.synthetic_ato.step02_generate_ato_scenarios --normal-input data/synthetic_ato/normal_account_histories.csv --output-dir data/synthetic_ato --seed 2026
+python -m src.data.synthetic_ato.validate_normal_histories
+python -m src.data.synthetic_ato.validate_ato_dataset
+python -m src.data.synthetic_ato.diagnose_ato_dataset --save
 ```
 
 ## 10. Risks and decisions

@@ -1,7 +1,7 @@
-# Purpose: Test the synthetic v2 normal-history generator helpers and validator.
+# Purpose: Test the synthetic ATO normal-history generator helpers and validator.
 # Inputs: Small hand-built DataFrames and deterministic random seeds.
 # Outputs: Unit-test pass/fail results.
-# How to run: python -m unittest tests.test_synthetic_v2_normal -v
+# How to run: python -m unittest tests.test_synthetic_ato_normal -v
 # Used by: the full project test suite and the Part 2 acceptance run.
 
 # Use the standard library test framework already used by the project.
@@ -14,7 +14,7 @@ import random
 import pandas as pd
 
 # Import constants used by the helper assertions.
-from src.data.synthetic_v2.config import (
+from src.data.synthetic_ato.config import (
     HISTORY_STEPS,
     MAX_NORMAL_TX_PER_STEP,
     MAX_TRANSACTION_AMOUNT,
@@ -23,13 +23,13 @@ from src.data.synthetic_v2.config import (
 )
 
 # Import the private helpers that the tests exercise directly.
-from src.data.synthetic_v2.step01_generate_normal_histories import (
+from src.data.synthetic_ato.step01_generate_normal_histories import (
     _draw_amount,
     _simulate_activity,
 )
 
 # Import the validator under test.
-from src.data.synthetic_v2.validate_normal_histories import validate_normal_histories
+from src.data.synthetic_ato.validate_normal_histories import validate_normal_histories
 
 
 # Build a small but valid normal-history fixture with 60 rows per customer.
@@ -98,7 +98,7 @@ _AMOUNT_PROFILE = {
 
 
 # Test the validator and helper behaviour.
-class TestSyntheticV2Normal(unittest.TestCase):
+class TestSyntheticAtoNormal(unittest.TestCase):
     # Verify that a well-formed fixture passes every check.
     def test_validator_accepts_valid_fixture(self):
         # Build the valid fixture.

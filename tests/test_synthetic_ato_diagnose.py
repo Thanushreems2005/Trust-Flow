@@ -1,7 +1,7 @@
-# Purpose: Test synthetic v2 diagnostics, prior-only features, and report writing.
+# Purpose: Test synthetic ATO diagnostics, prior-only features, and report writing.
 # Inputs: Small hand-built combined-dataset fixtures.
 # Outputs: Unit-test pass/fail results.
-# How to run: python -m unittest tests.test_synthetic_v2_diagnose -v
+# How to run: python -m unittest tests.test_synthetic_ato_diagnose -v
 # Used by: the full project test suite and the Round V2-3b acceptance run.
 
 # Use the standard library test framework already used by the project.
@@ -23,7 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 # Import the exact combined schema and profile filename.
-from src.data.synthetic_v2.config import (
+from src.data.synthetic_ato.config import (
     A8_ROC_AUC_MIN_SIGNAL,
     A8B_BOOTSTRAP_RESAMPLES,
     A8B_MIN_BEST_SINGLE_ROC_AUC,
@@ -34,7 +34,7 @@ from src.data.synthetic_v2.config import (
 )
 
 # Import the diagnostics helpers under test.
-from src.data.synthetic_v2.diagnose_ato_dataset import (
+from src.data.synthetic_ato.diagnose_ato_dataset import (
     bootstrap_roc_auc_se,
     build_feature_frame,
     check_a14,
@@ -45,7 +45,7 @@ from src.data.synthetic_v2.diagnose_ato_dataset import (
 )
 
 # Import the shared A14 metric helper under test.
-from src.data.synthetic_v2.validate_ato_dataset import compute_a14_metrics
+from src.data.synthetic_ato.validate_ato_dataset import compute_a14_metrics
 
 
 # Build one valid combined row with the required schema.

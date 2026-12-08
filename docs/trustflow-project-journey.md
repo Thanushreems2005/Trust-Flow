@@ -134,76 +134,82 @@ the 30 engineered features in the synthetic ATO integration.
 
 ## 4. Synthetic normal account histories
 
-The ATO data is generated separately from PaySim. The synthetic pipeline first
+The ATO data is generated separately from PaySim. The `synthetic_ato` pipeline first
 creates ordinary account histories, then uses those histories as a behavioural
-baseline for the active period.
+baseline for validation and test windows. It replaces synthetic v1; the v1 baseline
+is archived in [`docs/synthetic-v1-baseline.md`](synthetic-v1-baseline.md) and tag
+`synthetic-v1-baseline`.
 
 Key settings in
-[`src/data/synthetic/config.py`](../src/data/synthetic/config.py) include:
+[`src/data/synthetic_ato/config.py`](../src/data/synthetic_ato/config.py) include:
 
-- Random seed: `42`.
-- 1,000 total accounts, including 100 designated compromised accounts.
-- 100 merchant accounts.
-- 168 hours of normal history (steps 1–168).
-- An active period from step 169 through step 192.
-- Transaction types and their sampling probabilities.
+- Random seed: `2026`.
+- 2,000 customer senders and 250 merchant accounts.
+- 200 designated compromised accounts and 500 lookalike accounts.
+- 720 hours of normal history (steps 1-720).
+- Validation steps 721-1,056 and test steps 1,057-1,560.
+- Per-customer favourite recipients, amount profiles, preferred types, and active hours.
 - Shared input/output locations and validator expectations.
 
-[`src/data/synthetic/step01_generate_normal_histories.py`](../src/data/synthetic/step01_generate_normal_histories.py)
-generates the normal history and writes:
+[`src/data/synthetic_ato/step01_generate_normal_histories.py`](../src/data/synthetic_ato/step01_generate_normal_histories.py)
+generates the customer profiles and normal history and writes:
 
 ```text
-data/synthetic/normal_account_histories.csv
+data/synthetic_ato/customer_profiles.csv
+data/synthetic_ato/normal_account_histories.csv
 ```
 
-The validated normal-history dataset contains **30,157 rows**. Its purpose is
-to provide per-account prior behaviour against which the active-period events
-can be compared.
+The validated normal-history dataset contains **319,680 rows**. Its purpose is
+to provide per-account prior behaviour against which the validation and test
+events can be compared.
 
-[`src/data/synthetic/validate_normal_histories.py`](../src/data/synthetic/validate_normal_histories.py)
+[`src/data/synthetic_ato/validate_normal_histories.py`](../src/data/synthetic_ato/validate_normal_histories.py)
 checks the generated normal history, including its expected time coverage,
 structure, account metadata, and generation expectations.
 
 ## 5. Synthetic ATO and lookalike scenarios
 
-[`src/data/synthetic/step02_generate_ato_scenarios.py`](../src/data/synthetic/step02_generate_ato_scenarios.py)
-uses the normal histories to create the active period and combine it with the
-normal rows. Its canonical output is:
+[`src/data/synthetic_ato/step02_generate_ato_scenarios.py`](../src/data/synthetic_ato/step02_generate_ato_scenarios.py)
+uses the profiles and normal histories to create validation/test events and combine
+them with the normal rows. Its canonical output is:
 
 ```text
-data/synthetic/synthetic_ato_transactions.csv
+data/synthetic_ato/synthetic_ato_transactions.csv
 ```
 
-The active period has **4,830 rows**, and the combined dataset has **34,987
-rows**:
+The combined dataset has **675,722 rows**:
 
 | Dataset component | Rows | Meaning |
 | --- | ---: | --- |
-| Normal history | 30,157 | Ordinary history across steps 1–168 |
-| ATO transactions | 725 | Positively labelled synthetic ATO events |
-| Legitimate lookalikes | 80 | Legitimate events designed to resemble suspicious behaviour |
-| Background activity | 4,025 | Ordinary active-period transactions |
-| **Combined dataset** | **34,987** | Normal history plus all active-period events |
+| Normal history | Synthetic ordinary transactions at steps 1-720 |
+| ATO transactions | 1,519 | Positively labelled synthetic ATO events |
+| Legitimate lookalikes | 1,836 | Legitimate events designed to resemble suspicious behaviour |
+| Background activity | 352,687 | Ordinary validation/test transactions |
+| **Combined dataset** | **675,722** | Normal history plus all validation/test events |
 
-The four ATO scenario recipes are:
+The seven ATO scenario recipes are:
 
 | Scenario label | Transactions | Behaviour represented |
 | --- | ---: | --- |
-| `ato_velocity_burst` | 300 | Unusually rapid transaction activity |
-| `ato_amount_deviation` | 125 | Amounts that deviate from prior behaviour |
-| `ato_unfamiliar_recipient` | 150 | Activity involving unfamiliar recipients |
-| `ato_transaction_type_deviation` | 150 | Unusual transaction-type behaviour |
-| **ATO total** | **725** | |
+| `ato_velocity_burst` | 324 | Unusually rapid transaction activity |
+| `ato_amount_deviation` | 205 | Amounts that deviate from prior behaviour |
+| `ato_unfamiliar_recipient` | 269 | Activity involving unfamiliar recipients |
+| `ato_transaction_type_deviation` | 140 | Unusual transaction-type behaviour |
+| `ato_off_hours` | 131 | Activity outside the customer's home window |
+| `ato_low_and_slow` | 144 | Slow, small activity deliberately close to normal |
+| `ato_mixed` | 306 | Two suspicious signals combined |
+| **ATO total** | **1,519** | |
 
 The legitimate lookalikes are:
 
 | Scenario label | Transactions |
 | --- | ---: |
-| `legitimate_velocity` | 30 |
-| `legitimate_large_amount` | 10 |
-| `legitimate_new_recipients` | 30 |
-| `legitimate_type_variation` | 10 |
-| **Lookalike total** | **80** |
+| `legitimate_velocity` | 700 |
+| `legitimate_large_amount` | 120 |
+| `legitimate_new_recipients` | 554 |
+| `legitimate_type_variation` | 230 |
+| `legitimate_off_hours` | 232 |
+| **Lookalike total** | **1,836** |
 
 The synthetic target, `isATO`, distinguishes ATO transactions from the other
 synthetic transactions: ATO events have `isATO = 1`, while normal history,
@@ -215,36 +221,29 @@ and account fields also provide audit context:
 - `account_compromised`: account-level scenario metadata.
 - `dataset_source`: identifies the data source/category.
 - `event_sequence`: records event order, including order within a shared step.
+- `window`: validation or test split metadata.
+- `recipient_kind`: recipient audit class; never a model input.
+- `ato_signals`: signal audit for mixed and overlapping ATO rows.
 
-The validator expects the 725 ATO events to span 100 compromised accounts and
-the 80 legitimate lookalike events to span 40 legitimate accounts.
+The validator expects the 1,519 ATO events to span 200 compromised accounts and
+the 1,836 legitimate lookalike events to span 500 accounts.
 
 These fields help construct and audit the dataset. In a model, the target and
 scenario/audit metadata must not be used as predictors. In particular,
 `isFraud` is not interchangeable with `isATO`.
 
-[`src/data/synthetic/validate_ato_dataset.py`](../src/data/synthetic/validate_ato_dataset.py)
+[`src/data/synthetic_ato/validate_ato_dataset.py`](../src/data/synthetic_ato/validate_ato_dataset.py)
 checks scenario counts, labels, event identities and ordering, account
-metadata, active-period coverage, recipient sampling and novelty, balance
+metadata, validation/test coverage, recipient sampling and novelty, balance
 arithmetic and continuity, and background activity around ATO onset.
-[`src/data/synthetic/diagnose_ato_dataset.py`](../src/data/synthetic/diagnose_ato_dataset.py)
+[`src/data/synthetic_ato/diagnose_ato_dataset.py`](../src/data/synthetic_ato/diagnose_ato_dataset.py)
 produces additional diagnostic summaries for the generated scenarios.
-
-| File | Purpose |
-| --- | --- |
-| [`src/data/synthetic/__init__.py`](../src/data/synthetic/__init__.py) | Marks the synthetic-data Python package |
-| [`src/data/synthetic/config.py`](../src/data/synthetic/config.py) | Seed, account/step settings, transaction sampling, paths, and shared expectations |
-| [`src/data/synthetic/step01_generate_normal_histories.py`](../src/data/synthetic/step01_generate_normal_histories.py) | Generates the normal account histories |
-| [`src/data/synthetic/validate_normal_histories.py`](../src/data/synthetic/validate_normal_histories.py) | Validates the normal-history dataset |
-| [`src/data/synthetic/step02_generate_ato_scenarios.py`](../src/data/synthetic/step02_generate_ato_scenarios.py) | Generates ATO, lookalike, and background activity and combines it with history |
-| [`src/data/synthetic/validate_ato_dataset.py`](../src/data/synthetic/validate_ato_dataset.py) | Validates scenario counts, labels, ordering, metadata, recipients, and balances |
-| [`src/data/synthetic/diagnose_ato_dataset.py`](../src/data/synthetic/diagnose_ato_dataset.py) | Creates detailed scenario and behavior diagnostics |
 
 ## 6. Feature engineering
 
 > **Historical: describes removed code.** See [docs/data-guide.md](data-guide.md) for the current data documentation.
 
-The feature builders read the canonical 34,987-row synthetic dataset. They
+The feature builders described here read the historical v1 34,987-row synthetic dataset; they are not current `synthetic_ato` code. They
 calculate features using prior transaction history, with event ordering used
 to determine what was known before each transaction. The builders keep
 sender and recipient history separate and preserve the original row order
@@ -487,11 +486,11 @@ python -m src.data.paysim.account_analysis
 ### Synthetic dataset
 
 ```powershell
-python -m src.data.synthetic.step01_generate_normal_histories
-python -m src.data.synthetic.validate_normal_histories
-python -m src.data.synthetic.step02_generate_ato_scenarios
-python -m src.data.synthetic.validate_ato_dataset
-python -m src.data.synthetic.diagnose_ato_dataset
+python -m src.data.synthetic_ato.step01_generate_normal_histories --output-dir data/synthetic_ato --seed 2026
+python -m src.data.synthetic_ato.validate_normal_histories
+python -m src.data.synthetic_ato.step02_generate_ato_scenarios --normal-input data/synthetic_ato/normal_account_histories.csv --output-dir data/synthetic_ato --seed 2026
+python -m src.data.synthetic_ato.validate_ato_dataset
+python -m src.data.synthetic_ato.diagnose_ato_dataset --input data/synthetic_ato/synthetic_ato_transactions.csv --verbose
 ```
 
 The scenario generator consumes the normal-history CSV, so the account
@@ -522,7 +521,7 @@ python -m src.feature_engineering.integrate_features
 
 ## 10. Repository files and generated data
 
-- [`src/data/synthetic/__init__.py`](../src/data/synthetic/__init__.py),
+- [`src/data/synthetic_ato/__init__.py`](../src/data/synthetic_ato/__init__.py),
   [`src/data/paysim/__init__.py`](../src/data/paysim/__init__.py),
   [`src/feature_engineering/__init__.py`](../src/feature_engineering/__init__.py),
   and [`src/graph/__init__.py`](../src/graph/__init__.py) are package markers.
@@ -554,26 +553,24 @@ every alternative was implemented or benchmarked.
 
 ## 12. Interview-ready project summary
 
-> “TrustFlow is a financial transaction analysis project with two data
-> tracks. I explored PaySim transaction behaviour and represented accounts
-> and transfers as a directed graph. Separately, I built a reproducible
-> synthetic account-takeover pipeline: it generates 168 hours of normal
-> account history, adds controlled ATO and legitimate lookalike scenarios in
-> an active period, and validates labels, event order, account behavior, and
-> balance consistency. From the 34,987-row dataset I generated five groups of
-> prior-history features—sender history, sender velocity, recipient history,
-> recipient velocity, and sender transaction-type behavior—and integrated
-> them into a 46-column dataset. The 30 engineered features are validated
-> against transaction identity and event order. The current target is
-> transaction-level synthetic `isATO`; model training is the next stage.”
+> TrustFlow is a financial transaction analysis project with two data
+> tracks. PaySim is the source data for Model A recipient-risk analysis, and
+> I explored its transaction graph and temporal behaviour. For Model B
+> account-takeover detection, I replaced the original synthetic v1 pipeline
+> with `synthetic_ato`: 2,000 customers, 720 hours of normal history,
+> validation and test windows, 1,519 ATO rows, and 1,836 legitimate lookalike
+> rows. The dataset passes the A1-A14 checks on the official seed, with the
+> accepted `ato_low_and_slow` limitation recorded for seed 2028. Feature
+> engineering against `synthetic_ato` is the next stage.
 
 ## 13. Useful terminology
 
 | Term | Meaning in this project |
 | --- | --- |
 | PaySim | Simulated mobile-money transactions used for data exploration and graph analysis |
-| Normal history | Synthetic ordinary transactions at steps 1–168 |
-| Active period | Synthetic transactions at steps 169–192 |
+| Normal history | Synthetic ordinary transactions at steps 1-720 |
+| Validation window | Synthetic transactions at steps 721-1,056 |
+| Test window | Synthetic transactions at steps 1,057-1,560 |
 | ATO | Account takeover scenario represented by generated transaction behavior |
 | Lookalike | A legitimate synthetic pattern that resembles a suspicious behavior |
 | `isATO` | Synthetic transaction-level ATO target |

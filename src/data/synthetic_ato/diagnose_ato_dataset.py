@@ -1,7 +1,7 @@
-# Purpose: Diagnose the combined synthetic v2 ATO dataset and run the single-rule test.
-# Inputs: synthetic_ato_transactions.csv, shared v2 config constants, and CLI options.
+# Purpose: Diagnose the combined synthetic ATO dataset and run the single-rule test.
+# Inputs: synthetic_ato_transactions.csv, shared synthetic ATO config constants, and CLI options.
 # Outputs: Printed acceptance/AUC/seed tables and optional CSV reports under the output directory.
-# How to run: python -m src.data.synthetic_v2.diagnose_ato_dataset --input data/synthetic_v2/synthetic_ato_transactions.csv --verbose
+# How to run: python -m src.data.synthetic_ato.diagnose_ato_dataset --input data/synthetic_ato/synthetic_ato_transactions.csv --verbose
 # Used by: manual acceptance review and the Round V2-3b diagnostics run.
 
 # Parse command-line options without touching any file.
@@ -31,8 +31,8 @@ import numpy as np
 # Use pandas to load and group the combined CSV.
 import pandas as pd
 
-# Import the shared v2 settings used by the checks.
-from src.data.synthetic_v2.config import (
+# Import the shared synthetic ATO settings used by the checks.
+from src.data.synthetic_ato.config import (
     # Import the A1 lower band.
     A1_POST_WARMUP_LOW,
     # Import the A1 upper band.
@@ -125,8 +125,8 @@ from src.data.synthetic_v2.config import (
     RARE_PRIOR_SHARE_THRESHOLD,
     # Import the default combined dataset path.
     SYNTHETIC_ATO_FILE,
-    # Import the default v2 data directory.
-    SYNTHETIC_V2_DATA_DIR,
+    # Import the default synthetic ATO data directory.
+    SYNTHETIC_ATO_DATA_DIR,
     # Import the last test step.
     TEST_END,
     # Import the total customer count for mule IDs.
@@ -136,7 +136,7 @@ from src.data.synthetic_v2.config import (
 )
 
 # Reuse the validator's A14 metric computation so both reports agree.
-from src.data.synthetic_v2.validate_ato_dataset import (
+from src.data.synthetic_ato.validate_ato_dataset import (
     # Import the shared A14 metric helper.
     compute_a14_metrics,
 )
@@ -170,7 +170,7 @@ ALLOWED_SIGNALS = {
 }
 
 # Define the default directory for saved diagnostic reports.
-DEFAULT_DIAGNOSTICS_DIR = SYNTHETIC_V2_DATA_DIR / "diagnostics"
+DEFAULT_DIAGNOSTICS_DIR = SYNTHETIC_ATO_DATA_DIR / "diagnostics"
 
 
 # Hold the runtime choices for one diagnostic invocation.
@@ -195,7 +195,7 @@ class DiagnosticsOptions:
 def parse_args(argv=None):
     # Create the argument parser with the diagnostic description.
     parser = argparse.ArgumentParser(
-        description="Diagnose the combined synthetic v2 ATO dataset."
+        description="Diagnose the combined synthetic ATO dataset."
     )
     # Add the combined input path option.
     parser.add_argument(
@@ -1758,7 +1758,7 @@ def print_summary(dataset, elapsed):
         dataset.loc[dataset["isATO"] == 1, "nameOrig"].nunique()
     )
     # Print the summary heading.
-    print("Synthetic v2 ATO diagnostics")
+    print("Synthetic ATO diagnostics")
     # Print a separator.
     print("=" * 88)
     # Print the row counts.
@@ -1926,14 +1926,14 @@ def _generate_and_evaluate_seed(seed, remaining_seconds, verbose):
     # Record the seed run start for budget accounting.
     seed_started = time.perf_counter()
     # Create a temporary directory that is removed after evaluation.
-    with tempfile.TemporaryDirectory(prefix=f"trustflow-v2-seed-{seed}-") as temporary:
+    with tempfile.TemporaryDirectory(prefix=f"trustflow-ato-seed-{seed}-") as temporary:
         # Resolve the temporary directory path.
         temp_dir = Path(temporary)
         # Build the step01 command.
         step01_command = [
             sys.executable,
             "-m",
-            "src.data.synthetic_v2.step01_generate_normal_histories",
+            "src.data.synthetic_ato.step01_generate_normal_histories",
             "--output-dir",
             str(temp_dir),
             "--seed",
@@ -1943,7 +1943,7 @@ def _generate_and_evaluate_seed(seed, remaining_seconds, verbose):
         step02_command = [
             sys.executable,
             "-m",
-            "src.data.synthetic_v2.step02_generate_ato_scenarios",
+            "src.data.synthetic_ato.step02_generate_ato_scenarios",
             "--normal-input",
             str(temp_dir / "normal_account_histories.csv"),
             "--output-dir",
