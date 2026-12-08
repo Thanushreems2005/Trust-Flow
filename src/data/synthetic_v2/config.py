@@ -570,8 +570,20 @@ A8_ROC_AUC_AMENDED_MAX = 0.95
 # Amended test PR-AUC ceiling for every A8 scenario-feature pair; set by the Round V2-3c amendment.
 A8_PR_AUC_MAX = 0.50
 
-# Minimum best test ROC-AUC for every A8 scenario; set by the brief.
+# Informational original minimum best test ROC-AUC for every A8 scenario; retained for reporting.
 A8_ROC_AUC_MIN_SIGNAL = 0.60
+
+# Amended minimum best single-feature test ROC-AUC for every A8 scenario; set by the Round V2-3e amendment.
+A8B_MIN_BEST_SINGLE_ROC_AUC = 0.55
+
+# Amended minimum logistic test ROC-AUC for every A8 scenario; set by the Round V2-3e amendment.
+A8B_MIN_LOGISTIC_ROC_AUC = 0.65
+
+# Bootstrap resample count for the informational A8b standard error; set by the Round V2-3e brief.
+A8B_BOOTSTRAP_RESAMPLES = 200
+
+# Bootstrap seed for the informational A8b standard error; set by the Round V2-3e brief.
+A8B_BOOTSTRAP_SEED = 2026
 
 # L2 penalty for the A8 logistic fit; chosen by the authors, reason not recorded.
 LOGISTIC_L2_PENALTY = 1.0

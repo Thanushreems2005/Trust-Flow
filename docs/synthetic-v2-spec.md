@@ -327,7 +327,11 @@ Values marked "Chosen by the authors; reason not recorded." have no recorded des
 | `A8_ROC_AUC_MAX` | 0.90 | Original A8 ceiling retained as an informational column. |
 | `A8_ROC_AUC_AMENDED_MAX` | 0.95 | Amended A8 ceiling set by the Round V2-3c brief. |
 | `A8_PR_AUC_MAX` | 0.50 | Amended A8 PR-AUC ceiling set by the Round V2-3c brief. |
-| `A8_ROC_AUC_MIN_SIGNAL` | 0.60 | Set by the brief for A8. |
+| `A8_ROC_AUC_MIN_SIGNAL` | 0.60 | Original A8b single-feature floor retained as an informational column. |
+| `A8B_MIN_BEST_SINGLE_ROC_AUC` | 0.55 | Amended A8b single-feature floor set by the Round V2-3e brief. |
+| `A8B_MIN_LOGISTIC_ROC_AUC` | 0.65 | Amended A8b logistic floor set by the Round V2-3e brief. |
+| `A8B_BOOTSTRAP_RESAMPLES` | 200 | Informational A8b standard-error resample count set by the Round V2-3e brief. |
+| `A8B_BOOTSTRAP_SEED` | 2026 | Informational A8b standard-error seed set by the Round V2-3e brief. |
 | `A13_RUNTIME_LIMIT_SECONDS` | 1,800 | Set by the Round V2-3c brief for the three-seed A13 run. |
 | `A14_OUTSIDE_SHARE_TOLERANCE` | 0.03 | Set by the Round V2-3d brief. |
 | `A14_SENDER_STEP_SHARE_TOLERANCE` | 0.03 | Set by the Round V2-3d brief. |
@@ -387,6 +391,15 @@ These entries record choices made where the specification is silent. They are no
 - Oracle result after the fix: official validation true-window ROC-AUC `0.8364`; test `0.8507`.
 - Timing: Round V2-3d.
 
+### A8b learnability rule
+
+- Old rule: every scenario has a best single-feature test ROC-AUC above 0.60.
+- New rule: for every scenario, best single-feature test ROC-AUC above 0.55 AND logistic (all 7 features) test ROC-AUC above 0.65.
+- Why: The 0.60 single-feature bar is within sampling noise for scenarios with about 80 test positives (AUC standard error about 0.03); the combined-model AUC is a better learnability test. Revised after seeing results (seed 2028 gave 0.5939).
+- After the amendment, seed 2028 still fails the new logistic floor on ato_low_and_slow (0.6341 vs 0.65). We decided not to amend again and not to alter the generator. Reported as a known limitation.
+- Reporting: the old 0.60 check remains visible as an informational column.
+- Bootstrap: the best single-feature test ROC-AUC standard error uses 200 seeded resamples and is informational only.
+
 ### A8a single-rule ceiling
 
 - Original rule: test ROC-AUC < 0.90 for every scenario-feature pair.
@@ -408,7 +421,7 @@ The diagnostics must pass every check.
 | A5 | ATO amount not constant | At least 20 distinct ATO amount ratios; coefficient of variation at least 0.15; interquartile range at least 0.5. |
 | A6 | Lookalike volume | At least 800 lookalike rows in total and at least 100 rows for each of the five lookalike scenarios. |
 | A7 | Mule graph signal | The mule pool receives from at least 40 distinct compromised senders; at least 5% of mule-pool rows come from non-ATO senders. |
-| A8 | Single-rule failure | For every ATO scenario and every feature in the test list, choose a threshold on validation, score on test, and report ROC-AUC and PR-AUC. AUC below means ROC-AUC. Pass requires: (a) test ROC-AUC < 0.95 and test PR-AUC < 0.50 for every scenario-feature pair; (b) every scenario has at least one feature with ROC-AUC > 0.60; (c) a logistic regression on all test-list features beats the best single feature on `ato_mixed` and `ato_low_and_slow` by ROC-AUC. The original ROC-AUC < 0.90 rule remains visible as an informational table column. |
+| A8 | Single-rule failure | For every ATO scenario and every feature in the test list, choose a threshold on validation, score on test, and report ROC-AUC and PR-AUC. AUC below means ROC-AUC. Pass requires: (a) test ROC-AUC < 0.95 and test PR-AUC < 0.50 for every scenario-feature pair; (b) every scenario has best single-feature test ROC-AUC > 0.55 and logistic (all 7 features) test ROC-AUC > 0.65; (c) a logistic regression on all test-list features beats the best single feature on `ato_mixed` and `ato_low_and_slow` by ROC-AUC. The original ROC-AUC < 0.90 rule and the old 0.60 single-feature check remain visible as informational columns. |
 | A9 | Balance integrity | Continuity violations = 0; arithmetic violations = 0; negative balances = 0; self-transfers = 0. |
 | A10 | Time boundaries | No ATO row before step 721; all rows inside 1-1,560; every ATO scenario has at least 20 positive rows in validation and 20 in test. |
 | A11 | Mixed scenario audit | Every `ato_mixed` row has at least 2 signals; at least 3 distinct signal pairs appear. |

@@ -24,6 +24,10 @@ import pandas as pd
 
 # Import the exact combined schema and profile filename.
 from src.data.synthetic_v2.config import (
+    A8_ROC_AUC_MIN_SIGNAL,
+    A8B_BOOTSTRAP_RESAMPLES,
+    A8B_MIN_BEST_SINGLE_ROC_AUC,
+    A8B_MIN_LOGISTIC_ROC_AUC,
     BACKGROUND_SCENARIO,
     CUSTOMER_PROFILES_FILE,
     OUTPUT_COLUMNS,
@@ -31,6 +35,7 @@ from src.data.synthetic_v2.config import (
 
 # Import the diagnostics helpers under test.
 from src.data.synthetic_v2.diagnose_ato_dataset import (
+    bootstrap_roc_auc_se,
     build_feature_frame,
     check_a14,
     load_dataset,
@@ -186,6 +191,37 @@ class AucHelperTests(unittest.TestCase):
         self.assertTrue(pd.isna(roc_auc([1.0, 2.0], [0, 0])))
         # Assert PR-AUC is NaN without positives.
         self.assertTrue(pd.isna(pr_auc([1.0, 2.0], [0, 0])))
+
+
+# Test the amended A8b thresholds and bootstrap helper.
+class A8LearnabilityTests(unittest.TestCase):
+    # Verify the amended thresholds keep the old 0.60 floor informational.
+    def test_a8b_thresholds_are_amended(self):
+        # Assert the original 0.60 floor is retained for reporting.
+        self.assertEqual(A8_ROC_AUC_MIN_SIGNAL, 0.60)
+        # Assert the amended single-feature floor.
+        self.assertEqual(A8B_MIN_BEST_SINGLE_ROC_AUC, 0.55)
+        # Assert the amended logistic floor.
+        self.assertEqual(A8B_MIN_LOGISTIC_ROC_AUC, 0.65)
+        # Assert the required bootstrap resample count.
+        self.assertEqual(A8B_BOOTSTRAP_RESAMPLES, 200)
+
+    # Verify the bootstrap standard error is seeded and finite.
+    def test_bootstrap_roc_auc_se_is_deterministic(self):
+        # Use ten rows with both classes.
+        labels = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
+        # Use scores that separate the classes imperfectly.
+        scores = [0.1, 0.2, 0.3, 0.4, 0.9, 0.5, 0.6, 0.7, 0.8, 0.95]
+        # Compute the first bootstrap standard error.
+        first = bootstrap_roc_auc_se(scores, labels, 200, 2026)
+        # Compute the second bootstrap standard error with the same seed.
+        second = bootstrap_roc_auc_se(scores, labels, 200, 2026)
+        # Assert the seeded result is deterministic.
+        self.assertEqual(first, second)
+        # Assert the standard error is finite.
+        self.assertTrue(pd.notna(first))
+        # Assert the standard error is non-negative.
+        self.assertGreaterEqual(first, 0.0)
 
 
 # Test A14 background consistency against the normal history.

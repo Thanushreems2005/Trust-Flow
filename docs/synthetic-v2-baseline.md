@@ -23,7 +23,49 @@ The step01 hashes are unchanged from the previous baseline. The step02 combined 
 
 The step02 files matched these hashes in three separate runs: `PYTHONHASHSEED=0`, `PYTHONHASHSEED=1`, and `PYTHONHASHSEED=2`.
 
-Acceptance status for this baseline: the official validator and diagnostics pass, including A14. A13 seed `2028` fails A8b because `ato_low_and_slow` best test ROC-AUC is `0.5939`, below `0.60`.
+Acceptance status for this baseline: the official dataset (seed `2026`) passes A1-A14. Robustness seed `2027` passes all checks; seed `2028` fails A8 on `ato_low_and_slow` (logistic test ROC-AUC `0.6341` < `0.65`; best single-feature `0.5939`). The A8b rule and generator were not changed after seeing this result.
+
+### A13 seed x check table
+
+| Seed | Runtime(s) | A1 | A2 | A3 | A4 | A5 | A6 | A7 | A8 | A9 | A10 | A11 | A14 |
+|---|---:|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026 (input) | 298.99 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| 2027 | 375.54 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| 2028 | 378.85 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
+
+Total A13 runtime: `1055.30s`.
+
+### Per-scenario A8b table
+
+| Seed | Scenario | Best feature | Test AUC | SE | Logistic | Info>0.60 |
+|---:|---|---|---:|---:|---:|---|
+| 2026 | `ato_velocity_burst` | `sender_tx_count_this_step` | 0.8804 | 0.0151 | 0.9192 | yes |
+| 2026 | `ato_amount_deviation` | `amount_to_prior_median` | 0.8930 | 0.0059 | 0.9041 | yes |
+| 2026 | `ato_unfamiliar_recipient` | `new_recipient_flag` | 0.9022 | 0.0072 | 0.9515 | yes |
+| 2026 | `ato_transaction_type_deviation` | `rare_type_flag` | 0.7839 | 0.0251 | 0.8897 | yes |
+| 2026 | `ato_off_hours` | `off_hours_flag` | 0.6427 | 0.0185 | 0.7206 | yes |
+| 2026 | `ato_low_and_slow` | `new_recipient_flag` | 0.6325 | 0.0252 | 0.6958 | yes |
+| 2026 | `ato_mixed` | `amount_to_prior_median` | 0.8804 | 0.0051 | 0.9412 | yes |
+| 2027 | `ato_velocity_burst` | `sender_tx_count_this_step` | 0.8472 | 0.0160 | 0.8755 | yes |
+| 2027 | `ato_amount_deviation` | `amount_to_prior_median` | 0.8669 | 0.0060 | 0.8697 | yes |
+| 2027 | `ato_unfamiliar_recipient` | `new_recipient_flag` | 0.9075 | 0.0066 | 0.9443 | yes |
+| 2027 | `ato_transaction_type_deviation` | `rare_type_flag` | 0.8073 | 0.0247 | 0.8825 | yes |
+| 2027 | `ato_off_hours` | `off_hours_flag` | 0.6618 | 0.0167 | 0.7347 | yes |
+| 2027 | `ato_low_and_slow` | `new_recipient_flag` | 0.6259 | 0.0264 | 0.6946 | yes |
+| 2027 | `ato_mixed` | `amount_to_prior_median` | 0.8852 | 0.0054 | 0.9151 | yes |
+| 2028 | `ato_velocity_burst` | `sender_tx_count_this_step` | 0.8793 | 0.0137 | 0.9063 | yes |
+| 2028 | `ato_amount_deviation` | `amount_to_prior_median` | 0.8715 | 0.0053 | 0.8836 | yes |
+| 2028 | `ato_unfamiliar_recipient` | `new_recipient_flag` | 0.8984 | 0.0079 | 0.9478 | yes |
+| 2028 | `ato_transaction_type_deviation` | `rare_type_flag` | 0.7760 | 0.0238 | 0.8600 | yes |
+| 2028 | `ato_off_hours` | `off_hours_flag` | 0.6688 | 0.0159 | 0.7321 | yes |
+| 2028 | `ato_low_and_slow` | `sender_tx_count_this_step` | 0.5939 | 0.0274 | 0.6341 | no |
+| 2028 | `ato_mixed` | `amount_to_prior_median` | 0.8689 | 0.0051 | 0.9255 | yes |
+
+## Known limitations
+
+- `ato_low_and_slow` is the weakest scenario by design: best single-feature test ROC-AUC ranges from `0.59` to `0.63`; logistic test ROC-AUC ranges from `0.63` to `0.70` across seeds.
+- Seed-to-seed variation is about `1` to `2` standard errors.
+- Seed `2028` fails the A8b logistic floor on `ato_low_and_slow` (`0.6341` vs `0.65`). This is accepted, reported, and not hidden; no threshold or generator change was made.
 
 ## Regeneration commands
 

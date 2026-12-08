@@ -65,8 +65,16 @@ from src.data.synthetic_v2.config import (
     A8_ROC_AUC_AMENDED_MAX,
     # Import the amended A8 test PR-AUC ceiling.
     A8_PR_AUC_MAX,
-    # Import the A8 minimum signal AUC.
+    # Import the informational original A8 minimum signal AUC.
     A8_ROC_AUC_MIN_SIGNAL,
+    # Import the amended A8b best single-feature floor.
+    A8B_MIN_BEST_SINGLE_ROC_AUC,
+    # Import the amended A8b logistic floor.
+    A8B_MIN_LOGISTIC_ROC_AUC,
+    # Import the A8b bootstrap resample count.
+    A8B_BOOTSTRAP_RESAMPLES,
+    # Import the A8b bootstrap seed.
+    A8B_BOOTSTRAP_SEED,
     # Import the A10 per-scenario-per-window threshold.
     A10_MIN_ROWS_PER_SCENARIO_WINDOW,
     # Import the A11 distinct-pair threshold.
@@ -1231,6 +1239,40 @@ def roc_auc(scores, labels):
     return float(auc)
 
 
+# Compute a seeded bootstrap standard error for a test ROC-AUC.
+def bootstrap_roc_auc_se(scores, labels, resamples, seed):
+    # Convert scores to a flat float array.
+    scores = np.asarray(scores, dtype=float)
+    # Convert labels to a flat boolean array.
+    labels = np.asarray(labels, dtype=bool)
+    # Read the row count.
+    row_count = int(scores.size)
+    # Return NaN when there are no rows to resample.
+    if row_count == 0:
+        # A bootstrap standard error is undefined without rows.
+        return float("nan")
+    # Create a deterministic generator for this scenario.
+    generator = np.random.default_rng(seed)
+    # Start with no finite bootstrap values.
+    values = []
+    # Draw the requested number of bootstrap samples.
+    for _ in range(resamples):
+        # Sample row indices with replacement.
+        indices = generator.integers(0, row_count, row_count)
+        # Compute the resampled ROC-AUC.
+        value = roc_auc(scores[indices], labels[indices])
+        # Keep only finite resampled values.
+        if math_is_finite(value):
+            # Record the resampled AUC.
+            values.append(value)
+    # Return NaN when too few resamples had both classes.
+    if len(values) < 2:
+        # A standard error needs at least two finite resamples.
+        return float("nan")
+    # Return the sample standard deviation of the bootstrap AUCs.
+    return float(np.std(values, ddof=1))
+
+
 # Compute PR-AUC as step-wise average precision.
 def pr_auc(scores, labels):
     # Convert scores to a flat float array.
@@ -1323,7 +1365,7 @@ def compute_a8(dataset, features):
     # Start with no logistic comparison rows.
     logistic_rows = []
     # Compute every ATO scenario in fixed order.
-    for scenario in ATO_SCENARIO_LABELS:
+    for scenario_index, scenario in enumerate(ATO_SCENARIO_LABELS):
         # Build the validation positive mask for this scenario.
         val_positive = validation_mask & ato_mask & (scenario_values == scenario)
         # Build the validation negative mask.
@@ -1340,8 +1382,12 @@ def compute_a8(dataset, features):
         val_labels = val_positive[val_rows]
         # Read test labels.
         test_labels = test_positive[test_rows]
-        # Start with no finite test AUCs for the scenario.
-        scenario_test_aucs = []
+        # Start with no best feature for the scenario.
+        best_feature_name = None
+        # Start with an undefined best single-feature AUC.
+        best_single = float("nan")
+        # Start with no best-feature test scores.
+        best_test_scores = None
         # Compute every feature for this scenario.
         for feature_index, feature_name in enumerate(FEATURE_NAMES):
             # Read validation feature values for this comparison.
@@ -1383,12 +1429,27 @@ def compute_a8(dataset, features):
                     math_is_finite(test_auc) and test_auc < A8_ROC_AUC_MAX
                 ),
             })
-            # Keep finite test AUCs for the scenario's best-signal check.
-            if math_is_finite(test_auc):
-                # Add the test AUC to the scenario list.
-                scenario_test_aucs.append(test_auc)
-        # Compute the best single-feature test AUC for this scenario.
-        best_single = max(scenario_test_aucs) if scenario_test_aucs else float("nan")
+            # Replace the best feature when this test AUC is finite and higher.
+            if math_is_finite(test_auc) and (
+                not math_is_finite(best_single) or test_auc > best_single
+            ):
+                # Record the best single-feature AUC.
+                best_single = test_auc
+                # Record the best feature name.
+                best_feature_name = feature_name
+                # Keep the selected-direction scores for the bootstrap.
+                best_test_scores = test_scores
+        # Compute the informational bootstrap standard error for the best feature.
+        best_single_se = (
+            bootstrap_roc_auc_se(
+                best_test_scores,
+                test_labels,
+                A8B_BOOTSTRAP_RESAMPLES,
+                A8B_BOOTSTRAP_SEED + scenario_index,
+            )
+            if best_test_scores is not None
+            else float("nan")
+        )
         # Fit a logistic model only when both classes exist in both windows.
         if (
             val_positive.any()
@@ -1430,7 +1491,13 @@ def compute_a8(dataset, features):
         # Store the logistic comparison row.
         logistic_rows.append({
             "scenario": scenario,
+            "best_single_feature": best_feature_name,
             "best_single_test_roc_auc": best_single,
+            "best_single_test_roc_auc_se": best_single_se,
+            "informational_best_single_above_0_60": bool(
+                math_is_finite(best_single)
+                and best_single > A8_ROC_AUC_MIN_SIGNAL
+            ),
             "logistic_test_roc_auc": logistic_auc,
         })
     # Compute the maximum finite test AUC across all scenario-feature pairs.
@@ -1500,18 +1567,32 @@ def compute_a8(dataset, features):
         ]
         # Store the best value or NaN.
         best_by_scenario[scenario] = max(values) if values else float("nan")
-    # Find scenarios below the signal floor.
-    weak_scenarios = [
+    # Find scenarios below the original informational signal floor.
+    old_weak_scenarios = [
         scenario
         for scenario, value in best_by_scenario.items()
         if not math_is_finite(value) or value <= A8_ROC_AUC_MIN_SIGNAL
     ]
-    # Require every scenario to have a usable signal.
-    b_pass = len(weak_scenarios) == 0
-    # Build a logistic map for the comparison check.
+    # Build a logistic map for the A8b and A8c checks.
     logistic_by_scenario = {
         row["scenario"]: row for row in logistic_rows
     }
+    # Find scenarios below either amended A8b floor.
+    weak_scenarios = [
+        scenario
+        for scenario in ATO_SCENARIO_LABELS
+        if (
+            not math_is_finite(best_by_scenario[scenario])
+            or best_by_scenario[scenario] <= A8B_MIN_BEST_SINGLE_ROC_AUC
+            or not math_is_finite(
+                logistic_by_scenario[scenario]["logistic_test_roc_auc"]
+            )
+            or logistic_by_scenario[scenario]["logistic_test_roc_auc"]
+            <= A8B_MIN_LOGISTIC_ROC_AUC
+        )
+    ]
+    # Require every scenario to clear both amended floors.
+    b_pass = len(weak_scenarios) == 0
     # Check the two scenarios named by A8(c).
     c_failures = []
     # Visit the two required comparison scenarios.
@@ -1528,6 +1609,23 @@ def compute_a8(dataset, features):
             c_failures.append(scenario)
     # Require both logistic comparisons to beat the best single feature.
     c_pass = len(c_failures) == 0
+    # Compute the minimum best single-feature AUC for reporting.
+    min_best_single = (
+        min(best_by_scenario.values())
+        if all(math_is_finite(value) for value in best_by_scenario.values())
+        else float("nan")
+    )
+    # Read every scenario's logistic AUC.
+    logistic_values = [
+        logistic_by_scenario[scenario]["logistic_test_roc_auc"]
+        for scenario in ATO_SCENARIO_LABELS
+    ]
+    # Compute the minimum logistic AUC for reporting.
+    min_logistic = (
+        min(logistic_values)
+        if all(math_is_finite(value) for value in logistic_values)
+        else float("nan")
+    )
     # Build the three A8 result rows.
     results = [
         _result(
@@ -1549,14 +1647,25 @@ def compute_a8(dataset, features):
         ),
         _result(
             "A8b",
-            "A8b best signal per scenario",
+            "A8b learnability per scenario",
             (
-                f"min_best={min(best_by_scenario.values()):.4f}; "
-                f"weak={','.join(weak_scenarios) if weak_scenarios else 'none'}"
+                f"min_best={min_best_single:.4f}; "
+                f"min_logistic={min_logistic:.4f}; "
+                f"weak={','.join(weak_scenarios) if weak_scenarios else 'none'}; "
+                f"old_0.60_weak="
+                f"{','.join(old_weak_scenarios) if old_weak_scenarios else 'none'}"
             )
-            if all(math_is_finite(value) for value in best_by_scenario.values())
-            else f"weak={','.join(weak_scenarios) if weak_scenarios else 'none'}",
-            f"each>{A8_ROC_AUC_MIN_SIGNAL}",
+            if math_is_finite(min_best_single) and math_is_finite(min_logistic)
+            else (
+                f"weak={','.join(weak_scenarios) if weak_scenarios else 'none'}; "
+                f"old_0.60_weak="
+                f"{','.join(old_weak_scenarios) if old_weak_scenarios else 'none'}"
+            ),
+            (
+                f"best>{A8B_MIN_BEST_SINGLE_ROC_AUC} and "
+                f"logistic>{A8B_MIN_LOGISTIC_ROC_AUC}; "
+                f"info old>{A8_ROC_AUC_MIN_SIGNAL}"
+            ),
             b_pass,
         ),
         _result(
@@ -1725,23 +1834,31 @@ def print_a8_table(a8_table):
         )
 
 
-# Print the logistic comparison table.
+# Print the per-scenario best-feature and logistic comparison table.
 def print_logistic_table(logistic_rows):
     # Print the section heading.
-    print("\nLogistic comparison")
+    print("\nPer-scenario best single feature and logistic test AUC")
     # Print the table header.
     print(
-        f"{'Scenario':<34} {'Best single test AUC':>22} "
-        f"{'Logistic test AUC':>20}"
+        f"{'Scenario':<34} {'Best feature':<34} {'Test AUC':>10} "
+        f"{'SE':>8} {'Logistic':>10} {'Info>0.60':>10}"
     )
     # Print a separator.
-    print("-" * 80)
-    # Print every logistic comparison row.
+    print("-" * 112)
+    # Print every per-scenario comparison row.
     for row in logistic_rows:
+        # Read the best feature name or a clear placeholder.
+        feature = row["best_single_feature"] or "none"
         # Format the best single-feature AUC.
         best = (
             f"{row['best_single_test_roc_auc']:.4f}"
             if math_is_finite(row["best_single_test_roc_auc"])
+            else "nan"
+        )
+        # Format the bootstrap standard error.
+        standard_error = (
+            f"{row['best_single_test_roc_auc_se']:.4f}"
+            if math_is_finite(row["best_single_test_roc_auc_se"])
             else "nan"
         )
         # Format the logistic AUC.
@@ -1750,8 +1867,13 @@ def print_logistic_table(logistic_rows):
             if math_is_finite(row["logistic_test_roc_auc"])
             else "nan"
         )
+        # Format the informational original 0.60 check.
+        old_flag = "yes" if row["informational_best_single_above_0_60"] else "no"
         # Print the formatted row.
-        print(f"{row['scenario']:<34} {best:>22} {logistic:>20}")
+        print(
+            f"{row['scenario']:<34} {feature:<34} {best:>10} "
+            f"{standard_error:>8} {logistic:>10} {old_flag:>10}"
+        )
 
 
 # Write the diagnostic CSV reports.
@@ -1946,6 +2068,8 @@ def run_a13(options):
         "label": "2026 (input)",
         "runtime": current_runtime,
         "summary": current_evaluation["summary"],
+        "logistic_rows": current_evaluation["logistic_rows"],
+        "a8_table": current_evaluation["a8_table"],
         "timeout": False,
     }]
     # Save current-input reports when requested.
@@ -1965,6 +2089,8 @@ def run_a13(options):
                 "label": str(seed),
                 "runtime": time.perf_counter() - started,
                 "summary": {},
+                "logistic_rows": [],
+                "a8_table": [],
                 "timeout": True,
             })
             # Stop the seed loop.
@@ -1991,6 +2117,8 @@ def run_a13(options):
                 "label": str(seed),
                 "runtime": time.perf_counter() - seed_start,
                 "summary": {},
+                "logistic_rows": [],
+                "a8_table": [],
                 "timeout": True,
             })
             # Stop because the budget or generator failed.
@@ -2002,6 +2130,8 @@ def run_a13(options):
             "label": str(seed),
             "runtime": seed_runtime,
             "summary": evaluation["summary"],
+            "logistic_rows": evaluation["logistic_rows"],
+            "a8_table": evaluation["a8_table"],
             "timeout": False,
         })
         # Stop after the seed run when the overall limit is now exceeded.
@@ -2012,6 +2142,20 @@ def run_a13(options):
             break
     # Print the seed x check table.
     print_seed_table(seed_rows)
+    # Print the per-scenario table for every completed seed.
+    for row in seed_rows:
+        # Skip timeout rows without evaluation details.
+        if row.get("logistic_rows"):
+            # Label the seed before its per-scenario table.
+            print(f"\nSeed {row['label']} per-scenario table")
+            # Print the per-scenario best-feature and logistic table.
+            print_logistic_table(row["logistic_rows"])
+    # Print the full scenario x feature table for seed 2026 only.
+    if seed_rows and seed_rows[0].get("a8_table"):
+        # Label the full informational table.
+        print("\nSeed 2026 full scenario x feature table (informational)")
+        # Print the full scenario x feature test AUC and PR-AUC table.
+        print_a8_table(seed_rows[0]["a8_table"])
     # Write the seed report when requested.
     if options.save:
         # Build the seed-table frame.
