@@ -199,6 +199,12 @@ Only `isFraud` and `isFlaggedFraud` are missing. Each has 675,722 blanks. The to
 
 `isATO` is the label. `ato_scenario`, `dataset_source`, `account_compromised`, `window`, `recipient_kind`, and `ato_signals` are audit-only or split-only fields.
 
+## Model input policy
+
+- Labels and audit columns are never model inputs: `isFraud`, `isATO`, `ato_scenario`, `account_compromised`, `dataset_source`, `window`, `recipient_kind`, `ato_signals`.
+- Raw account IDs (`nameOrig`, `nameDest`) are identifiers only. They are never numeric or encoded features.
+- Destination balance columns (`oldbalanceDest`, `newbalanceDest`) are never model inputs for Model A or Model B, because mule accounts are separable by recipient balance (AUC about 1.0 in `synthetic_ato`, shown in V8). Sender balance columns are also excluded in v1. One ablation with balances is planned later.
+
 ## 6. Scenario table
 
 | Group | Scenario | Rows | What it simulates |

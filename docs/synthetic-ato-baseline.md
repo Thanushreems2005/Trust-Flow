@@ -91,6 +91,7 @@ Total A13 runtime: `1257.22s` (limit `1800s`).
 - The previous A8b amendment remains in force. No threshold or generator change was made after seeing these results.
 - V8 still flags the balance columns above. The C-only balance flags disappear when mule-recipient rows are excluded, as shown in the Step 1 diagnosis.
 - Windowed features did not lift low_and_slow beyond sampling noise; it remains the hardest scenario.
+- Mule accounts are separable by recipient balance (AUC about 1.0). V8 flags oldbalanceDest/newbalanceDest for this reason (AUC drops to 0.52-0.53 when mule-recipient rows are excluded). Handled by the model input policy, not by changing the data. low_and_slow fails A8 on all three seeds and windowed features did not lift it.
 
 ### Windowed low_and_slow diagnostic
 

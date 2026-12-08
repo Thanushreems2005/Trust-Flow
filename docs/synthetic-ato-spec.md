@@ -44,6 +44,12 @@ Appended after the 16 v1 columns. Later feature code must select the 16 original
 | `recipient_kind` | `favourite`, `new`, `mule`, `merchant`, `other` | Audits novelty, favourite reuse, and mule graph signal. |
 | `ato_signals` | `normal`, `background`, `lookalike`, or pipe-separated signal names | Audits which signals each ATO row carries, especially for mixed and low-and-slow rows. |
 
+## Model input policy
+
+- Labels and audit columns are never model inputs: `isFraud`, `isATO`, `ato_scenario`, `account_compromised`, `dataset_source`, `window`, `recipient_kind`, `ato_signals`.
+- Raw account IDs (`nameOrig`, `nameDest`) are identifiers only. They are never numeric or encoded features.
+- Destination balance columns (`oldbalanceDest`, `newbalanceDest`) are never model inputs for Model A or Model B, because mule accounts are separable by recipient balance (AUC about 1.0 in `synthetic_ato`, shown in V8). Sender balance columns are also excluded in v1. One ablation with balances is planned later.
+
 ## 2. Normal behaviour model
 
 Each customer has a profile. Profiles are drawn from the seed and are stable for the whole dataset.
