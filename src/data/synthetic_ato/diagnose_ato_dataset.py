@@ -10,6 +10,9 @@ import argparse
 # Use bisect for prior-median and trailing in-degree lookups.
 import bisect
 
+# Use deterministic deques and counters for windowed sender features.
+from collections import Counter, deque
+
 # Use subprocess to regenerate the two extra A13 seeds without changing generator behaviour.
 import subprocess
 
@@ -151,6 +154,21 @@ FEATURE_NAMES = (
     "off_hours_flag",
     "recipient_trailing_24h_in_degree",
     "recipient_total_in_degree",
+)
+
+# Define the four informational windowed sender features.
+WINDOWED_FEATURE_NAMES = (
+    "sender_tx_count_last_24",
+    "sender_tx_count_last_168",
+    "sender_amount_sum_last_168",
+    "sender_distinct_recipients_last_168",
+)
+
+# Define the informational scenario comparisons in fixed report order.
+WINDOWED_DIAGNOSTIC_SCENARIOS = (
+    "ato_low_and_slow",
+    "ato_velocity_burst",
+    "ato_off_hours",
 )
 
 # Define the window labels used by the fixed temporal split.
@@ -470,6 +488,207 @@ def build_feature_frame(dataset):
     )
     # Return the feature frame.
     return features
+
+
+# Build four informational windowed sender features from strictly earlier rows.
+def build_windowed_features(dataset):
+    # Start with no per-sender trailing windows.
+    sender_windows = {}
+    # Preallocate one list per output feature.
+    tx_count_last_24 = []
+    # Preallocate the 168-step tx count list.
+    tx_count_last_168 = []
+    # Preallocate the 168-step amount sum list.
+    amount_sum_last_168 = []
+    # Preallocate the 168-step distinct-recipient count list.
+    distinct_recipients_last_168 = []
+    # Walk rows in the verified prior-first order.
+    for row in dataset.itertuples(index=False):
+        # Read the sender.
+        sender = row.nameOrig
+        # Read the step as an integer.
+        step = int(row.step)
+        # Read the amount as a float.
+        amount = float(row.amount)
+        # Read the recipient.
+        recipient = row.nameDest
+        # Create the sender's trailing-window state on first use.
+        state = sender_windows.get(sender)
+        # Build the state when this sender is new.
+        if state is None:
+            # Store independent 24-step and 168-step deques plus a recipient counter.
+            state = {
+                "last_24": deque(),
+                "last_168": deque(),
+                "amount_sum_168": 0.0,
+                "recipient_counts_168": Counter(),
+            }
+            # Register the state for later rows.
+            sender_windows[sender] = state
+        # Drop 24-step rows at or before the exclusive lookback boundary.
+        while state["last_24"] and state["last_24"][0][0] <= step - 24:
+            # Remove the oldest 24-step row.
+            state["last_24"].popleft()
+        # Drop 168-step rows at or before the exclusive lookback boundary.
+        while state["last_168"] and state["last_168"][0][0] <= step - 168:
+            # Remove the oldest 168-step row.
+            _, old_amount, old_recipient = state["last_168"].popleft()
+            # Remove its amount from the trailing sum.
+            state["amount_sum_168"] -= old_amount
+            # Decrement its recipient count.
+            state["recipient_counts_168"][old_recipient] -= 1
+            # Drop zero recipient counts so distinct counts stay exact.
+            if state["recipient_counts_168"][old_recipient] == 0:
+                # Remove the empty recipient entry.
+                del state["recipient_counts_168"][old_recipient]
+        # Record the prior 24-step sender transaction count.
+        tx_count_last_24.append(float(len(state["last_24"])))
+        # Record the prior 168-step sender transaction count.
+        tx_count_last_168.append(float(len(state["last_168"])))
+        # Record the prior 168-step sender amount sum.
+        amount_sum_last_168.append(float(state["amount_sum_168"]))
+        # Record the prior 168-step distinct-recipient count.
+        distinct_recipients_last_168.append(float(len(state["recipient_counts_168"])))
+        # Add the current row only after its features are recorded.
+        state["last_24"].append((step, amount, recipient))
+        # Add the current row to the 168-step window.
+        state["last_168"].append((step, amount, recipient))
+        # Add its amount to the 168-step sum.
+        state["amount_sum_168"] += amount
+        # Increment its recipient count.
+        state["recipient_counts_168"][recipient] += 1
+    # Build the windowed feature frame with the original row index.
+    return pd.DataFrame(
+        {
+            "sender_tx_count_last_24": tx_count_last_24,
+            "sender_tx_count_last_168": tx_count_last_168,
+            "sender_amount_sum_last_168": amount_sum_last_168,
+            "sender_distinct_recipients_last_168": distinct_recipients_last_168,
+        },
+        index=dataset.index,
+    )
+
+
+# Standardise, fit, and score one logistic comparison without changing A8 checks.
+def _fit_and_score_logistic(validation_features, validation_labels,
+                            test_features, test_labels):
+    # Compute validation means for standardisation.
+    means = validation_features.mean(axis=0)
+    # Compute validation standard deviations for standardisation.
+    standard_deviations = validation_features.std(axis=0)
+    # Replace zero deviations with one.
+    standard_deviations = np.where(standard_deviations == 0, 1.0, standard_deviations)
+    # Standardise validation features with validation statistics only.
+    validation_standardised = (validation_features - means) / standard_deviations
+    # Standardise test features with the same validation statistics.
+    test_standardised = (test_features - means) / standard_deviations
+    # Fit the logistic model on the validation comparison.
+    weights = fit_logistic(validation_standardised, validation_labels.astype(float))
+    # Score the test rows with the fitted model.
+    test_logits = weights[0] + test_standardised @ weights[1:]
+    # Convert logits to probabilities.
+    test_probabilities = _sigmoid(test_logits)
+    # Compute the test ROC-AUC.
+    test_auc = roc_auc(test_probabilities, test_labels)
+    # Return the scores and AUC.
+    return test_probabilities, test_auc
+
+
+# Compute the informational 7-feature versus 7+4 windowed comparison.
+def compute_windowed_diagnostics(dataset, features, windowed_features):
+    # Read the seven A8 features in fixed report order.
+    base_matrix = features.loc[:, list(FEATURE_NAMES)].to_numpy(dtype=float)
+    # Append the four windowed features in fixed report order.
+    extended_matrix = np.column_stack([
+        base_matrix,
+        windowed_features.loc[:, list(WINDOWED_FEATURE_NAMES)].to_numpy(dtype=float),
+    ])
+    # Read the validation-window mask.
+    validation_mask = dataset["window"].eq("validation").to_numpy()
+    # Read the test-window mask.
+    test_mask = dataset["window"].eq("test").to_numpy()
+    # Read the ATO-positive mask.
+    ato_mask = dataset["isATO"].eq(1).to_numpy()
+    # Read the non-ATO negative mask.
+    negative_mask = dataset["isATO"].eq(0).to_numpy()
+    # Read the scenario labels.
+    scenario_values = dataset["ato_scenario"].to_numpy()
+    # Start with no informational rows.
+    rows = []
+    # Compute each requested scenario.
+    for scenario_index, scenario in enumerate(WINDOWED_DIAGNOSTIC_SCENARIOS):
+        # Build the validation positive mask for this scenario.
+        validation_positive = validation_mask & ato_mask & (scenario_values == scenario)
+        # Build the validation negative mask.
+        validation_negative = validation_mask & negative_mask
+        # Build the test positive mask for this scenario.
+        test_positive = test_mask & ato_mask & (scenario_values == scenario)
+        # Build the test negative mask.
+        test_negative = test_mask & negative_mask
+        # Combine validation rows for this comparison.
+        validation_rows = validation_positive | validation_negative
+        # Combine test rows for this comparison.
+        test_rows = test_positive | test_negative
+        # Read validation labels.
+        validation_labels = validation_positive[validation_rows]
+        # Read test labels.
+        test_labels = test_positive[test_rows]
+        # Stop when either window lacks both classes.
+        if not validation_labels.any() or not test_labels.any() or validation_labels.all() or test_labels.all():
+            # Record an unavailable informational row.
+            rows.append({
+                "scenario": scenario,
+                "validation_positives": int(validation_positive.sum()),
+                "test_positives": int(test_positive.sum()),
+                "base_auc": float("nan"),
+                "base_se": float("nan"),
+                "windowed_auc": float("nan"),
+                "windowed_se": float("nan"),
+                "delta": float("nan"),
+            })
+            # Move to the next scenario.
+            continue
+        # Fit the seven-feature logistic on validation.
+        base_scores, base_auc = _fit_and_score_logistic(
+            base_matrix[validation_rows],
+            validation_labels,
+            base_matrix[test_rows],
+            test_labels,
+        )
+        # Fit the seven-plus-four-feature logistic on validation.
+        windowed_scores, windowed_auc = _fit_and_score_logistic(
+            extended_matrix[validation_rows],
+            validation_labels,
+            extended_matrix[test_rows],
+            test_labels,
+        )
+        # Compute the seeded bootstrap standard error for the base model.
+        base_se = bootstrap_roc_auc_se(
+            base_scores,
+            test_labels,
+            A8B_BOOTSTRAP_RESAMPLES,
+            A8B_BOOTSTRAP_SEED + 100 + scenario_index * 2,
+        )
+        # Compute the seeded bootstrap standard error for the windowed model.
+        windowed_se = bootstrap_roc_auc_se(
+            windowed_scores,
+            test_labels,
+            A8B_BOOTSTRAP_RESAMPLES,
+            A8B_BOOTSTRAP_SEED + 101 + scenario_index * 2,
+        )
+        # Record this scenario's informational comparison.
+        rows.append({
+            "scenario": scenario,
+            "validation_positives": int(validation_positive.sum()),
+            "test_positives": int(test_positive.sum()),
+            "base_auc": base_auc,
+            "base_se": base_se,
+            "windowed_auc": windowed_auc,
+            "windowed_se": windowed_se,
+            "delta": windowed_auc - base_auc if math_is_finite(windowed_auc) and math_is_finite(base_auc) else float("nan"),
+        })
+    # Return the informational rows.
+    return rows
 
 
 # ---------------------------------------------------------
@@ -1699,6 +1918,8 @@ def compute_a8(dataset, features):
 def evaluate_dataset(dataset, profiles_path=None):
     # Build the observable features once for all rows.
     features = build_feature_frame(dataset)
+    # Build the informational windowed features once for all rows.
+    windowed_features = build_windowed_features(dataset)
     # Start the acceptance rows with A1 through A7.
     results = [
         check_a1(dataset),
@@ -1711,6 +1932,12 @@ def evaluate_dataset(dataset, profiles_path=None):
     ]
     # Run the A8 single-rule test.
     a8_results, a8_table, logistic_rows = compute_a8(dataset, features)
+    # Compute the informational windowed comparison for each seed.
+    windowed_diagnostics = compute_windowed_diagnostics(
+        dataset,
+        features,
+        windowed_features,
+    )
     # Append the A8 detail rows.
     results.extend(a8_results)
     # Append A9 through A11.
@@ -1733,6 +1960,7 @@ def evaluate_dataset(dataset, profiles_path=None):
         "summary": summary,
         "a8_table": a8_table,
         "logistic_rows": logistic_rows,
+        "windowed_diagnostics": windowed_diagnostics,
         "features": features,
     }
 
@@ -1874,6 +2102,65 @@ def print_logistic_table(logistic_rows):
             f"{row['scenario']:<34} {feature:<34} {best:>10} "
             f"{standard_error:>8} {logistic:>10} {old_flag:>10}"
         )
+
+
+# Print one informational windowed-feature comparison table.
+def _print_windowed_table(title, seed_rows, scenarios):
+    # Print the section title.
+    print(f"\n{title}")
+    # Print the table header.
+    print(
+        f"{'Seed':<14} | {'Scenario':<20} | {'Test pos':>8} | "
+        f"{'7 AUC':>8} | {'7 SE':>8} | {'+4 AUC':>8} | {'+4 SE':>8} | {'Delta':>8}"
+    )
+    # Print the header separator.
+    print("-" * 122)
+    # Print every seed and requested scenario.
+    for seed_row in seed_rows:
+        # Read the seed's informational rows.
+        diagnostics = seed_row.get("windowed_diagnostics", [])
+        # Visit scenarios in fixed report order.
+        for scenario in scenarios:
+            # Find the matching row.
+            result = next(
+                (row for row in diagnostics if row["scenario"] == scenario),
+                None,
+            )
+            # Skip a missing scenario.
+            if result is None:
+                # Move to the next scenario.
+                continue
+            # Format the base AUC.
+            base_auc = f"{result['base_auc']:.4f}" if math_is_finite(result["base_auc"]) else "nan"
+            # Format the base standard error.
+            base_se = f"{result['base_se']:.4f}" if math_is_finite(result["base_se"]) else "nan"
+            # Format the windowed AUC.
+            windowed_auc = f"{result['windowed_auc']:.4f}" if math_is_finite(result["windowed_auc"]) else "nan"
+            # Format the windowed standard error.
+            windowed_se = f"{result['windowed_se']:.4f}" if math_is_finite(result["windowed_se"]) else "nan"
+            # Format the delta.
+            delta = f"{result['delta']:.4f}" if math_is_finite(result["delta"]) else "nan"
+            # Print one table row.
+            print(
+                f"{seed_row['label']:<14} | {scenario:<20} | {result['test_positives']:>8} | "
+                f"{base_auc:>8} | {base_se:>8} | {windowed_auc:>8} | {windowed_se:>8} | {delta:>8}"
+            )
+
+
+# Print the low-and-slow diagnostic and its two control scenarios.
+def print_windowed_diagnostics(seed_rows):
+    # Print the required three-row low-and-slow table.
+    _print_windowed_table(
+        "Informational ato_low_and_slow: 7-feature vs 7+4 windowed logistic (not an acceptance check; no threshold)",
+        seed_rows,
+        ("ato_low_and_slow",),
+    )
+    # Print the velocity and off-hours controls.
+    _print_windowed_table(
+        "Informational controls: 7-feature vs 7+4 windowed logistic",
+        seed_rows,
+        ("ato_velocity_burst", "ato_off_hours"),
+    )
 
 
 # Write the diagnostic CSV reports.
@@ -2070,6 +2357,7 @@ def run_a13(options):
         "summary": current_evaluation["summary"],
         "logistic_rows": current_evaluation["logistic_rows"],
         "a8_table": current_evaluation["a8_table"],
+        "windowed_diagnostics": current_evaluation["windowed_diagnostics"],
         "timeout": False,
     }]
     # Save current-input reports when requested.
@@ -2091,6 +2379,7 @@ def run_a13(options):
                 "summary": {},
                 "logistic_rows": [],
                 "a8_table": [],
+                "windowed_diagnostics": [],
                 "timeout": True,
             })
             # Stop the seed loop.
@@ -2119,6 +2408,7 @@ def run_a13(options):
                 "summary": {},
                 "logistic_rows": [],
                 "a8_table": [],
+                "windowed_diagnostics": [],
                 "timeout": True,
             })
             # Stop because the budget or generator failed.
@@ -2132,6 +2422,7 @@ def run_a13(options):
             "summary": evaluation["summary"],
             "logistic_rows": evaluation["logistic_rows"],
             "a8_table": evaluation["a8_table"],
+            "windowed_diagnostics": evaluation["windowed_diagnostics"],
             "timeout": False,
         })
         # Stop after the seed run when the overall limit is now exceeded.
@@ -2150,6 +2441,8 @@ def run_a13(options):
             print(f"\nSeed {row['label']} per-scenario table")
             # Print the per-scenario best-feature and logistic table.
             print_logistic_table(row["logistic_rows"])
+    # Print the informational windowed-feature tables.
+    print_windowed_diagnostics(seed_rows)
     # Print the full scenario x feature table for seed 2026 only.
     if seed_rows and seed_rows[0].get("a8_table"):
         # Label the full informational table.
@@ -2246,6 +2539,11 @@ def main(argv=None):
         print_a8_table(evaluation["a8_table"])
         # Print the logistic comparison table.
         print_logistic_table(evaluation["logistic_rows"])
+    # Print the seed-2026 informational windowed comparison.
+    print_windowed_diagnostics([{
+        "label": "2026 (input)",
+        "windowed_diagnostics": evaluation["windowed_diagnostics"],
+    }])
     # Save the CSV reports only when requested.
     if options.save:
         # Write the acceptance and A8 reports.

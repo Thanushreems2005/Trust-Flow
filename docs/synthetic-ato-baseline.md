@@ -26,7 +26,7 @@ The step02 files matched these hashes in three separate full rebuilds: `PYTHONHA
 
 Row counts changed relative to the previous baseline: total `675,816`; history `319,680`; post-history `356,136`; ATO `1,560`; lookalikes `1,894`. The V2 verifier still checks the previous counts, so V2 fails on the current dataset. This is a reported count deviation from the split fix, not a threshold change.
 
-Acceptance status for this baseline: the official dataset (seed `2026`) fails A8 on `ato_low_and_slow` (best single-feature test ROC-AUC `0.6091` > `0.55`; logistic test ROC-AUC `0.6287` < `0.65`). Robustness seed `2027` fails A8 on `ato_low_and_slow` because the logistic test ROC-AUC `0.6555` does not beat the best single-feature AUC `0.6618`. Robustness seed `2028` fails A8b on `ato_low_and_slow` (logistic test ROC-AUC `0.6331` < `0.65`; best single-feature `0.5966`). The A8b rule and generator were not changed after seeing these results.
+Acceptance status for this baseline: the official dataset (seed `2026`) FAILS A8b on `ato_low_and_slow` (logistic test ROC-AUC `0.6287` < `0.65`; best single-feature `0.6091`). Seed `2027` fails A8c on `ato_low_and_slow` (logistic test ROC-AUC `0.6555` does not beat the best single-feature AUC `0.6618`). Seed `2028` fails A8b on `ato_low_and_slow` (logistic test ROC-AUC `0.6331` < `0.65`; best single-feature `0.5966`). The A8b rule and generator were not changed after seeing these results.
 
 The independent verifier also flags balance columns in the validation window and `nameDest_numeric` in validation. These are known data-guide leakage risks and mule-recipient effects. The original `nameOrig_numeric` split leak is fixed: validation `0.5917`, test `0.5242`.
 

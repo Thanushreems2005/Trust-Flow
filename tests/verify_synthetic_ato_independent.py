@@ -141,6 +141,23 @@ SIGNAL_COLUMNS = {
     "amount",
 }
 
+# Copy the official V2 row counts from docs/synthetic-ato-baseline.md.
+V2_EXPECTED_COUNTS = {
+    # The combined CSV row count.
+    "total": 675816,
+    # The normal-history row count.
+    "history": 319680,
+    # The validation-plus-test row count.
+    "post_history": 356136,
+    # The positively labelled ATO row count.
+    "ato": 1560,
+    # The legitimate-lookalike row count.
+    "lookalikes": 1894,
+}
+
+# Record where the official V2 counts come from.
+V2_EXPECTED_SOURCE = "docs/synthetic-ato-baseline.md (Round V2-F row-count note)"
+
 # Copy the seed-2026 per-scenario best-feature values from docs/synthetic-ato-baseline.md.
 EXPECTED_AUC = {
     # The velocity burst best feature and test AUC.
@@ -394,16 +411,39 @@ def leakage_table(frame):
     test_orig_numeric_auc = roc_auc_max(test_labels, test_orig_numeric)
     # Add the sender ID numeric row.
     rows.append(("nameOrig_numeric", fmt(validation_orig_numeric_auc), fmt(test_orig_numeric_auc), leakage_status("nameOrig_numeric", validation_orig_numeric_auc, test_orig_numeric_auc)))
-    # Compute the validation recipient ID numeric value.
-    validation_dest_numeric = validation["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
-    # Compute the test recipient ID numeric value.
-    test_dest_numeric = test["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
-    # Score the validation recipient ID numeric value.
-    validation_dest_numeric_auc = roc_auc_max(validation_labels, validation_dest_numeric)
-    # Score the test recipient ID numeric value.
-    test_dest_numeric_auc = roc_auc_max(test_labels, test_dest_numeric)
-    # Add the recipient ID numeric row.
-    rows.append(("nameDest_numeric", fmt(validation_dest_numeric_auc), fmt(test_dest_numeric_auc), leakage_status("nameDest_numeric", validation_dest_numeric_auc, test_dest_numeric_auc)))
+    # Split recipients by their ID prefix so numeric values stay comparable.
+    validation_c = validation[validation["nameDest"].astype(str).str.startswith("C")]
+    test_c = test[test["nameDest"].astype(str).str.startswith("C")]
+    validation_m = validation[validation["nameDest"].astype(str).str.startswith("M")]
+    test_m = test[test["nameDest"].astype(str).str.startswith("M")]
+    # Compute the validation C-recipient ID numeric value.
+    validation_dest_numeric_c = validation_c["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Compute the test C-recipient ID numeric value.
+    test_dest_numeric_c = test_c["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Score the C-recipient ID numeric value in both windows.
+    validation_dest_numeric_c_auc = roc_auc_max(validation_c["isATO"].astype(int), validation_dest_numeric_c)
+    test_dest_numeric_c_auc = roc_auc_max(test_c["isATO"].astype(int), test_dest_numeric_c)
+    # Add the C-prefixed recipient ID numeric row.
+    rows.append(("nameDest_numeric_C", fmt(validation_dest_numeric_c_auc), fmt(test_dest_numeric_c_auc), leakage_status("nameDest_numeric_C", validation_dest_numeric_c_auc, test_dest_numeric_c_auc)))
+    # Compute the validation M-recipient ID numeric value.
+    validation_dest_numeric_m = validation_m["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Compute the test M-recipient ID numeric value.
+    test_dest_numeric_m = test_m["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+    # Score the M-recipient ID numeric value in both windows.
+    validation_dest_numeric_m_auc = roc_auc_max(validation_m["isATO"].astype(int), validation_dest_numeric_m)
+    test_dest_numeric_m_auc = roc_auc_max(test_m["isATO"].astype(int), test_dest_numeric_m)
+    # Add the M-prefixed recipient ID numeric row.
+    rows.append(("nameDest_numeric_M", fmt(validation_dest_numeric_m_auc), fmt(test_dest_numeric_m_auc), leakage_status("nameDest_numeric_M", validation_dest_numeric_m_auc, test_dest_numeric_m_auc)))
+    # Score the C-recipient opening balance in both windows.
+    validation_old_dest_c_auc = roc_auc_max(validation_c["isATO"].astype(int), validation_c["oldbalanceDest"].to_numpy())
+    test_old_dest_c_auc = roc_auc_max(test_c["isATO"].astype(int), test_c["oldbalanceDest"].to_numpy())
+    # Add the C-recipient opening-balance row.
+    rows.append(("oldbalanceDest_C", fmt(validation_old_dest_c_auc), fmt(test_old_dest_c_auc), leakage_status("oldbalanceDest_C", validation_old_dest_c_auc, test_old_dest_c_auc)))
+    # Score the C-recipient closing balance in both windows.
+    validation_new_dest_c_auc = roc_auc_max(validation_c["isATO"].astype(int), validation_c["newbalanceDest"].to_numpy())
+    test_new_dest_c_auc = roc_auc_max(test_c["isATO"].astype(int), test_c["newbalanceDest"].to_numpy())
+    # Add the C-recipient closing-balance row.
+    rows.append(("newbalanceDest_C", fmt(validation_new_dest_c_auc), fmt(test_new_dest_c_auc), leakage_status("newbalanceDest_C", validation_new_dest_c_auc, test_new_dest_c_auc)))
     # Compute the validation sender ID string length.
     validation_orig_length = validation["nameOrig"].astype(str).str.len().to_numpy()
     # Compute the test sender ID string length.
@@ -426,6 +466,83 @@ def leakage_table(frame):
     rows.append(("nameDest_length", fmt(validation_dest_length_auc), fmt(test_dest_length_auc), leakage_status("nameDest_length", validation_dest_length_auc, test_dest_length_auc)))
     # Return the completed leakage table.
     return rows
+
+# Build the V8b mule-ID range and concealment report.
+def mule_id_report(frame):
+    # Collect the dedicated mule recipient IDs from the audit label.
+    mule_ids = set(frame.loc[frame["recipient_kind"] == "mule", "nameDest"].astype(str))
+    # Collect every customer ID that appears as a sender or a C-prefixed recipient.
+    customer_ids = set(frame.loc[frame["nameOrig"].astype(str).str.startswith("C"), "nameOrig"].astype(str))
+    # Add C-prefixed recipients.
+    customer_ids.update(frame.loc[frame["nameDest"].astype(str).str.startswith("C"), "nameDest"].astype(str))
+    # Remove mules to form the comparison group.
+    other_ids = customer_ids - mule_ids
+    # Extract trailing numeric IDs for a stable range report.
+    def numeric_ids(ids):
+        # Return one integer per ID.
+        return [int(re.search(r"([0-9]+)$", value).group(1)) for value in ids]
+    # Compute the mule numeric IDs.
+    mule_numeric = sorted(numeric_ids(mule_ids))
+    # Compute the other-customer numeric IDs.
+    other_numeric = sorted(numeric_ids(other_ids))
+    # Start the per-window AUC report.
+    windows = {}
+    # Compute the mule-prediction AUC in both post-history windows.
+    for window in ("validation", "test"):
+        # Select this window.
+        window_rows = frame[frame["window"] == window]
+        # Keep C-prefixed recipients only so the numeric scale is comparable.
+        c_rows = window_rows[window_rows["nameDest"].astype(str).str.startswith("C")]
+        # Mark whether the recipient is a mule.
+        labels = c_rows["nameDest"].astype(str).isin(mule_ids).astype(int)
+        # Extract the recipient numeric ID.
+        values = c_rows["nameDest"].astype(str).str.extract(r"([0-9]+)$")[0].astype(float)
+        # Score the numeric-ID mule prediction.
+        auc = roc_auc_max(labels, values)
+        # Store this window's report.
+        windows[window] = {
+            "auc": auc,
+            "c_recipient_rows": int(len(c_rows)),
+            "mule_recipient_rows": int(labels.sum()),
+        }
+    # Return the complete V8b report.
+    return {
+        "mule_ids": mule_ids,
+        "mule_numeric": mule_numeric,
+        "other_numeric": other_numeric,
+        "windows": windows,
+    }
+
+# Print the V8b mule-ID range and AUC table.
+def print_mule_id_table(title, report):
+    # Print the section title.
+    print(title)
+    # Print the numeric range header.
+    print(f"{'Group':<24} | {'n':>5} | {'min ID':>8} | {'max ID':>8}")
+    # Print the range separator.
+    print("-" * 54)
+    # Print the mule range.
+    print(f"{'Mule accounts':<24} | {len(report['mule_numeric']):>5} | {min(report['mule_numeric']):>8} | {max(report['mule_numeric']):>8}")
+    # Print the other-customer range.
+    print(f"{'Other customers':<24} | {len(report['other_numeric']):>5} | {min(report['other_numeric']):>8} | {max(report['other_numeric']):>8}")
+    # Print a blank line before the AUC table.
+    print()
+    # Print the AUC table title.
+    print("Mule-ID AUC (C recipients only; best-direction ROC-AUC)")
+    # Print the AUC header.
+    print(f"{'Window':<12} | {'C rows':>8} | {'Mule rows':>10} | {'AUC':>8} | Status")
+    # Print the AUC separator.
+    print("-" * 64)
+    # Print both windows.
+    for window in ("validation", "test"):
+        # Read the window result.
+        result = report["windows"][window]
+        # Format the AUC.
+        auc_text = fmt(result["auc"])
+        # Mark the flag status.
+        status = "FLAG" if np.isfinite(result["auc"]) and result["auc"] > 0.60 else ("SKIP" if not np.isfinite(result["auc"]) else "OK")
+        # Print one window row.
+        print(f"{window:<12} | {result['c_recipient_rows']:>8} | {result['mule_recipient_rows']:>10} | {auc_text:>8} | {status}")
 
 # Compute one scenario-feature test ROC-AUC using all non-ATO test rows as negatives.
 def scenario_auc(frame, scenario, feature):
@@ -454,6 +571,27 @@ def print_table(title, rows):
     for number, check, measured, expected, status in rows:
         # Print one aligned row.
         print(f"{number:<7} | {check:<50} | {measured:<62} | {expected:<42} | {status}")
+
+# Print the V2 measured-versus-expected counts and their sources.
+def print_v2_provenance(counts):
+    # Print the section title.
+    print("\nV2 count provenance")
+    # Print the column header.
+    print(f"{'Metric':<14} | {'Measured':>10} | {'Expected':>10} | {'Measured from':<46} | Expected source")
+    # Print the header separator.
+    print("-" * 140)
+    # Define the measured-source labels in report order.
+    measured_sources = {
+        "total": "len(frame) after CSV load",
+        "history": "frame.window == 'history'",
+        "post_history": "total - history",
+        "ato": "frame.isATO == 1",
+        "lookalikes": "frame.ato_scenario startswith 'legitimate_'",
+    }
+    # Print every V2 count.
+    for key in ("total", "history", "post_history", "ato", "lookalikes"):
+        # Print one provenance row.
+        print(f"{key:<14} | {counts[key]:>10,} | {V2_EXPECTED_COUNTS[key]:>10,} | {measured_sources[key]:<46} | {V2_EXPECTED_SOURCE}")
 
 # Print the four-column V8 leakage table.
 def print_leakage_table(title, rows):
@@ -528,10 +666,20 @@ def main():
     ato_count = int((frame["isATO"] == 1).sum())
     # Count lookalike rows.
     lookalike_count = int(frame["ato_scenario"].fillna("").str.startswith("legitimate_").sum())
-    # Check all documented V2 counts.
-    counts_ok = len(frame) == 675722 and history_count == 319680 and post_history_count == 356042 and ato_count == 1519 and lookalike_count == 1836
+    # Collect the V2 measured counts once.
+    v2_counts = {
+        "total": len(frame),
+        "history": history_count,
+        "post_history": post_history_count,
+        "ato": ato_count,
+        "lookalikes": lookalike_count,
+    }
+    # Check all official V2 counts.
+    counts_ok = all(v2_counts[key] == V2_EXPECTED_COUNTS[key] for key in V2_EXPECTED_COUNTS)
+    # Build the V2 expected text with its source.
+    v2_expected_text = "; ".join(f"{key}={V2_EXPECTED_COUNTS[key]}" for key in ("total", "history", "post_history", "ato", "lookalikes"))
     # Add the V2 count check.
-    add_result(rows, "V2", "Documented row counts", f"total={len(frame)}; history={history_count}; post={post_history_count}; ATO={ato_count}; lookalikes={lookalike_count}", "675722; 319680; 356042; 1519; 1836", counts_ok)
+    add_result(rows, "V2", "Documented row counts", "; ".join(f"{key}={value}" for key, value in v2_counts.items()), f"{v2_expected_text} [{V2_EXPECTED_SOURCE}]", counts_ok)
     # Compute the observed step bounds for each window.
     bounds = frame.groupby("window")["step"].agg(["min", "max"])
     # Check the documented window bounds.
@@ -618,6 +766,21 @@ def main():
     flag_text = "; ".join(f"{row[0]}={row[3]} [{row[1]}/{row[2]}]" for row in leak_flags) if leak_flags else "none"
     # Add the V8 leakage check.
     add_result(rows, "V8", "Validation/test raw leakage above 0.60", f"flags={len(leak_flags)} ({flag_text})", "no non-signal AUC > 0.60 in either window", len(leak_flags) == 0)
+    # Build the V8b mule-ID concealment report.
+    mule_report = mule_id_report(frame)
+    # Collect windows whose mule-ID AUC crosses the leakage threshold.
+    mule_flags = [
+        window
+        for window, result in mule_report["windows"].items()
+        if np.isfinite(result["auc"]) and result["auc"] > 0.60
+    ]
+    # Format both mule-ID AUC values.
+    mule_auc_text = "; ".join(
+        f"{window}={fmt(mule_report['windows'][window]['auc'])}"
+        for window in ("validation", "test")
+    )
+    # Add the V8b mule-ID concealment check.
+    add_result(rows, "V8b", "Mule-ID concealment above 0.60", f"range={min(mule_report['mule_numeric'])}-{max(mule_report['mule_numeric'])}; {mule_auc_text}", "no mule-ID AUC > 0.60", len(mule_flags) == 0)
     # Check each documented scenario against its seed-2026 best-feature AUC.
     for index, (scenario, (feature, expected_auc)) in enumerate(EXPECTED_AUC.items(), start=1):
         # Compute the independent test AUC for the documented feature.
@@ -666,10 +829,16 @@ def main():
     print()
     # Print the full numbered check table.
     print_table("Full check table", rows)
+    # Print the V2 count provenance.
+    print_v2_provenance(v2_counts)
     # Print a blank line before the leakage table.
     print()
     # Print the V8 leakage table.
     print_leakage_table("V8 leakage table (validation and test rows, best-direction ROC-AUC)", leak_rows)
+    # Print a blank line before the V8b table.
+    print()
+    # Print the V8b mule-ID table.
+    print_mule_id_table("V8b mule-ID concealment", mule_report)
     # Print a blank line before the V10 snapshot.
     print()
     # Print the V10 ratio snapshot title.
