@@ -103,7 +103,7 @@ No PageRank and no 2-hop features in v1.
 
 Copied from the Model input policy in `docs/synthetic-ato-spec.md` and `docs/data-guide.md`:
 
-- Labels and audit columns are never model inputs: `isFraud`, `isATO`, `ato_scenario`, `account_compromised`, `dataset_source`, `window`, `recipient_kind`, `ato_signals`.
+- Labels and audit columns are never model inputs: `isFraud`, `isFlaggedFraud`, `isATO`, `ato_scenario`, `account_compromised`, `dataset_source`, `window`, `recipient_kind`, `ato_signals`. `isFlaggedFraud` is PaySim's own rule-based flag, not behaviour.
 - Raw account IDs (`nameOrig`, `nameDest`) are identifiers only. They are never numeric or encoded features.
 - Destination balance columns (`oldbalanceDest`, `newbalanceDest`) are never model inputs for Model A or Model B, because mule accounts are separable by recipient balance (AUC about 1.0 in `synthetic_ato`, shown in V8). Sender balance columns are also excluded in v1. One ablation with balances is planned later.
 
