@@ -156,7 +156,7 @@ V2_EXPECTED_COUNTS = {
 }
 
 # Record where the official V2 counts come from.
-V2_EXPECTED_SOURCE = "docs/synthetic-ato-baseline.md (Round V2-F row-count note)"
+V2_EXPECTED_SOURCE = "docs/synthetic-ato-baseline.md (Round V2-H baseline)"
 
 # Copy the seed-2026 per-scenario best-feature values from docs/synthetic-ato-baseline.md.
 EXPECTED_AUC = {
@@ -175,6 +175,9 @@ EXPECTED_AUC = {
     # The mixed best feature and test AUC.
     "ato_mixed": ("amount_to_prior_median", 0.8737),
 }
+
+# Record where the official seed-2026 per-scenario values come from.
+EXPECTED_AUC_SOURCE = "docs/synthetic-ato-baseline.md (Round V2-H per-scenario table)"
 
 # Copy the documented amount-ratio bands used for the V10 snapshot.
 SCENARIO_RATIO_BANDS = {
@@ -788,7 +791,7 @@ def main():
         # Check the absolute difference from the documented value.
         within_tolerance = np.isfinite(measured_auc) and abs(measured_auc - expected_auc) <= 0.03
         # Add one V9 scenario row.
-        add_result(rows, f"V9.{index}", f"{scenario} best test AUC ({feature})", fmt(measured_auc), f"{expected_auc:.4f} +/- 0.03", within_tolerance)
+        add_result(rows, f"V9.{index}", f"{scenario} best test AUC ({feature})", fmt(measured_auc), f"{expected_auc:.4f} +/- 0.03 [{EXPECTED_AUC_SOURCE}]", within_tolerance)
     # Select normal-history rows for V10.
     normal_rows = frame[frame["window"] == "history"]
     # Compute raw per-sender novelty in normal history.

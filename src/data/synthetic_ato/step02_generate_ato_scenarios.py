@@ -224,8 +224,14 @@ from src.data.synthetic_ato.step01_generate_normal_histories import (
     _sample_new_mule,
     # Reuse the unseen-ordinary draw for new-recipient rows.
     _sample_new_ordinary,
-    # Reuse the canonical account pools so IDs stay identical to step01.
+    # Reuse the canonical account pools so internal IDs stay identical to step01.
     generate_accounts,
+    # Reuse the final seeded ID mapping so written IDs match step01.
+    build_account_id_mapping,
+    # Reuse the inverse mapping so step02 works on canonical IDs internally.
+    invert_account_id_mapping,
+    # Reuse the final relabel helper for the combined CSV.
+    relabel_account_ids,
 )
 
 
@@ -1842,6 +1848,30 @@ def run(normal_input, output_dir, seed):
     started = time.perf_counter()
     # Load and validate the normal history and profiles.
     history, profiles_frame = load_inputs(normal_input)
+    # Build the final seeded ID mapping used by step01 at write time.
+    mapping = build_account_id_mapping(seed)
+    # Build the inverse mapping so step02 works on canonical IDs internally.
+    inverse_mapping = invert_account_id_mapping(mapping)
+    # Restore canonical sender and recipient IDs in the loaded history.
+    history = relabel_account_ids(history, inverse_mapping)
+    # Restore canonical customer IDs and favourites in the loaded profiles.
+    profiles_frame = profiles_frame.copy()
+    # Map the customer ID back to its canonical value.
+    profiles_frame["customer_id"] = (
+        profiles_frame["customer_id"]
+        .map(inverse_mapping)
+        .fillna(profiles_frame["customer_id"])
+    )
+    # Map each favourite recipient back to its canonical value.
+    profiles_frame["favourite_recipients"] = profiles_frame[
+        "favourite_recipients"
+    ].map(
+        lambda value: "|".join(
+            inverse_mapping.get(favourite, favourite)
+            for favourite in str(value).split("|")
+            if favourite
+        )
+    )
     # Build the profile map.
     profiles = build_profile_map(profiles_frame)
     # Summarize observed normal behaviour for every sender.
@@ -1978,8 +2008,10 @@ def run(normal_input, output_dir, seed):
         raise ValueError("Combined event_sequence is not contiguous.")
     # Build the deterministic summary text.
     summary_text = build_summary(combined, len(history))
+    # Apply the final seeded relabel mapping only at write time.
+    combined_out = relabel_account_ids(combined, mapping)
     # Write both output files.
-    csv_path, summary_path = write_outputs(combined, summary_text, output_dir)
+    csv_path, summary_path = write_outputs(combined_out, summary_text, output_dir)
     # Measure the runtime for the console only.
     elapsed = time.perf_counter() - started
     # Return the frames, paths, and runtime for reporting.

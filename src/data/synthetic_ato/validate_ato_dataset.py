@@ -61,6 +61,8 @@ from src.data.synthetic_ato.config import (
     COMPROMISED_ACCOUNT_COUNT,
     # Import the customer-profile filename used for A14.
     CUSTOMER_PROFILES_FILE,
+    # Import the default seed used by the final ID mapping.
+    DEFAULT_SEED,
     # Import the lookalike scenario counts.
     LOOKALIKE_SCENARIO_COUNTS,
     # Import the lookalike scenario labels.
@@ -85,8 +87,6 @@ from src.data.synthetic_ato.config import (
     VALIDATION_START,
     # Import the history length.
     HISTORY_STEPS,
-    # Import the dedicated mule count.
-    MULE_COUNT,
     # Import the total customer count.
     TOTAL_CUSTOMERS,
 )
@@ -95,6 +95,8 @@ from src.data.synthetic_ato.config import (
 from src.data.synthetic_ato.step01_generate_normal_histories import (
     # Import the wrapping home-window check.
     _hour_in_window,
+    # Import the final seeded ID mapping used by both generator steps.
+    build_account_id_mapping,
 )
 
 
@@ -726,10 +728,14 @@ def volume_checks(dataset, normal_history, results):
             A6_MIN_PER_SCENARIO,
             count >= A6_MIN_PER_SCENARIO,
         )
-    # Build the dedicated mule pool from the customer-style ID range.
-    mule_start = TOTAL_CUSTOMERS + 1
-    # Build the mule ID set.
-    mule_ids = {f"C{index:06d}" for index in range(mule_start, mule_start + MULE_COUNT)}
+    # Build the final seeded ID mapping used by the generator.
+    account_mapping = build_account_id_mapping(DEFAULT_SEED)
+    # Build the relabelled mule ID set from the canonical mule range.
+    mule_ids = {
+        relabelled
+        for canonical, relabelled in account_mapping.items()
+        if int(canonical[1:]) > TOTAL_CUSTOMERS
+    }
     # Select rows whose recipient is a mule.
     mule_rows = dataset.loc[dataset["nameDest"].isin(mule_ids)]
     # Count distinct compromised senders into the mule pool.

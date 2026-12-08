@@ -16,17 +16,23 @@ import statistics
 # Build small validation fixtures with pandas.
 import pandas as pd
 
+# Use NumPy for the mule-ID AUC test.
+import numpy as np
+
 # Import the shared constants used by the assertions.
 from src.data.synthetic_ato.config import (
     CUSTOMER_ZIPF_EXPONENT,
+    DEFAULT_SEED,
     MAX_NORMAL_TX_PER_STEP,
     MAX_TRANSACTION_AMOUNT,
     MERCHANT_ZIPF_EXPONENT,
     MIN_TRANSACTION_AMOUNT,
     MIXED_SIGNAL_PAIRS,
     OUTPUT_COLUMNS,
+    SYNTHETIC_ATO_FILE,
     TEST_END,
     TEST_START,
+    TOTAL_CUSTOMERS,
     VALIDATION_END,
     VALIDATION_START,
     VALIDATION_COHORT_SHARE,
@@ -35,6 +41,7 @@ from src.data.synthetic_ato.config import (
 # Import the canonical account pools and the sampler builder.
 from src.data.synthetic_ato.step01_generate_normal_histories import (
     _build_sampler,
+    build_account_id_mapping,
     generate_accounts,
 )
 
@@ -139,6 +146,44 @@ def _make_small_combined():
     return pd.DataFrame([history_row, ato_row], columns=OUTPUT_COLUMNS)
 
 
+# Compute the raw Mann-Whitney ROC-AUC for the mule-ID leakage test.
+def _raw_auc(scores, labels):
+    # Convert scores and labels to flat arrays.
+    scores = np.asarray(scores, dtype=float)
+    labels = np.asarray(labels, dtype=bool)
+    # Count both classes.
+    positive_count = int(labels.sum())
+    # Derive the negative count.
+    negative_count = int(labels.size - positive_count)
+    # Return NaN when one class is absent.
+    if positive_count == 0 or negative_count == 0:
+        # A one-class AUC is undefined.
+        return float("nan")
+    # Sort scores with deterministic tie handling.
+    order = np.argsort(scores, kind="mergesort")
+    # Read the sorted scores.
+    sorted_scores = scores[order]
+    # Find score groups for tie-aware ranks.
+    _, first_positions, counts = np.unique(
+        sorted_scores,
+        return_index=True,
+        return_counts=True,
+    )
+    # Compute the average one-based rank within each tie group.
+    average_ranks = first_positions + (counts + 1.0) / 2.0
+    # Expand the group ranks back to rows.
+    sorted_ranks = np.repeat(average_ranks, counts)
+    # Allocate ranks in the original row order.
+    ranks = np.empty(scores.size, dtype=float)
+    # Place the sorted ranks back into their original positions.
+    ranks[order] = sorted_ranks
+    # Return the Mann-Whitney ROC-AUC.
+    return float(
+        (ranks[labels].sum() - positive_count * (positive_count + 1) / 2.0)
+        / (positive_count * negative_count)
+    )
+
+
 # Test the ATO helpers and validator guards.
 class TestSyntheticAtoScenarios(unittest.TestCase):
     # Verify that the cohort split follows a seeded shuffle and configured share.
@@ -210,6 +255,55 @@ class TestSyntheticAtoScenarios(unittest.TestCase):
         full_range = max(int(account[1:]) for account in accounts) - min(int(account[1:]) for account in accounts)
         # Assert the medians differ by less than 15% of the full ID range.
         self.assertLess(abs(validation_median - test_median), 0.15 * full_range)
+
+    # Verify that mule IDs overlap customer IDs and do not predict mule role.
+    def test_mule_ids_overlap_and_do_not_predict_role(self):
+        # Build the final relabel mapping with the default seed.
+        mapping = build_account_id_mapping(DEFAULT_SEED)
+        # Convert relabelled customer IDs to numeric values.
+        customer_ids = [
+            int(relabelled[1:])
+            for canonical, relabelled in mapping.items()
+            if int(canonical[1:]) <= TOTAL_CUSTOMERS
+        ]
+        # Convert relabelled mule IDs to numeric values.
+        mule_ids = [
+            int(relabelled[1:])
+            for canonical, relabelled in mapping.items()
+            if int(canonical[1:]) > TOTAL_CUSTOMERS
+        ]
+        # Assert that the mule range starts inside the customer range.
+        self.assertLess(min(mule_ids), max(customer_ids))
+        # Assert that the mule range ends inside the customer range.
+        self.assertGreater(max(mule_ids), min(customer_ids))
+        # Load the generated recipient labels and IDs.
+        frame = pd.read_csv(
+            SYNTHETIC_ATO_FILE,
+            usecols=["window", "nameDest", "recipient_kind"],
+        )
+        # Keep C-prefixed recipients only.
+        recipient_rows = frame[
+            frame["nameDest"].astype(str).str.startswith("C")
+        ].copy()
+        # Extract the numeric recipient ID.
+        recipient_rows["id_numeric"] = (
+            recipient_rows["nameDest"]
+            .astype(str)
+            .str.extract(r"([0-9]+)$")[0]
+            .astype(float)
+        )
+        # Check both post-history windows.
+        for window in ("validation", "test"):
+            # Select this window.
+            window_rows = recipient_rows[recipient_rows["window"] == window]
+            # Mark mule recipients from the audit column.
+            labels = window_rows["recipient_kind"].eq("mule").to_numpy()
+            # Compute the raw mule-ID AUC.
+            auc = _raw_auc(window_rows["id_numeric"].to_numpy(), labels)
+            # Assert that the AUC is close to random.
+            self.assertGreaterEqual(auc, 0.40)
+            # Assert that the AUC is not above the upper random bound.
+            self.assertLessEqual(auc, 0.60)
 
     # Verify that transaction counts are distributed without empty steps.
     def test_distribute_count_preserves_total_and_minimum(self):

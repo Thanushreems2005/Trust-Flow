@@ -106,6 +106,8 @@ from src.data.synthetic_ato.config import (
     CENT_PRECISION,
     # Import the profile filename used beside the combined input.
     CUSTOMER_PROFILES_FILE,
+    # Import the default seed used by the final ID mapping.
+    DEFAULT_SEED,
     # Import the history length.
     HISTORY_STEPS,
     # Import the lookalike scenario labels.
@@ -118,8 +120,6 @@ from src.data.synthetic_ato.config import (
     LOGISTIC_ITERATIONS,
     # Import the merchant count for the A4 denominator.
     MERCHANT_COUNT,
-    # Import the mule count for A7.
-    MULE_COUNT,
     # Import the normal-history label.
     NORMAL_SCENARIO,
     # Import the exact combined schema.
@@ -136,6 +136,12 @@ from src.data.synthetic_ato.config import (
     TOTAL_CUSTOMERS,
     # Import the warm-up boundary for A1.
     WARM_UP_STEPS,
+)
+
+# Reuse the final seeded ID mapping for A7 mule detection.
+from src.data.synthetic_ato.step01_generate_normal_histories import (
+    # Import the mapping builder shared with generation and validation.
+    build_account_id_mapping,
 )
 
 # Reuse the validator's A14 metric computation so both reports agree.
@@ -208,6 +214,9 @@ class DiagnosticsOptions:
     # Store whether the A13 seed run should execute.
     a13 = False
 
+    # Store whether the informational windowed tables should be computed.
+    windowed = False
+
 
 # Parse command-line options and return an options object.
 def parse_args(argv=None):
@@ -247,6 +256,12 @@ def parse_args(argv=None):
         action="store_true",
         help="Generate seeds 2027 and 2028 and report seed stability.",
     )
+    # Add the optional windowed low-and-slow switch.
+    parser.add_argument(
+        "--windowed",
+        action="store_true",
+        help="Compute and print the informational 7+4 windowed low_and_slow tables.",
+    )
     # Parse the supplied arguments.
     args = parser.parse_args(argv)
     # Create the options object.
@@ -261,6 +276,8 @@ def parse_args(argv=None):
     options.verbose = args.verbose
     # Store the A13 switch.
     options.a13 = args.a13
+    # Store the windowed diagnostic switch.
+    options.windowed = args.windowed
     # Return the populated options.
     return options
 
@@ -714,11 +731,15 @@ def _merchant_ids():
 
 
 # Build the dedicated mule-ID set for A7.
-def _mule_ids():
-    # Start after the ordinary customer range.
-    start = TOTAL_CUSTOMERS + 1
-    # Return all configured mule IDs in ascending order.
-    return {f"C{index:06d}" for index in range(start, start + MULE_COUNT)}
+def _mule_ids(seed=DEFAULT_SEED):
+    # Build the final seeded ID mapping used by the generator.
+    mapping = build_account_id_mapping(seed)
+    # Return the relabelled mule IDs from the canonical mule range.
+    return {
+        relabelled
+        for canonical, relabelled in mapping.items()
+        if int(canonical[1:]) > TOTAL_CUSTOMERS
+    }
 
 
 # Compute the Gini coefficient for a nonnegative count vector.
@@ -960,9 +981,9 @@ def check_a6(dataset):
 
 
 # Compute A7 mule graph signal.
-def check_a7(dataset):
-    # Build the dedicated mule ID set.
-    mule_ids = _mule_ids()
+def check_a7(dataset, seed=DEFAULT_SEED):
+    # Build the dedicated mule ID set for this seed.
+    mule_ids = _mule_ids(seed)
     # Select rows whose recipient is in the dedicated mule pool.
     mule_rows = dataset.loc[dataset["nameDest"].isin(mule_ids)]
     # Count distinct compromised senders into the mule pool.
@@ -1915,11 +1936,16 @@ def compute_a8(dataset, features):
 # ---------------------------------------------------------
 
 # Run every A1-A14 check and return the report tables.
-def evaluate_dataset(dataset, profiles_path=None):
+def evaluate_dataset(
+    dataset,
+    profiles_path=None,
+    include_windowed=False,
+    seed=DEFAULT_SEED,
+):
     # Build the observable features once for all rows.
     features = build_feature_frame(dataset)
-    # Build the informational windowed features once for all rows.
-    windowed_features = build_windowed_features(dataset)
+    # Build the optional informational windowed features only when requested.
+    windowed_features = build_windowed_features(dataset) if include_windowed else None
     # Start the acceptance rows with A1 through A7.
     results = [
         check_a1(dataset),
@@ -1928,15 +1954,15 @@ def evaluate_dataset(dataset, profiles_path=None):
         check_a4(dataset),
         check_a5(dataset),
         check_a6(dataset),
-        check_a7(dataset),
+        check_a7(dataset, seed),
     ]
     # Run the A8 single-rule test.
     a8_results, a8_table, logistic_rows = compute_a8(dataset, features)
-    # Compute the informational windowed comparison for each seed.
-    windowed_diagnostics = compute_windowed_diagnostics(
-        dataset,
-        features,
-        windowed_features,
+    # Compute the optional informational windowed comparison for each seed.
+    windowed_diagnostics = (
+        compute_windowed_diagnostics(dataset, features, windowed_features)
+        if include_windowed
+        else []
     )
     # Append the A8 detail rows.
     results.extend(a8_results)
@@ -2209,7 +2235,7 @@ def save_reports(evaluation, output_dir):
 # ---------------------------------------------------------
 
 # Generate one seed into a temporary directory and evaluate it.
-def _generate_and_evaluate_seed(seed, remaining_seconds, verbose):
+def _generate_and_evaluate_seed(seed, remaining_seconds, verbose, include_windowed):
     # Record the seed run start for budget accounting.
     seed_started = time.perf_counter()
     # Create a temporary directory that is removed after evaluation.
@@ -2286,6 +2312,8 @@ def _generate_and_evaluate_seed(seed, remaining_seconds, verbose):
         return evaluate_dataset(
             dataset,
             temp_dir / CUSTOMER_PROFILES_FILE.name,
+            include_windowed=include_windowed,
+            seed=seed,
         )
 
 
@@ -2347,6 +2375,7 @@ def run_a13(options):
     current_evaluation = evaluate_dataset(
         dataset,
         options.input_path.parent / CUSTOMER_PROFILES_FILE.name,
+        include_windowed=options.windowed,
     )
     # Record the current-input evaluation time.
     current_runtime = time.perf_counter() - current_start
@@ -2397,6 +2426,7 @@ def run_a13(options):
                 seed,
                 remaining,
                 options.verbose,
+                options.windowed,
             )
         except (subprocess.TimeoutExpired, RuntimeError, TimeoutError) as error:
             # Report the failure reason.
@@ -2441,8 +2471,10 @@ def run_a13(options):
             print(f"\nSeed {row['label']} per-scenario table")
             # Print the per-scenario best-feature and logistic table.
             print_logistic_table(row["logistic_rows"])
-    # Print the informational windowed-feature tables.
-    print_windowed_diagnostics(seed_rows)
+    # Print the informational windowed-feature tables only when requested.
+    if options.windowed:
+        # Print the 3-seed low-and-slow and control tables.
+        print_windowed_diagnostics(seed_rows)
     # Print the full scenario x feature table for seed 2026 only.
     if seed_rows and seed_rows[0].get("a8_table"):
         # Label the full informational table.
@@ -2506,6 +2538,7 @@ def main(argv=None):
     evaluation = evaluate_dataset(
         dataset,
         options.input_path.parent / CUSTOMER_PROFILES_FILE.name,
+        include_windowed=options.windowed,
     )
     # Measure the runtime.
     elapsed = time.perf_counter() - started
@@ -2539,11 +2572,13 @@ def main(argv=None):
         print_a8_table(evaluation["a8_table"])
         # Print the logistic comparison table.
         print_logistic_table(evaluation["logistic_rows"])
-    # Print the seed-2026 informational windowed comparison.
-    print_windowed_diagnostics([{
-        "label": "2026 (input)",
-        "windowed_diagnostics": evaluation["windowed_diagnostics"],
-    }])
+    # Print the seed-2026 informational windowed comparison only when requested.
+    if options.windowed:
+        # Print the 2026 low-and-slow and control tables.
+        print_windowed_diagnostics([{
+            "label": "2026 (input)",
+            "windowed_diagnostics": evaluation["windowed_diagnostics"],
+        }])
     # Save the CSV reports only when requested.
     if options.save:
         # Write the acceptance and A8 reports.

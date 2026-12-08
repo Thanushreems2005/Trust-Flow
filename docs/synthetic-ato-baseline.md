@@ -1,6 +1,6 @@
 # Synthetic ATO Data Baseline
 
-This file records the `synthetic_ato` hashes after the Round V2-F cohort-split fix. Use these values to verify that later regeneration has not changed the synthetic ATO data by accident. These files are not tracked by Git because `data/` is ignored.
+This file records the `synthetic_ato` hashes after the Round V2-H mule-ID relabel. Use these values to verify that later regeneration has not changed the synthetic ATO data by accident. These files are not tracked by Git because `data/` is ignored.
 
 - Branch: `synthetic-v2`
 - Algorithm: SHA-256
@@ -8,37 +8,54 @@ This file records the `synthetic_ato` hashes after the Round V2-F cohort-split f
 - Amount parameter: `AMOUNT_RATIO_LOG_MEDIAN = 2.2`
 - Background model: step01 profile probabilities plus `1 + Poisson` extra transactions
 - Cohort split: seeded random permutation of sorted account IDs, with the 40/60 validation/test share unchanged
+- Account IDs: final seeded relabel mapping at write time; internal generation still uses canonical IDs
 
 ## File hashes
 
 | Dataset | Path | Raw SHA-256 | LF-normalized SHA-256 |
 |---|---|---|---|
-| Normal account histories | `data/synthetic_ato/normal_account_histories.csv` | `3827016CA78616012A38474C003D821013E79A147B59615E83BA4623DBA28F5A` | `AE6C84E5569096283FD79330807D2DABDBB5E7B9AA94F4AE684B52437DF1E8F4` |
-| Customer profiles | `data/synthetic_ato/customer_profiles.csv` | `DC9B23A54962E8762DDEF99E7895C86CFE1D4C14A6B472114DE2CD98773371A8` | `55A952E64564BF8243D8E77D933F6D40A2D2539077D58614685EA97975ACE24E` |
-| Combined synthetic ATO transactions | `data/synthetic_ato/synthetic_ato_transactions.csv` | `45FFBA3777D02F33DBECDFAAE1C6C5BD0433BD8955B9439549E7EF4E85D802DA` | `1A988A748AC4CE92121FA96D9C312BC90671744FF6A538EDDEC7E776E59453BB` |
+| Normal account histories | `data/synthetic_ato/normal_account_histories.csv` | `9C9B16E974FA2A904B6A487B21B8099A9D968AE9D493798661FBE321F5199A60` | `0B8805EED55762FB717AEE2C7BB4A1E31C0423468C4F7E7BDEB9C3A8D5CD17CE` |
+| Customer profiles | `data/synthetic_ato/customer_profiles.csv` | `2F725BDAEBB8D12FDF53FEA3C99909DFE1FBA4754882EA43CBEC6A7BB6BFB6EC` | `C05D418CB4EBF31E34261030C314EF4397E7944DD47A5C88634AA3AC6B060B53` |
+| Combined synthetic ATO transactions | `data/synthetic_ato/synthetic_ato_transactions.csv` | `526A781E43450B74F1B5E51B14BB15C76599859046844AB73AE99B221F8254C5` | `CA816E6AE7BC14A8505BB3FC7157814CD8AAB0DB15E550D089866EFAA45AC87E` |
 | ATO summary | `data/synthetic_ato/synthetic_ato_summary.txt` | `70CF30AD7F0E03FD6BE32C440B97D4F2398C1F2BC534EF8D25C82BB4ECC88144` | `E5D21E0E8326A22DB8BC1638006566A960891045B144A03CC8371D300E420A2A` |
 
 LF-normalized means `\r\n` is replaced with `\n` before hashing.
 
-The step01 hashes are unchanged from the previous baseline. The step02 combined and summary hashes changed because cohort assignment now uses a seeded random permutation instead of sorted-ID slices.
+The step01 hashes changed because customer and mule IDs are now relabelled at write time. The step02 combined hash changed for the same reason. The summary hash is unchanged because it contains no account IDs.
 
-The step02 files matched these hashes in three separate full rebuilds: `PYTHONHASHSEED=0`, `PYTHONHASHSEED=1`, and `PYTHONHASHSEED=2`. Each rebuild also matched the working files byte for byte.
+The files matched these hashes in three separate full rebuilds: `PYTHONHASHSEED=0`, `PYTHONHASHSEED=1`, and `PYTHONHASHSEED=2`. Each rebuild also matched the working files byte for byte.
 
-Row counts changed relative to the previous baseline: total `675,816`; history `319,680`; post-history `356,136`; ATO `1,560`; lookalikes `1,894`. The V2 verifier still checks the previous counts, so V2 fails on the current dataset. This is a reported count deviation from the split fix, not a threshold change.
+Row counts are unchanged: total `675,816`; history `319,680`; post-history `356,136`; ATO `1,560`; lookalikes `1,894`. The V2 verifier now checks these values with this baseline as its source.
 
 Acceptance status for this baseline: the official dataset (seed `2026`) FAILS A8b on `ato_low_and_slow` (logistic test ROC-AUC `0.6287` < `0.65`; best single-feature `0.6091`). Seed `2027` fails A8c on `ato_low_and_slow` (logistic test ROC-AUC `0.6555` does not beat the best single-feature AUC `0.6618`). Seed `2028` fails A8b on `ato_low_and_slow` (logistic test ROC-AUC `0.6331` < `0.65`; best single-feature `0.5966`). The A8b rule and generator were not changed after seeing these results.
 
-The independent verifier also flags balance columns in the validation window and `nameDest_numeric` in validation. These are known data-guide leakage risks and mule-recipient effects. The original `nameOrig_numeric` split leak is fixed: validation `0.5917`, test `0.5242`.
+V8b now PASSES: mule-ID AUC is validation `0.5283` and test `0.5559`, with mule numeric IDs spanning `103-1912`. V8 still flags four non-signal balance columns: `oldbalanceDest` validation `0.6104`, `newbalanceDest` validation `0.6102`, `oldbalanceDest_C` validation/test `0.6417/0.6536`, and `newbalanceDest_C` validation/test `0.6416/0.6536`. The `nameDest_numeric` columns are no longer flagged.
+
+### Step 1 leakage diagnosis (seed 2026, C recipients)
+
+Validation: C rows `87,948`; ATO positives `434`; mule recipient rows `1,066`; non-mule rows `86,882`.
+
+- `oldbalanceDest`: all best `0.6417` (raw `0.3583`); exclude mules `0.5289` (raw `0.5289`).
+- `newbalanceDest`: all best `0.6416` (raw `0.3584`); exclude mules `0.5292` (raw `0.5292`).
+- `nameDest` numeric: all best `0.5208` (raw `0.4792`); exclude mules `0.5498` (raw `0.4502`).
+- `mule_from_oldbalanceDest`: best `1.0000` (raw `0.0000`).
+
+Test: C rows `126,810`; ATO positives `680`; mule recipient rows `2,064`; non-mule rows `124,746`.
+
+- `oldbalanceDest`: all best `0.6536` (raw `0.3464`); exclude mules `0.5225` (raw `0.5225`).
+- `newbalanceDest`: all best `0.6536` (raw `0.3464`); exclude mules `0.5226` (raw `0.5226`).
+- `nameDest` numeric: all best `0.5237` (raw `0.5237`); exclude mules `0.5113` (raw `0.5113`).
+- `mule_from_oldbalanceDest`: best `0.9998` (raw `0.0002`).
 
 ### A13 seed x check table
 
 | Seed | Runtime(s) | A1 | A2 | A3 | A4 | A5 | A6 | A7 | A8 | A9 | A10 | A11 | A14 |
 |---|---:|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2026 (input) | 83.78 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
-| 2027 | 114.27 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
-| 2028 | 118.32 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
+| 2026 (input) | 394.31 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
+| 2027 | 388.03 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
+| 2028 | 466.10 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | FAIL | PASS | PASS | PASS | PASS |
 
-Total A13 runtime: `318.15s`.
+Total A13 runtime: `1257.22s` (limit `1800s`).
 
 ### Per-scenario A8b table
 
@@ -72,6 +89,21 @@ Total A13 runtime: `318.15s`.
 - Seed-to-seed variation is about `1` to `2` standard errors.
 - All three checked seeds now fail A8. Seeds `2026` and `2028` fail the A8b logistic floor on `ato_low_and_slow`. Seed `2027` fails A8c because the logistic model does not beat the best single feature on `ato_low_and_slow`.
 - The previous A8b amendment remains in force. No threshold or generator change was made after seeing these results.
+- V8 still flags the balance columns above. The C-only balance flags disappear when mule-recipient rows are excluded, as shown in the Step 1 diagnosis.
+- Windowed features did not lift low_and_slow beyond sampling noise; it remains the hardest scenario.
+
+### Windowed low_and_slow diagnostic
+
+These tables are informational only. They are not acceptance checks and have no threshold.
+
+| Seed | Scenario | Test pos | 7 AUC | 7 SE | +4 AUC | +4 SE | Delta |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 2026 (input) | `ato_low_and_slow` | 88 | 0.6287 | 0.0306 | 0.6232 | 0.0372 | -0.0055 |
+
+| Seed | Control | Test pos | 7 AUC | 7 SE | +4 AUC | +4 SE | Delta |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 2026 (input) | `ato_velocity_burst` | 205 | 0.8728 | 0.0152 | 0.9008 | 0.0129 | +0.0280 |
+| 2026 (input) | `ato_off_hours` | 84 | 0.7543 | 0.0213 | 0.7848 | 0.0250 | +0.0305 |
 
 ## Regeneration commands
 
@@ -98,6 +130,6 @@ Get-FileHash -Algorithm SHA256 `
 
 - `data/raw/` must not be edited.
 - The retired v1 baseline is documented in `docs/synthetic-v1-baseline.md` and recoverable from tag `synthetic-v1-baseline`.
-- The step01 output hashes must stay `3827016C...` for normal histories and `DC9B23A5...` for profiles.
-- The step02 combined and summary hashes are the new reference point for Round V2-F.
+- The step01 output hashes are the new reference point for Round V2-H.
+- The step02 combined and summary hashes are the new reference point for Round V2-H.
 - The data files are local generated outputs; `git status` will not show them.

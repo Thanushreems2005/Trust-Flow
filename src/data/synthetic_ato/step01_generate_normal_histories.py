@@ -232,7 +232,7 @@ def _classify_recipient(recipient, mule_set):
 # ACCOUNT GENERATION
 # ---------------------------------------------------------
 
-# Build customer IDs, merchant IDs, and dedicated mule IDs.
+# Build canonical customer IDs, merchant IDs, and dedicated mule IDs.
 def generate_accounts():
     # Create customer-style IDs in ascending order.
     customer_accounts = [f"C{index:06d}" for index in range(1, TOTAL_CUSTOMERS + 1)]
@@ -245,6 +245,56 @@ def generate_accounts():
     ]
     # Return all three pools in stable order.
     return customer_accounts, merchant_accounts, mule_accounts
+
+
+# Build the final seeded relabel mapping for all customer and mule IDs.
+def build_account_id_mapping(seed=DEFAULT_SEED):
+    # Build the full shared customer-and-mule numeric ID space.
+    account_id_numbers = list(range(1, TOTAL_CUSTOMERS + MULE_COUNT + 1))
+    # Use a separate seeded stream so the main generator RNG is untouched.
+    id_rng = random.Random(seed)
+    # Permute the full ID space so popularity rank does not follow the ID.
+    id_rng.shuffle(account_id_numbers)
+    # Keep the first block for the canonical mule IDs.
+    mule_numbers = account_id_numbers[:MULE_COUNT]
+    # Keep the remaining block for the canonical customer IDs.
+    customer_numbers = account_id_numbers[MULE_COUNT:]
+    # Start the canonical-to-relabelled map.
+    mapping = {}
+    # Map canonical customer IDs in order to the seeded customer block.
+    for canonical, relabelled in zip(
+        range(1, TOTAL_CUSTOMERS + 1),
+        customer_numbers,
+    ):
+        # Store the relabelled customer ID.
+        mapping[f"C{canonical:06d}"] = f"C{relabelled:06d}"
+    # Map canonical mule IDs to the seeded mule block.
+    for canonical, relabelled in zip(
+        range(TOTAL_CUSTOMERS + 1, TOTAL_CUSTOMERS + MULE_COUNT + 1),
+        mule_numbers,
+    ):
+        # Store the relabelled mule ID.
+        mapping[f"C{canonical:06d}"] = f"C{relabelled:06d}"
+    # Return the complete mapping.
+    return mapping
+
+
+# Invert the final relabel mapping for step02's canonical internal work.
+def invert_account_id_mapping(mapping):
+    # Return the reverse canonical-to-relabelled map.
+    return {relabelled: canonical for canonical, relabelled in mapping.items()}
+
+
+# Relabel customer and mule IDs in a DataFrame without touching other IDs.
+def relabel_account_ids(frame, mapping):
+    # Copy the frame so callers keep their original object.
+    relabelled = frame.copy()
+    # Relabel both sender and recipient columns.
+    for column in ("nameOrig", "nameDest"):
+        # Keep merchant and other non-customer IDs unchanged.
+        relabelled[column] = relabelled[column].map(mapping).fillna(relabelled[column])
+    # Return the relabelled frame.
+    return relabelled
 
 
 # Assign one initial balance to every customer.
@@ -638,17 +688,22 @@ def _process_events(planned_events, initial_balances, customer_accounts,
 # ---------------------------------------------------------
 
 # Write one row per customer with the ground-truth profile.
-def _write_profiles(profiles, output_file):
+def _write_profiles(profiles, output_file, mapping):
     # Build profile rows in sorted customer order.
     rows = []
     # Visit every customer profile deterministically.
     for customer in sorted(profiles):
         # Read the profile for this customer.
         profile = profiles[customer]
+        # Map every favourite recipient through the final relabel mapping.
+        favourite_recipients = [
+            mapping.get(favourite, favourite)
+            for favourite in profile["favourite_recipients"]
+        ]
         # Append one profile row with the spec fields.
         rows.append({
-            # Keep the customer ID.
-            "customer_id": customer,
+            # Keep the relabelled customer ID.
+            "customer_id": mapping.get(customer, customer),
             # Keep the primary type.
             "primary_type": profile["primary_type"],
             # Keep the amount median.
@@ -665,8 +720,8 @@ def _write_profiles(profiles, output_file):
             "active_prob_out": profile["active_prob_out"],
             # Keep the new-recipient probability.
             "new_recipient_prob": profile["new_recipient_prob"],
-            # Serialize the favourite list with a pipe separator.
-            "favourite_recipients": "|".join(profile["favourite_recipients"]),
+            # Serialize the relabelled favourite list with a pipe separator.
+            "favourite_recipients": "|".join(favourite_recipients),
         })
     # Build the profile DataFrame with the declared column order.
     profile_frame = pd.DataFrame(rows, columns=PROFILE_COLUMNS)
@@ -822,14 +877,18 @@ def main(argv=None):
         ["step", "event_sequence"],
         kind="stable",
     ).reset_index(drop=True)
+    # Build the final seeded relabel mapping once at write time.
+    mapping = build_account_id_mapping(args.seed)
+    # Relabel the written history without changing the internal canonical IDs.
+    history_out = relabel_account_ids(history, mapping)
     # Write the normal-history CSV without the DataFrame index.
-    history.to_csv(history_file, index=False)
+    history_out.to_csv(history_file, index=False)
     # Write the customer-profile CSV without the DataFrame index.
-    _write_profiles(profiles, profiles_file)
+    _write_profiles(profiles, profiles_file, mapping)
     # Stop the runtime clock.
     elapsed_seconds = time.perf_counter() - start_time
     # Print the run summary.
-    _print_summary(history, profiles, elapsed_seconds)
+    _print_summary(history_out, profiles, elapsed_seconds)
     # Report where the normal history was saved.
     print(f"\nSaved normal history to:\n{history_file}")
     # Report where the customer profiles were saved.

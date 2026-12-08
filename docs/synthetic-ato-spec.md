@@ -414,6 +414,12 @@ These entries record choices made where the specification is silent. They are no
 - The seeded permutation applies to both compromised and lookalike cohorts and leaves the 40/60 validation/test share unchanged.
 - Timing: Round V2-F.
 
+### Mule account IDs
+
+- Account IDs: mule IDs are now a seeded random subset of the ID space. Found by independent verification V8b (mule-ID AUC 1.0). Not a threshold change.
+- The final seeded relabel mapping is applied at write time, so internal generation and RNG streams otherwise use canonical customer and mule IDs.
+- Timing: Round V2-H.
+
 ## 8. Acceptance tests
 
 The diagnostics must pass every check.
