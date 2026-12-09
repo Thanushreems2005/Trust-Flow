@@ -98,6 +98,8 @@ No PageRank and no 2-hop features in v1.
 - Keyed by `event_sequence`.
 - Plus a manifest per layer with columns: `column`, `layer`, `formula`, `cold-start rule`, `dtype`.
 - Labels are NOT stored in feature tables; they are joined at modelling time.
+- PaySim has no `event_sequence` column. For PaySim, `event_sequence` is the 0-based row number in the raw file; the raw file is sorted by `step`, so row order is the event order. `synthetic_ato` already provides `event_sequence`, and the engine uses that column.
+- No feature uses the balance columns (`oldbalanceOrg`, `newbalanceOrig`, `oldbalanceDest`, `newbalanceDest`) or `isFlaggedFraud`. `isFlaggedFraud` remains in the section 6 forbidden list.
 
 ## 6. Forbidden inputs
 
@@ -129,17 +131,34 @@ Pipeline-ordered, matching the data layer:
 
 ## 9. Work order and ownership
 
+All steps F1-F6 are owned by Thanu.
+
 | Step | Work | Owner |
 |---|---|---|
-| F1 | Engine + T1-T3 | Engine owner |
-| F2 | M1 + M2 on PaySim | Engine owner |
-| F3 | M3 + M4 on PaySim | Engine owner |
-| F4 | Same engine on `synthetic_ato` | Engine owner |
-| F5 | Leak tests T1-T6 plus the independent recompute | Thanu (data and leak-test review) |
-| F6 | Baselines with per-scenario evaluation for Model B and a balance-column ablation for Model A | Thanu |
-
-Owner of data and leak-test review: Thanu. Owner of engine: teammate.
+| F1 | Engine plus T1-T5 on fixtures | Thanu |
+| F2 | Run the engine on `synthetic_ato` plus T6 (independent recompute) | Thanu |
+| F3 | Run the engine on PaySim chunked | Thanu |
+| F4 | Model B baseline | Thanu |
+| F5 | Model A baseline plus the balance-column ablation | Thanu |
+| F6 | Reports | Thanu |
 
 ## 10. Open parameters
 
 The defaults above are proposed defaults agreed by Thanu on 2026-12-08. Any change needs her approval.
+
+## 11. Implementation decisions
+
+This section records the readings chosen where the text above is ambiguous. Each is the simplest reading that matches the written contract.
+
+1. Window boundary. The engine rule `event.step - W <= s <= event.step - 1` is inclusive at the lower edge, so an event exactly `W` steps earlier is inside the window and an event `W + 1` steps earlier is outside. The T3 note that said "exactly W steps earlier is outside" conflicts with that formula; the formula is treated as authoritative.
+2. `event_sequence` versus audit columns. `event_sequence` is the required output key, so it appears in every layer CSV. It is not a feature: the manifest lists feature columns only, and the "no label or audit column" rule applies to label/audit features (section 6), not to the key.
+3. `sender_steps_since_last_tx` with no prior transaction. The value is undefined and is `NaN`. When the sender has at least one prior transaction the feature is defined even during cold start (prior count below 5).
+4. Zero prior median. A prior median of zero gives `NaN` for `amount_to_prior_median`, because the ratio is undefined.
+5. `log_amount` at zero. `log(0)` is `-inf`; the engine emits `-inf` for a zero amount. Negative amounts are not expected in either dataset.
+6. Type encoding. One-hot columns are fixed across models as `type_CASH_IN`, `type_CASH_OUT`, `type_DEBIT`, `type_PAYMENT`, and `type_TRANSFER`. No raw `type` string column is written.
+7. Same-step events. All window features exclude the current step. Only `sender_tx_count_this_step` counts earlier same-step events. Order-prior features (prior count, median, type share, hour histogram, recipients ever paid, recipient totals, distinct senders, first step seen) include earlier same-step events because "prior" is defined by `(step, event_sequence)` order.
+8. Cold-start threshold. Cold start is sender prior count below 5, counting earlier same-step events. `has_history` is 0 while cold and 1 otherwise.
+9. `new_recipient_flag` during cold start is always defined: it is 1 when the sender never paid this recipient earlier in event order.
+10. `recipient_age_steps` for a recipient never seen before the current event is 0. Same-step earlier arrivals already count as seen and also give age 0.
+11. Model B ordering. `synthetic_ato` input supplies `event_sequence`; the driver uses it directly. Model A derives `event_sequence` from the 0-based row number across all rows, including rows that are not emitted.
+12. Manifest dtypes. Dtypes are the intended output dtypes: counts and flags are integers, ratios and smoothed values are floats, and columns that can be `NaN` are floats.
