@@ -279,8 +279,10 @@ def _build_feature_specs():
     specs = []
     # M1 amount is the raw transaction amount from the spec.
     specs.append(("amount", "m1_transaction", "amount", "none", "float64"))
-    # M1 log_amount is the natural log of the amount from the spec.
-    specs.append(("log_amount", "m1_transaction", "log(amount)", "none", "float64"))
+    # M1 log_amount is the natural log of one plus the amount from the amended spec.
+    specs.append(
+        ("log_amount", "m1_transaction", "log1p(amount)", "none", "float64")
+    )
     # M1 emits one fixed one-hot column for each transaction type.
     for type_name in TYPE_CATEGORIES:
         # Add the one-hot column with the spec formula and a stable integer dtype.
@@ -431,6 +433,16 @@ def _build_feature_specs():
             "int64",
         )
     )
+    # M4 recipient_in_degree_this_step counts earlier same-step incoming events.
+    specs.append(
+        (
+            "recipient_in_degree_this_step",
+            "m4_graph",
+            "number of earlier same-step events to this recipient, in (step, event_sequence) order",
+            "none",
+            "int64",
+        )
+    )
     # M4 recipient_distinct_senders_total counts distinct prior incoming senders.
     specs.append(
         (
@@ -475,18 +487,10 @@ LAYER_FEATURE_COLUMNS = {
 }
 
 
-# Return log(amount) while keeping the direct log definition for a zero amount.
+# Return log1p(amount) so a zero amount maps to zero as required by the amended spec.
 def _log_amount(amount: float) -> float:
-    # Apply the natural log when the amount is positive.
-    if amount > 0:
-        # Return the ordinary log value.
-        return math.log(amount)
-    # Use the limit of log at zero when the amount is exactly zero.
-    if amount == 0:
-        # Return negative infinity as recorded in the implementation decisions.
-        return float("-inf")
-    # Return NaN for the unexpected negative-amount case.
-    return float("nan")
+    # Apply the natural log of one plus the amount.
+    return math.log1p(amount)
 
 
 # Provide the single stateful engine required by the feature spec.
@@ -678,6 +682,8 @@ class StateEngine:
         features["recipient_in_degree_24h"] = recipient.windows[WINDOW_24].count()
         # Add the total prior recipient in-degree.
         features["recipient_in_degree_total"] = recipient.in_degree_total
+        # Add the count of earlier same-step events to this recipient.
+        features["recipient_in_degree_this_step"] = len(recipient.pending_steps)
         # Add the distinct prior sender count for the recipient.
         features["recipient_distinct_senders_total"] = len(recipient.senders_ever)
         # Add the recipient age, or zero when the recipient was never seen before.

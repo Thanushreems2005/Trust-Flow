@@ -64,6 +64,8 @@ def _events():
         {"step": 31, "event_sequence": 11, "nameOrig": "S3", "nameDest": "R3", "type": "DEBIT", "amount": 500.0},
         # Event 12: S2 pays a new R3, exercising recipient burst and cold-start NaNs.
         {"step": 32, "event_sequence": 12, "nameOrig": "S2", "nameDest": "R3", "type": "TRANSFER", "amount": 60.0},
+        # Event 13: S1 pays R3 in the same step, exercising recipient_in_degree_this_step.
+        {"step": 32, "event_sequence": 13, "nameOrig": "S1", "nameDest": "R3", "type": "CASH_OUT", "amount": 80.0},
     ]
 
 
@@ -267,6 +269,8 @@ class FeatureEngineTests(unittest.TestCase):
             "off_hours_surprisal": math.nan,
             "recipient_in_degree_24h": 0,
             "recipient_in_degree_total": 0,
+            # No earlier event to this recipient in this step.
+            "recipient_in_degree_this_step": 0,
             "recipient_distinct_senders_total": 0,
             "recipient_age_steps": 0,
             # 0 / (0 / 7 + 1) = 0.
@@ -278,8 +282,8 @@ class FeatureEngineTests(unittest.TestCase):
         # Event 6 has six prior CASH_OUT events of 100, current TRANSFER of 200 at step 11.
         expected_transfer = {
             "amount": 200.0,
-            # ln(200).
-            "log_amount": math.log(200.0),
+            # log1p(200) = ln(1 + 200) = ln(201).
+            "log_amount": math.log1p(200.0),
             "type_CASH_IN": 0,
             "type_CASH_OUT": 0,
             "type_DEBIT": 0,
@@ -328,6 +332,8 @@ class FeatureEngineTests(unittest.TestCase):
             # R3 has no prior incoming event.
             "recipient_in_degree_24h": 0,
             "recipient_in_degree_total": 0,
+            # Event 6 is the first event at this step, so no earlier same-step event exists.
+            "recipient_in_degree_this_step": 0,
             "recipient_distinct_senders_total": 0,
             "recipient_age_steps": 0,
             # 0 / (0 / 7 + 1) = 0.
@@ -357,6 +363,8 @@ class FeatureEngineTests(unittest.TestCase):
             # R1 has prior events at steps 1, 2, and 3; all are inside W=24 at step 11.
             "recipient_in_degree_24h": 3,
             "recipient_in_degree_total": 3,
+            # The earlier same-step event 6 went to R3, not R1.
+            "recipient_in_degree_this_step": 0,
             "recipient_distinct_senders_total": 1,
             # 11 - 1 = 10.
             "recipient_age_steps": 10,
@@ -369,8 +377,8 @@ class FeatureEngineTests(unittest.TestCase):
         # Event 10 is S1's CASH_OUT of 70 at step 30, exercising the W=24 lower boundary.
         expected_boundary = {
             "amount": 70.0,
-            # ln(70).
-            "log_amount": math.log(70.0),
+            # log1p(70) = ln(1 + 70) = ln(71).
+            "log_amount": math.log1p(70.0),
             "type_CASH_IN": 0,
             "type_CASH_OUT": 1,
             "type_DEBIT": 0,
@@ -415,6 +423,8 @@ class FeatureEngineTests(unittest.TestCase):
             # R2 prior events at steps 4, 5, 6, and 14; W=24 keeps steps 6 and 14.
             "recipient_in_degree_24h": 2,
             "recipient_in_degree_total": 4,
+            # No earlier event to R2 in step 30.
+            "recipient_in_degree_this_step": 0,
             # R2 received from S1 and S2.
             "recipient_distinct_senders_total": 2,
             # 30 - 4 = 26.
@@ -446,6 +456,8 @@ class FeatureEngineTests(unittest.TestCase):
             # R3 prior events at steps 11 and 31 are both inside W=24 at step 32.
             "recipient_in_degree_24h": 2,
             "recipient_in_degree_total": 2,
+            # Event 12 is the first event to R3 in step 32, so this-step count is zero.
+            "recipient_in_degree_this_step": 0,
             # R3 received from S1 and S3.
             "recipient_distinct_senders_total": 2,
             # 32 - 11 = 21.
@@ -455,6 +467,69 @@ class FeatureEngineTests(unittest.TestCase):
         }
         # Check the cold-start recipient row.
         _assert_features(self, results[12], expected_cold_recipient, "T3 row 12")
+
+        # Event 13 is S1's same-step CASH_OUT of 80 to R3 at step 32.
+        expected_recipient_same_step = {
+            "amount": 80.0,
+            # log1p(80) = ln(1 + 80) = ln(81).
+            "log_amount": math.log1p(80.0),
+            "type_CASH_IN": 0,
+            "type_CASH_OUT": 1,
+            "type_DEBIT": 0,
+            "type_PAYMENT": 0,
+            "type_TRANSFER": 0,
+            # 32 mod 24 = 8.
+            "hour_of_day": 8,
+            # (32 // 24) mod 7 = 1.
+            "day_of_week": 1,
+            # S1 had nine prior events through step 30.
+            "sender_prior_count": 9,
+            "has_history": 1,
+            # W=1 window [31, 31] is empty.
+            "sender_tx_count_1": 0,
+            # W=6 window [26, 31] keeps only the step-30 event.
+            "sender_tx_count_6": 1,
+            "sender_amount_sum_6": 70.0,
+            # W=24 window [8, 31] keeps the two step-11 events and the step-30 event.
+            "sender_tx_count_24": 3,
+            # 200 + 50 + 70 = 320 in W=24.
+            "sender_amount_sum_24": 320.0,
+            # W=24 recipients are R3, R1, and R2.
+            "sender_distinct_recipients_24": 3,
+            # W=168 keeps six 100s, two step-11 events, and the step-30 event.
+            "sender_tx_count_168": 9,
+            # 600 + 200 + 50 + 70 = 920 in W=168.
+            "sender_amount_sum_168": 920.0,
+            "sender_distinct_recipients_168": 3,
+            # S1 has no earlier event in step 32.
+            "sender_tx_count_this_step": 0,
+            # 32 - 30 = 2.
+            "sender_steps_since_last_tx": 2,
+            # Prior amounts are 50, 70, six 100s, and 200; median is 100; 80 / 100 = 0.8.
+            "amount_to_prior_median": 0.8,
+            # S1 already paid R3 at step 11.
+            "new_recipient_flag": 0,
+            # CASH_OUT prior share is 7 / 9, above 0.10.
+            "rare_type_flag": 0.0,
+            # -log((0 + 1) / (9 + 24)) = -log(1/33) = log(33).
+            "off_hours_surprisal": math.log(33.0),
+            # R3 has windows flushed at steps 11 and 31; both are inside W=24 at step 32.
+            "recipient_in_degree_24h": 2,
+            # Prior R3 events are steps 11, 31, and the same-step event 12.
+            "recipient_in_degree_total": 3,
+            # Event 12 was an earlier same-step event to R3.
+            "recipient_in_degree_this_step": 1,
+            # R3 received from S1, S3, and S2.
+            "recipient_distinct_senders_total": 3,
+            # 32 - 11 = 21.
+            "recipient_age_steps": 21,
+            # 2 / (2 / 7 + 1) = 2 / (9/7) = 14/9.
+            "recipient_burst_ratio": 14.0 / 9.0,
+        }
+        # Check the recipient same-step row.
+        _assert_features(
+            self, results[13], expected_recipient_same_step, "T3 row 13"
+        )
 
     # T4: no label or audit column may appear in an output or manifest, and the engine rejects labels.
     def test_t4_no_label_or_audit_columns(self) -> None:
