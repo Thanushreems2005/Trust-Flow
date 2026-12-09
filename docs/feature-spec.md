@@ -45,7 +45,7 @@ This document records only the reasons stated in the Round V2-M + F0 brief. It d
 | Feature | Formula | Cold-start rule | Model |
 |---|---|---|---|
 | `amount` | `amount` | none | A, B |
-| `log_amount` | `log(amount)` | none | A, B |
+| `log_amount` | `log1p(amount)` | none | A, B |
 | `type` | one-hot encoding of `type` | none | A, B |
 | `hour_of_day` | `step mod 24` | none | A, B |
 | `day_of_week` | `(step div 24) mod 7` | none | A, B |
@@ -82,6 +82,7 @@ All features are per sender. `W` is each of `{1, 6, 24, 168}`.
 | `recipient_distinct_senders_total` | distinct prior senders to the recipient | none | A, B |
 | `recipient_age_steps` | current step minus the first step the recipient was seen as a recipient; 0 if never | none | A, B |
 | `recipient_burst_ratio` | `recipient_in_degree_24h / (recipient prior transactions in the last 168 steps / 7 + 1)` | none | A, B |
+| `recipient_in_degree_this_step` | number of earlier same-step events to this recipient, in `(step, event_sequence)` order | none | A, B |
 
 No PageRank and no 2-hop features in v1.
 
@@ -154,7 +155,7 @@ This section records the readings chosen where the text above is ambiguous. Each
 2. `event_sequence` versus audit columns. `event_sequence` is the required output key, so it appears in every layer CSV. It is not a feature: the manifest lists feature columns only, and the "no label or audit column" rule applies to label/audit features (section 6), not to the key.
 3. `sender_steps_since_last_tx` with no prior transaction. The value is undefined and is `NaN`. When the sender has at least one prior transaction the feature is defined even during cold start (prior count below 5).
 4. Zero prior median. A prior median of zero gives `NaN` for `amount_to_prior_median`, because the ratio is undefined.
-5. `log_amount` at zero. `log(0)` is `-inf`; the engine emits `-inf` for a zero amount. Negative amounts are not expected in either dataset.
+5. `log_amount` at zero. The feature is `log1p(amount)`, so a zero amount gives `0` instead of `-inf`. Negative amounts are not expected in either dataset.
 6. Type encoding. One-hot columns are fixed across models as `type_CASH_IN`, `type_CASH_OUT`, `type_DEBIT`, `type_PAYMENT`, and `type_TRANSFER`. No raw `type` string column is written.
 7. Same-step events. All window features exclude the current step. Only `sender_tx_count_this_step` counts earlier same-step events. Order-prior features (prior count, median, type share, hour histogram, recipients ever paid, recipient totals, distinct senders, first step seen) include earlier same-step events because "prior" is defined by `(step, event_sequence)` order.
 8. Cold-start threshold. Cold start is sender prior count below 5, counting earlier same-step events. `has_history` is 0 while cold and 1 otherwise.
@@ -162,3 +163,4 @@ This section records the readings chosen where the text above is ambiguous. Each
 10. `recipient_age_steps` for a recipient never seen before the current event is 0. Same-step earlier arrivals already count as seen and also give age 0.
 11. Model B ordering. `synthetic_ato` input supplies `event_sequence`; the driver uses it directly. Model A derives `event_sequence` from the 0-based row number across all rows, including rows that are not emitted.
 12. Manifest dtypes. Dtypes are the intended output dtypes: counts and flags are integers, ratios and smoothed values are floats, and columns that can be `NaN` are floats.
+13. `recipient_in_degree_this_step`. This M4 feature counts earlier events to the recipient in the same step only, in `(step, event_sequence)` order. It is the recipient-side analogue of `sender_tx_count_this_step`; all windowed recipient features still exclude the current step.
