@@ -151,4 +151,153 @@ python -m src.models.step04_ablations
 
 ## Results
 
-Final test tables, leakage checks, feature importances, and ablation tables are appended here after the frozen final runs.
+### Run ledger
+
+- Model A final run: `models/model_a/final_runs.jsonl` contains exactly one final entry.
+- Model B final run: `models/model_b/final_runs.jsonl` contains exactly one final entry.
+- Ablation artifact: `models/ablations/results.json`.
+- All model artifacts are under the gitignored `models/` directory.
+
+### Time splits and label counts
+
+| Model | Window | Steps | Rows | Positives |
+|---|---|---:|---:|---:|
+| Model A | train | 1-500 | 2,645,779 | 5,561 |
+| Model A | validation | 501-620 | 86,155 | 1,286 |
+| Model A | test | 621-743 | 38,475 | 1,366 |
+| Model B | history (not fitted) | 1-720 | 319,680 | 0 |
+| Model B | train (raw validation) | 721-1056 | 146,690 | 609 |
+| Model B | test | 1057-1560 | 209,446 | 951 |
+
+### Frozen selections
+
+| Model | Estimator | Selected setting | Threshold | Threshold rule | Validation PR-AUC | Validation ROC-AUC |
+|---|---|---|---:|---|---:|---:|
+| Model A | logistic | `C=0.01` | 0.981426 | precision >= 0.50 (max recall) | 0.2484 | 0.8503 |
+| Model A | XGBoost | `max_depth=5`, `learning_rate=0.05`, `n_estimators=300` | 0.976367 | precision >= 0.50 (max recall) | 0.5433 | 0.9308 |
+| Model B | logistic | `C=0.1` | 0.989632 | precision >= 0.50 (max recall) | 0.3418 | 0.8592 |
+| Model B | XGBoost | `max_depth=5`, `learning_rate=0.05`, `n_estimators=300` | 0.730016 | precision >= 0.50 (max recall) | 0.1623 | 0.7754 |
+
+Model A validation scores come from a model fitted on steps 1-500 and scored on steps 501-620. Model B validation scores are out-of-fold scores inside steps 721-1056.
+
+### Model A: dropped columns
+
+Eight of the 35 manifest features were dropped on TRAIN, leaving 27 inputs:
+
+| Column | Reason |
+|---|---|
+| `type_CASH_IN` | constant on train |
+| `type_DEBIT` | constant on train |
+| `type_PAYMENT` | constant on train |
+| `has_history` | constant on train |
+| `amount_to_prior_median` | all-NaN on train |
+| `new_recipient_flag` | constant on train |
+| `rare_type_flag` | all-NaN on train |
+| `off_hours_surprisal` | all-NaN on train |
+
+### Model A: final test results
+
+Test window: steps 621-743, 38,475 rows, 1,366 fraud positives (3.5504%). Do-nothing accuracy is 0.964496; random PR-AUC is 0.035504.
+
+| Estimator | PR-AUC | ROC-AUC | Recall @50%P | Recall @20%P | Threshold | TP | FP | FN | TN | Accuracy @threshold |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| logistic | 0.3745 | 0.8447 | 0.4114 | 0.6574 | 0.981426 | 180 | 123 | 1,186 | 36,986 | 0.9660 |
+| XGBoost | 0.6067 | 0.9350 | 0.6801 | 0.8551 | 0.976367 | 630 | 465 | 736 | 36,644 | 0.9688 |
+
+At the frozen validation threshold, test precision is 0.5941 for logistic and 0.5753 for XGBoost.
+
+### Model B: final test results
+
+Test window: steps 1057-1560, 209,446 rows, 951 ATO positives (0.4541%). Do-nothing accuracy is 0.995459; random PR-AUC is 0.004541.
+
+| Estimator | PR-AUC | ROC-AUC | Recall @50%P | Recall @20%P | Threshold | TP | FP | FN | TN | Accuracy @threshold |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| logistic | 0.3503 | 0.9008 | 0.3197 | 0.4911 | 0.989632 | 194 | 44 | 757 | 208,451 | 0.9962 |
+| XGBoost | 0.1524 | 0.8267 | 0.1230 | 0.2208 | 0.730016 | 9 | 1 | 942 | 208,494 | 0.9955 |
+
+At the frozen validation threshold, test precision is 0.8151 for logistic and 0.9000 for XGBoost.
+
+### Model B: per-scenario test results
+
+| Scenario | Positives | Logistic ROC-AUC | Logistic recall | XGBoost ROC-AUC | XGBoost recall | Seed-2026 logistic ref | Logistic delta |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ato_velocity_burst` | 205 | 0.9458 | 0.3024 | 0.7885 | 0.0146 | 0.8728 | +0.0730 |
+| `ato_amount_deviation` | 119 | 0.8910 | 0.0084 | 0.8688 | 0.0000 | 0.8958 | -0.0048 |
+| `ato_unfamiliar_recipient` | 178 | 0.9641 | 0.3034 | 0.9251 | 0.0225 | 0.9679 | -0.0038 |
+| `ato_transaction_type_deviation` | 88 | 0.8680 | 0.0000 | 0.8065 | 0.0000 | 0.8563 | +0.0117 |
+| `ato_off_hours` | 84 | 0.8092 | 0.0000 | 0.6697 | 0.0000 | 0.7543 | +0.0549 |
+| `ato_low_and_slow` | 88 | 0.6352 | 0.0114 | 0.7182 | 0.0000 | 0.6287 | +0.0065 |
+| `ato_mixed` | 189 | 0.9784 | 0.4021 | 0.8787 | 0.0106 | 0.9321 | +0.0463 |
+
+Lookalike false-positive rate at the frozen threshold:
+
+| Estimator | Lookalike rows | Flagged | FPR |
+|---|---:|---:|---:|
+| logistic | 1,140 | 29 | 0.0254 |
+| XGBoost | 1,140 | 0 | 0.0000 |
+
+### Leak and sanity checks
+
+- Label-shuffle XGBoost ROC-AUC: Model A 0.4154, Model B 0.4116. Both are below 0.5, not near 1.0. A label shortcut would push the shuffled-label score toward 1.0.
+- Single-feature train scan: zero features above the 0.95 flag threshold for either model. The strongest single features are `recipient_in_degree_total` at 0.7698 for Model A and `off_hours_surprisal` at 0.7279 for Model B.
+- Time-split counts are listed above and match the loader.
+
+### Top 15 XGBoost importances by gain
+
+| Rank | Model A feature | Gain | Model B feature | Gain |
+|---:|---|---:|---|---:|
+| 1 | `type_CASH_OUT` | 19,123.7 | `sender_tx_count_this_step` | 1,564.0 |
+| 2 | `recipient_in_degree_total` | 15,113.7 | `off_hours_surprisal` | 1,133.8 |
+| 3 | `recipient_distinct_senders_total` | 10,135.7 | `new_recipient_flag` | 1,131.9 |
+| 4 | `hour_of_day` | 7,066.9 | `sender_steps_since_last_tx` | 844.4 |
+| 5 | `amount` | 4,064.8 | `amount_to_prior_median` | 724.4 |
+| 6 | `type_TRANSFER` | 3,690.7 | `rare_type_flag` | 520.2 |
+| 7 | `log_amount` | 2,608.7 | `sender_amount_sum_1` | 477.1 |
+| 8 | `recipient_in_degree_24h` | 2,186.1 | `sender_prior_count` | 441.8 |
+| 9 | `day_of_week` | 1,772.2 | `sender_distinct_recipients_1` | 418.5 |
+| 10 | `recipient_burst_ratio` | 1,309.5 | `sender_distinct_recipients_168` | 411.0 |
+| 11 | `recipient_age_steps` | 1,298.3 | `day_of_week` | 389.3 |
+| 12 | `recipient_in_degree_this_step` | 1,117.0 | `sender_distinct_recipients_6` | 384.8 |
+| 13 | `sender_steps_since_last_tx` | 648.0 | `sender_tx_count_1` | 361.9 |
+| 14 | `sender_amount_sum_168` | 546.1 | `recipient_age_steps` | 354.5 |
+| 15 | `sender_amount_sum_24` | 78.4 | `recipient_in_degree_total` | 335.6 |
+
+### Model B layer ablation
+
+| Layers | Estimator | Features | PR-AUC | ROC-AUC | Recall @50%P | Delta PR vs full | Delta ROC vs full |
+|---|---|---:|---:|---:|---:|---:|---:|
+| M1 | logistic | 9 | 0.0064 | 0.6062 | NaN | -0.3439 | -0.2946 |
+| M1 | XGBoost | 9 | 0.0056 | 0.5684 | NaN | -0.1468 | -0.2583 |
+| M1+M2 | logistic | 25 | 0.2416 | 0.8141 | 0.2387 | -0.1087 | -0.0867 |
+| M1+M2 | XGBoost | 25 | 0.1337 | 0.7947 | 0.1094 | -0.0188 | -0.0321 |
+| M1+M2+M3 | logistic | 29 | 0.3487 | 0.9016 | 0.3186 | -0.0016 | +0.0008 |
+| M1+M2+M3 | XGBoost | 29 | 0.2294 | 0.8786 | 0.1882 | +0.0770 | +0.0519 |
+| M1+M2+M3+M4 | logistic | 35 | 0.3503 | 0.9008 | 0.3197 | 0.0000 | 0.0000 |
+| M1+M2+M3+M4 | XGBoost | 35 | 0.1524 | 0.8267 | 0.1230 | 0.0000 | 0.0000 |
+
+The NaN recall cells mean 50% precision was unreachable for that layer/estimator on the validation scores.
+
+### Model A layer ablation
+
+| Layers | Estimator | Features | PR-AUC | ROC-AUC | Recall @50%P | Delta PR vs full | Delta ROC vs full |
+|---|---|---:|---:|---:|---:|---:|---:|
+| M1 | logistic | 6 | 0.2496 | 0.8112 | 0.1208 | -0.1249 | -0.0335 |
+| M1 | XGBoost | 6 | 0.4659 | 0.8831 | 0.3602 | -0.1408 | -0.0519 |
+| M1+M4 | logistic | 12 | 0.3809 | 0.8453 | 0.4231 | +0.0064 | +0.0006 |
+| M1+M4 | XGBoost | 12 | 0.6022 | 0.9349 | 0.6772 | -0.0045 | -0.0001 |
+| M1+M2+M3+M4 (full) | logistic | 27 | 0.3745 | 0.8447 | 0.4114 | 0.0000 | 0.0000 |
+| M1+M2+M3+M4 (full) | XGBoost | 27 | 0.6067 | 0.9350 | 0.6801 | 0.0000 | 0.0000 |
+
+### Model A balance-only ablation
+
+**ablation, not a deployable model, balance columns are forbidden inputs**
+
+This diagnostic adds `oldbalanceOrg`, `newbalanceOrig`, `oldbalanceDest`, and `newbalanceDest` from the raw PaySim file by raw row index. No other model, split, threshold, or result uses these columns.
+
+| Estimator | Features | Test PR-AUC | Test ROC-AUC | Gap PR vs no-balance | Gap ROC vs no-balance |
+|---|---:|---:|---:|---:|---:|
+| logistic | 31 | 0.7842 | 0.9735 | +0.4097 | +0.1288 |
+| XGBoost | 31 | 0.9908 | 0.9996 | +0.3841 | +0.0646 |
+
+The large gap confirms that raw balances are a forbidden shortcut for this dataset and must not be deployable inputs.
+
