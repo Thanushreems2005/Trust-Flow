@@ -58,6 +58,9 @@ FORBIDDEN_BALANCE_KEYS = frozenset(
 
 # Track one sender window with entries, a running amount sum, and per-recipient counts.
 class _SenderWindow:
+    # Remove the per-instance __dict__ because PaySim creates millions of these windows.
+    __slots__ = ("_events", "amount_sum", "_recipient_counts")
+
     # Start empty with a zero sum and no recipients.
     def __init__(self) -> None:
         # Keep (step, amount, recipient) in arrival order so the oldest entry is at the left.
@@ -107,6 +110,9 @@ class _SenderWindow:
 
 # Track one recipient window as a queue of prior step values.
 class _RecipientWindow:
+    # Remove the per-instance __dict__ because PaySim creates millions of these windows.
+    __slots__ = ("_steps",)
+
     # Start empty.
     def __init__(self) -> None:
         # Keep only step values because recipient windows need counts, not amounts.
@@ -132,6 +138,19 @@ class _RecipientWindow:
 
 # Hold all per-sender order-prior state and the four sender windows.
 class _SenderState:
+    # Remove the per-instance __dict__ because PaySim creates millions of sender states.
+    __slots__ = (
+        "prior_count",
+        "last_step",
+        "sorted_amounts",
+        "type_counts",
+        "hour_counts",
+        "recipients_ever",
+        "windows",
+        "pending_step",
+        "pending_events",
+    )
+
     # Start a brand-new sender with empty history.
     def __init__(self) -> None:
         # Count every prior sender event, including earlier same-step events.
@@ -146,8 +165,8 @@ class _SenderState:
         self.hour_counts = [0] * HOURS_PER_DAY
         # Remember every recipient the sender ever paid for new_recipient_flag.
         self.recipients_ever = set()
-        # Keep one window tracker per window size from the spec.
-        self.windows = {window_size: _SenderWindow() for window_size in WINDOW_STEPS}
+        # Create window trackers lazily so single-event senders never allocate them.
+        self.windows = None
         # Remember which step the pending same-step buffer belongs to.
         self.pending_step = None
         # Buffer same-step events so windows can exclude them until the step advances.
@@ -165,13 +184,25 @@ class _SenderState:
             self.pending_step = step
             # Reset the buffer because the previous step is now fully prior.
             self.pending_events = []
-        # Evict entries that fall before each window's inclusive lower bound.
-        for window_size, window in self.windows.items():
-            # Keep steps from step - window_size through step - 1.
-            window.evict_before(step - window_size)
+        # Evict entries only after at least one window has been created.
+        if self.windows is not None:
+            # Walk every existing window tracker.
+            for window_size, window in self.windows.items():
+                # Keep steps from step - window_size through step - 1.
+                window.evict_before(step - window_size)
 
     # Move the buffered same-step events into every window tracker.
     def _flush_pending(self) -> None:
+        # Do nothing when the sender has no buffered prior events.
+        if not self.pending_events:
+            # Return without creating windows for a single-event sender.
+            return
+        # Create the four window trackers only when a prior event must be stored.
+        if self.windows is None:
+            # Build one window tracker per window size from the spec.
+            self.windows = {
+                window_size: _SenderWindow() for window_size in WINDOW_STEPS
+            }
         # Replay each buffered event in its original order.
         for pending_step, pending_amount, pending_recipient in self.pending_events:
             # Add the event to every sender window.
@@ -214,6 +245,16 @@ class _SenderState:
 
 # Hold all per-recipient order-prior state and the recipient windows.
 class _RecipientState:
+    # Remove the per-instance __dict__ because PaySim creates millions of recipient states.
+    __slots__ = (
+        "in_degree_total",
+        "senders_ever",
+        "first_seen_step",
+        "windows",
+        "pending_step",
+        "pending_steps",
+    )
+
     # Start a brand-new recipient with empty history.
     def __init__(self) -> None:
         # Count every prior incoming transaction, including earlier same-step events.
@@ -222,10 +263,8 @@ class _RecipientState:
         self.senders_ever = set()
         # Remember the first step this account was seen as a recipient.
         self.first_seen_step = None
-        # Keep one window tracker per recipient window from the spec.
-        self.windows = {
-            window_size: _RecipientWindow() for window_size in RECIPIENT_WINDOW_STEPS
-        }
+        # Create recipient window trackers lazily so single-event recipients never allocate them.
+        self.windows = None
         # Remember which step the pending same-step buffer belongs to.
         self.pending_step = None
         # Buffer same-step steps so windows can exclude them until the step advances.
@@ -243,13 +282,26 @@ class _RecipientState:
             self.pending_step = step
             # Reset the buffer because the previous step is now fully prior.
             self.pending_steps = []
-        # Evict entries that fall before each window's inclusive lower bound.
-        for window_size, window in self.windows.items():
-            # Keep steps from step - window_size through step - 1.
-            window.evict_before(step - window_size)
+        # Evict entries only after at least one window has been created.
+        if self.windows is not None:
+            # Walk every existing window tracker.
+            for window_size, window in self.windows.items():
+                # Keep steps from step - window_size through step - 1.
+                window.evict_before(step - window_size)
 
     # Move the buffered same-step steps into every recipient window.
     def _flush_pending(self) -> None:
+        # Do nothing when the recipient has no buffered prior events.
+        if not self.pending_steps:
+            # Return without creating windows for a single-event recipient.
+            return
+        # Create the recipient window trackers only when a prior event must be stored.
+        if self.windows is None:
+            # Build one window tracker per recipient window from the spec.
+            self.windows = {
+                window_size: _RecipientWindow()
+                for window_size in RECIPIENT_WINDOW_STEPS
+            }
         # Replay each buffered step in its original order.
         for pending_step in self.pending_steps:
             # Add the step to every recipient window.
@@ -495,6 +547,9 @@ def _log_amount(amount: float) -> float:
 
 # Provide the single stateful engine required by the feature spec.
 class StateEngine:
+    # Remove the per-instance __dict__ because the engine holds only three state fields.
+    __slots__ = ("_senders", "_recipients", "_last_key")
+
     # Start with no senders, no recipients, and no previous event key.
     def __init__(self) -> None:
         # Keep one sender state per nameOrig.
@@ -615,16 +670,27 @@ class StateEngine:
         features["has_history"] = 1 if sender.prior_count >= COLD_START_PRIOR_COUNT else 0
         # Add each sender window count, amount sum, and distinct-recipient count.
         for window_size in WINDOW_STEPS:
-            # Read the window that matches this size.
-            window = sender.windows[window_size]
-            # Add the prior sender transaction count for this window.
-            features[f"sender_tx_count_{window_size}"] = window.count()
-            # Add the prior sender amount sum for this window.
-            features[f"sender_amount_sum_{window_size}"] = window.amount_sum
-            # Add the distinct prior recipient count for this window.
-            features[f"sender_distinct_recipients_{window_size}"] = (
-                window.distinct_recipients()
+            # Read lazily created windows, or use None when the sender has no prior event.
+            window = (
+                sender.windows[window_size] if sender.windows is not None else None
             )
+            # Use zeroes for every window feature when no prior event exists.
+            if window is None:
+                # Add the empty-window transaction count.
+                features[f"sender_tx_count_{window_size}"] = 0
+                # Add the empty-window amount sum.
+                features[f"sender_amount_sum_{window_size}"] = 0.0
+                # Add the empty-window distinct-recipient count.
+                features[f"sender_distinct_recipients_{window_size}"] = 0
+            else:
+                # Add the prior sender transaction count for this window.
+                features[f"sender_tx_count_{window_size}"] = window.count()
+                # Add the prior sender amount sum for this window.
+                features[f"sender_amount_sum_{window_size}"] = window.amount_sum
+                # Add the distinct prior recipient count for this window.
+                features[f"sender_distinct_recipients_{window_size}"] = (
+                    window.distinct_recipients()
+                )
         # Add the count of earlier sender events in the same step.
         features["sender_tx_count_this_step"] = len(sender.pending_events)
         # Add the step gap from the last prior sender event, or NaN when there is none.
@@ -678,8 +744,12 @@ class StateEngine:
             features["off_hours_surprisal"] = -math.log(
                 smoothed_hour_count / smoothed_prior_count
             )
-        # Add the recipient 24-step in-degree.
-        features["recipient_in_degree_24h"] = recipient.windows[WINDOW_24].count()
+        # Add the recipient 24-step in-degree, or zero when no window exists yet.
+        features["recipient_in_degree_24h"] = (
+            recipient.windows[WINDOW_24].count()
+            if recipient.windows is not None
+            else 0
+        )
         # Add the total prior recipient in-degree.
         features["recipient_in_degree_total"] = recipient.in_degree_total
         # Add the count of earlier same-step events to this recipient.
@@ -693,8 +763,12 @@ class StateEngine:
         else:
             # Subtract the first seen step from the current step.
             features["recipient_age_steps"] = step - recipient.first_seen_step
-        # Read the recipient 168-step in-degree for the burst denominator.
-        recipient_in_degree_168 = recipient.windows[WINDOW_168].count()
+        # Read the recipient 168-step in-degree, or zero when no window exists yet.
+        recipient_in_degree_168 = (
+            recipient.windows[WINDOW_168].count()
+            if recipient.windows is not None
+            else 0
+        )
         # Compute the smoothed week-window denominator from the spec.
         burst_denominator = (
             recipient_in_degree_168 / BURST_SCALE_DAYS + 1
