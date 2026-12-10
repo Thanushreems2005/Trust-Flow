@@ -147,6 +147,15 @@ python -m src.models.step03_train_model_a --stage final
 
 # Ablations.
 python -m src.models.step04_ablations
+
+# Isolation Forest development and frozen test runs.
+python -m src.models.step05_isolation_forest_model_b --stage dev
+python -m src.models.step06_isolation_forest_model_a --stage dev
+python -m src.models.step05_isolation_forest_model_b --stage final
+python -m src.models.step06_isolation_forest_model_a --stage final
+
+# Leak hardening.
+python -m src.models.step07_leak_hardening
 ```
 
 ### Planned models
@@ -155,13 +164,28 @@ python -m src.models.step04_ablations
 - Model B: Isolation Forest is the primary unsupervised model, with the supervised models as a labelled reference. Reason: ATO labels are rare in practice.
 - Isolation Forest fits without labels. Hyperparameters are chosen on validation data only, and the test window is scored once with the final-run guard.
 
+### Isolation Forest protocol
+
+- Model B fits on the history window, steps 1-720, with zero labels in the fit.
+- Model A fits on the train window, steps 1-500, with labels ignored.
+- NaN values are filled with fit-window medians: history for Model B and train for Model A.
+- Candidate grid: `n_estimators` in `{100, 300}` and `max_samples` in `{256, 2048}`.
+- Candidate selection uses validation PR-AUC only.
+- Anomaly score is `-score_samples`, so larger values mean more anomalous.
+- The decision threshold uses the same validation rule as the supervised models: 50% precision with max recall, falling back to max F1 when 50% precision is unreachable.
+- Each Isolation Forest test run uses a separate guard log at `models/<model>/if_final_runs.jsonl`.
+- Final per-row test scores are saved for the hardening step at `models/<model>/if_final_test_scores.npz`.
+
 ## Results
 
 ### Run ledger
 
 - Model A final run: `models/model_a/final_runs.jsonl` contains exactly one final entry.
 - Model B final run: `models/model_b/final_runs.jsonl` contains exactly one final entry.
+- Model A Isolation Forest final run: `models/model_a/if_final_runs.jsonl` contains exactly one final entry.
+- Model B Isolation Forest final run: `models/model_b/if_final_runs.jsonl` contains an aborted final attempt and the forced rerun that produced the saved results. The first attempt stopped after the guard at the lookalike-audit string step, before any result was saved; the frozen model, threshold, and feature set did not change.
 - Ablation artifact: `models/ablations/results.json`.
+- Hardening artifact: `models/hardening/results.json`.
 - All model artifacts are under the gitignored `models/` directory.
 
 ### Time splits and label counts
@@ -306,4 +330,169 @@ This diagnostic adds `oldbalanceOrg`, `newbalanceOrig`, `oldbalanceDest`, and `n
 | XGBoost | 31 | 0.9908 | 0.9996 | +0.3841 | +0.0646 |
 
 The large gap confirms that raw balances are a forbidden shortcut for this dataset and must not be deployable inputs.
+
+### Isolation Forest frozen selections
+
+| Model | Fit window | Features | `n_estimators` | `max_samples` | Threshold | Threshold rule | Validation PR-AUC | Validation ROC-AUC |
+|---|---|---:|---:|---:|---:|---|---:|---:|
+| Model A | train steps 1-500 | 27 | 100 | 2048 | 0.696288 | precision >= 0.50 (max recall) | 0.0435 | 0.7616 |
+| Model B | history steps 1-720 | 35 | 300 | 2048 | 0.651707 | precision >= 0.50 (max recall) | 0.0582 | 0.7281 |
+
+Model B validation scores come from the history-fitted forest scored on steps 721-1056. Model A validation scores come from the train-fitted forest scored on steps 501-620. Labels are not used in either fit.
+
+### Isolation Forest median fills
+
+| Feature | Model A train median | Model B history median |
+|---|---:|---:|
+| `amount` | 171486.140625 | 4858.100098 |
+| `log_amount` | 12.052263 | 8.488608 |
+| `amount_to_prior_median` | not used | 0.998119 |
+| `type_CASH_IN` | not used | 0.000000 |
+| `type_CASH_OUT` | 1.000000 | 0.000000 |
+| `type_DEBIT` | not used | 0.000000 |
+| `type_PAYMENT` | not used | 1.000000 |
+| `type_TRANSFER` | 0.000000 | 0.000000 |
+| `hour_of_day` | 16.000000 | 12.000000 |
+| `day_of_week` | 2.000000 | 3.000000 |
+| `sender_prior_count` | 0.000000 | 80.000000 |
+| `has_history` | not used | 1.000000 |
+| `sender_tx_count_1` | 0.000000 | 0.000000 |
+| `sender_amount_sum_1` | 0.000000 | 0.000000 |
+| `sender_distinct_recipients_1` | 0.000000 | 0.000000 |
+| `sender_tx_count_6` | 0.000000 | 2.000000 |
+| `sender_amount_sum_6` | 0.000000 | 8101.160156 |
+| `sender_distinct_recipients_6` | 0.000000 | 2.000000 |
+| `sender_tx_count_24` | 0.000000 | 5.000000 |
+| `sender_amount_sum_24` | 0.000000 | 30307.070312 |
+| `sender_distinct_recipients_24` | 0.000000 | 5.000000 |
+| `sender_tx_count_168` | 0.000000 | 36.000000 |
+| `sender_amount_sum_168` | 0.000000 | 205772.968750 |
+| `sender_distinct_recipients_168` | 0.000000 | 15.000000 |
+| `sender_tx_count_this_step` | 0.000000 | 0.000000 |
+| `sender_steps_since_last_tx` | 121.000000 | 2.000000 |
+| `new_recipient_flag` | not used | 0.000000 |
+| `rare_type_flag` | not used | 0.000000 |
+| `off_hours_surprisal` | not used | 2.548328 |
+| `recipient_in_degree_24h` | 1.000000 | 14.000000 |
+| `recipient_in_degree_total` | 5.000000 | 166.000000 |
+| `recipient_in_degree_this_step` | 0.000000 | 0.000000 |
+| `recipient_distinct_senders_total` | 5.000000 | 49.000000 |
+| `recipient_age_steps` | 78.000000 | 355.000000 |
+| `recipient_burst_ratio` | 0.500000 | 0.961194 |
+
+"not used" means the feature is absent from that model's kept feature set.
+
+### Model A: Isolation Forest test results
+
+Test window: steps 621-743, 38,475 rows, 1,366 fraud positives. The test threshold is the frozen validation threshold. The 50% and 20% precision recall cells are NaN because neither precision level is reachable on the test scores.
+
+| PR-AUC | ROC-AUC | Recall @50%P | Recall @20%P | Threshold | TP | FP | FN | TN | Accuracy @threshold |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.0971 | 0.7072 | NaN | NaN | 0.696288 | 0 | 0 | 1,366 | 37,109 | 0.9645 |
+
+### Model B: Isolation Forest test results
+
+Test window: steps 1057-1560, 209,446 rows, 951 ATO positives. The test threshold is the frozen validation threshold.
+
+| PR-AUC | ROC-AUC | Recall @50%P | Recall @20%P | Threshold | TP | FP | FN | TN | Accuracy @threshold |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.0718 | 0.7505 | 0.0410 | 0.0936 | 0.651707 | 36 | 38 | 915 | 208,457 | 0.9954 |
+
+Lookalike false-positive rate at the frozen threshold: `5 / 1,140 = 0.0044`.
+
+### Model B: Isolation Forest per-scenario test results
+
+| Scenario | Positives | ROC-AUC | Recall at threshold |
+|---|---:|---:|---:|
+| `ato_velocity_burst` | 205 | 0.8220 | 0.0341 |
+| `ato_amount_deviation` | 119 | 0.7141 | 0.0000 |
+| `ato_unfamiliar_recipient` | 178 | 0.7658 | 0.0112 |
+| `ato_transaction_type_deviation` | 88 | 0.8077 | 0.0000 |
+| `ato_off_hours` | 84 | 0.4967 | 0.0000 |
+| `ato_low_and_slow` | 88 | 0.5170 | 0.0000 |
+| `ato_mixed` | 189 | 0.8761 | 0.1429 |
+
+### Model B: Isolation Forest layer comparison
+
+These are validation numbers only. The final test run used all four layers.
+
+| Layers | Features | Validation PR-AUC | Validation ROC-AUC | Validation threshold |
+|---|---:|---:|---:|---:|
+| M1+M2+M3 | 29 | 0.1009 | 0.7704 | 0.640921 |
+| M1+M2+M3+M4 (all) | 35 | 0.0582 | 0.7281 | 0.651707 |
+
+### Model comparison
+
+Rows use the saved final test results only. Recall at precision is the test recall at that precision level.
+
+| Model | Estimator | PR-AUC | ROC-AUC | Recall @50% precision | Recall @20% precision | Labels needed in training |
+|---|---|---:|---:|---:|---:|---|
+| Model A | XGBoost | 0.6067 | 0.9350 | 0.6801 | 0.8551 | yes |
+| Model A | Isolation Forest | 0.0971 | 0.7072 | NaN | NaN | no |
+| Model A | logistic | 0.3745 | 0.8447 | 0.4114 | 0.6574 | yes |
+| Model B | Isolation Forest | 0.0718 | 0.7505 | 0.0410 | 0.0936 | no |
+| Model B | logistic | 0.3503 | 0.9008 | 0.3197 | 0.4911 | yes |
+| Model B | XGBoost | 0.1524 | 0.8267 | 0.1230 | 0.2208 | yes |
+
+Accuracy is not reported as a headline because the positive rate is 3.55% for Model A and 0.45% for Model B. The do-nothing accuracy is 0.9645 for Model A and 0.9955 for Model B. A model can therefore look accurate while missing most positives. PR-AUC, ROC-AUC, and recall at fixed precision are the headline metrics.
+
+### Leak hardening: label shuffle
+
+Ten seeds were shuffled on the training labels only. Model A scores the unchanged validation window; Model B scores unchanged validation labels from time-ordered out-of-fold rows. Standard deviation uses population `ddof=0`.
+
+| Model | Estimator | Seeds | Mean validation ROC-AUC | Std validation ROC-AUC |
+|---|---|---:|---:|---:|
+| Model A | XGBoost | 0-9 | 0.4388 | 0.0527 |
+| Model B | XGBoost | 0-9 | 0.3652 | 0.0314 |
+
+### Leak hardening: drop-top-feature validation ablation
+
+Model A baseline validation PR-AUC is 0.5433 and ROC-AUC is 0.9308. Model B baseline validation PR-AUC is 0.1623 and ROC-AUC is 0.7754. Model B rows use out-of-fold validation scores.
+
+| Model | Dropped feature or pair | Features left | Validation PR-AUC | Validation ROC-AUC | Delta PR-AUC | Delta ROC-AUC |
+|---|---|---:|---:|---:|---:|---:|
+| Model A | `type_CASH_OUT` | 26 | 0.5307 | 0.9315 | -0.0126 | +0.0007 |
+| Model A | `recipient_in_degree_total` | 26 | 0.5337 | 0.9302 | -0.0096 | -0.0006 |
+| Model A | `recipient_distinct_senders_total` | 26 | 0.5341 | 0.9323 | -0.0093 | +0.0015 |
+| Model A | `type_CASH_OUT` + `type_TRANSFER` | 25 | 0.3617 | 0.8706 | -0.1816 | -0.0602 |
+| Model B | `sender_tx_count_this_step` | 34 | 0.1526 | 0.7659 | -0.0097 | -0.0095 |
+| Model B | `off_hours_surprisal` | 34 | 0.0826 | 0.7262 | -0.0797 | -0.0492 |
+| Model B | `new_recipient_flag` | 34 | 0.1656 | 0.7714 | +0.0033 | -0.0041 |
+
+### Leak hardening: entity-overlap audit
+
+Model A uses raw `nameDest` for TRANSFER and CASH_OUT rows only. Model B uses raw `nameOrig`; the validation cohort is the set of senders of validation ATO positives.
+
+| Check | Overlap rows | Denominator | Share |
+|---|---:|---:|---:|
+| Model A test fraud recipient in train fraud recipients | 8 | 1,366 | 0.005857 |
+| Model A all test recipients in train recipients | 28,515 | 38,475 | 0.741131 |
+| Model A validation fraud recipient in train fraud recipients | 7 | 1,286 | 0.005443 |
+| Model A all validation recipients in train recipients | 67,893 | 86,155 | 0.788033 |
+| Model B test positive sender in validation ATO cohort | 0 | 951 | 0.000000 |
+
+### Leak hardening: three equal test time slices
+
+Slices divide the inclusive test step range into three equal-width step intervals. The Isolation Forest rows use scores saved by their guarded final runs. The existing supervised final runs saved metrics but not per-row scores; `step07` loaded the already-saved final estimators and scored the frozen test matrices once without refitting, then saved those score arrays under `models/<model>/final_<estimator>_test_scores.npz`. No supervised final stage was invoked.
+
+| Model | Estimator | Slice | Steps | Rows | Positives | PR-AUC | ROC-AUC | Recall @threshold |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| Model A | logistic | 1 | 621-661 | 8,103 | 458 | 0.4005 | 0.8400 | 0.1135 |
+| Model A | logistic | 2 | 662-702 | 25,187 | 450 | 0.2914 | 0.8548 | 0.1556 |
+| Model A | logistic | 3 | 703-743 | 5,185 | 458 | 0.5450 | 0.8028 | 0.1266 |
+| Model A | XGBoost | 1 | 621-661 | 8,103 | 458 | 0.5708 | 0.8951 | 0.5415 |
+| Model A | XGBoost | 2 | 662-702 | 25,187 | 450 | 0.6705 | 0.9453 | 0.4378 |
+| Model A | XGBoost | 3 | 703-743 | 5,185 | 458 | 0.8156 | 0.9309 | 0.4039 |
+| Model A | Isolation Forest | 1 | 621-661 | 8,103 | 458 | 0.1410 | 0.7108 | 0.0000 |
+| Model A | Isolation Forest | 2 | 662-702 | 25,187 | 450 | 0.0650 | 0.7440 | 0.0000 |
+| Model A | Isolation Forest | 3 | 703-743 | 5,185 | 458 | 0.2767 | 0.7422 | 0.0000 |
+| Model B | logistic | 1 | 1057-1224 | 71,088 | 379 | 0.4248 | 0.9200 | 0.2533 |
+| Model B | logistic | 2 | 1225-1392 | 69,947 | 328 | 0.3545 | 0.9152 | 0.2195 |
+| Model B | logistic | 3 | 1393-1560 | 68,411 | 244 | 0.2299 | 0.8613 | 0.1066 |
+| Model B | XGBoost | 1 | 1057-1224 | 71,088 | 379 | 0.2048 | 0.8462 | 0.0106 |
+| Model B | XGBoost | 2 | 1225-1392 | 69,947 | 328 | 0.1540 | 0.8278 | 0.0152 |
+| Model B | XGBoost | 3 | 1393-1560 | 68,411 | 244 | 0.0729 | 0.7948 | 0.0000 |
+| Model B | Isolation Forest | 1 | 1057-1224 | 71,088 | 379 | 0.1140 | 0.7455 | 0.0633 |
+| Model B | Isolation Forest | 2 | 1225-1392 | 69,947 | 328 | 0.0845 | 0.7803 | 0.0335 |
+| Model B | Isolation Forest | 3 | 1393-1560 | 68,411 | 244 | 0.0167 | 0.7249 | 0.0041 |
 
