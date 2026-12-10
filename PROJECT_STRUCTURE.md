@@ -61,7 +61,10 @@ TrustFlow/
 |   |       `-- validate_normal_histories.py
 |   |-- explainability/         (empty)
 |   |-- feature_engineering/
-|   |   `-- .gitkeep
+|   |   |-- __init__.py
+|   |   |-- config.py
+|   |   |-- step01_state_engine.py
+|   |   `-- step02_build_feature_tables.py
 |   |-- graph/
 |   |   |-- __init__.py
 |   |   |-- full_graph_processing.py
@@ -95,7 +98,7 @@ TrustFlow/
 | `src/data/paysim/` | PaySim raw-data loading, validation, and analysis modules (Model A). |
 | `src/data/synthetic_ato/` | Synthetic normal-history and ATO generation, validation, and diagnostics (Model B). |
 | `src/explainability/` | Not recorded. |
-| `src/feature_engineering/` | Empty placeholder; feature engineering has not been rebuilt yet. |
+| `src/feature_engineering/` | Stateful feature engine and chunked feature-table builder. |
 | `src/graph/` | PaySim graph construction, visualization, full-graph processing, and temporal investigation. |
 | `src/policy/` | Not recorded. |
 | `src/simulation/` | Not recorded. |
@@ -146,7 +149,10 @@ TrustFlow/
 
 ### `src/feature_engineering/`
 
-- `src/feature_engineering/.gitkeep`: Keeps the empty feature-engineering directory present until code is rebuilt.
+- `src/feature_engineering/__init__.py`: Marks the feature-engineering folder as a Python package.
+- `src/feature_engineering/config.py`: Fixed feature-window and threshold settings from `docs/feature-spec.md`.
+- `src/feature_engineering/step01_state_engine.py`: Stateful M1-M4 feature engine and feature metadata.
+- `src/feature_engineering/step02_build_feature_tables.py`: Chunked driver that writes layer CSVs and the manifest.
 
 ### `src/graph/`
 

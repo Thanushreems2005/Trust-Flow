@@ -2,7 +2,7 @@
 # Inputs: --input transaction CSV, --model A or B, and the matching data/features/<model>/*.csv tables.
 # Outputs: PASS/FAIL and mismatch counts for the recomputed Model A or Model B features.
 # How to run: .venv\Scripts\python.exe tests\verify_features_independent.py --model B --input data/synthetic_ato/synthetic_ato_transactions.csv
-# Used by: the F2/F3 independent recompute checks; it deliberately does not import anything from src.features.
+# Used by: the F2/F3 independent recompute checks; it deliberately does not import anything from src.feature_engineering.
 
 # Parse the optional input and model arguments.
 import argparse

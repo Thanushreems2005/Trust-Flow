@@ -146,6 +146,14 @@ Run these commands from the repository root, in this order.
 | `data/synthetic_ato/synthetic_ato_transactions.csv` | `step02` | Combined history, validation, and test rows. |
 | `data/synthetic_ato/synthetic_ato_summary.txt` | `step02` | Row counts and scenario summary. |
 
+### Feature build command
+
+The feature engine and table builder live in `src/feature_engineering/`. Build the Model B tables with:
+
+```powershell
+.venv\Scripts\python.exe -m src.feature_engineering.step02_build_feature_tables --input data/synthetic_ato/synthetic_ato_transactions.csv --model B --output-dir data/features/model_b --chunk-rows 100000
+```
+
 ### Reproducibility proof
 
 The synthetic files were regenerated into a temporary folder. The runs used `PYTHONHASHSEED=0`, `PYTHONHASHSEED=1`, and `PYTHONHASHSEED=2`. All three runs matched.

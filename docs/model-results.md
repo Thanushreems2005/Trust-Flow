@@ -1,6 +1,6 @@
 # Model results: Model A and Model B
 
-This document records the F4/F5 modelling protocol and the final test results. Features are read from the frozen F3 tables; labels are joined only at modelling time. No generator, raw data file, state-engine file, or feature table is modified by this stage.
+This document records the F4/F5 modelling protocol and the final test results. Features are read from the frozen F3 tables; the feature code package is `src/feature_engineering/`. Labels are joined only at modelling time. No generator, raw data file, state-engine file, or feature table is modified by this stage.
 
 ## Protocol
 

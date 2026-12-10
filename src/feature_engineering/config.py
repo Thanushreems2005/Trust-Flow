@@ -1,7 +1,7 @@
 # Purpose: Hold the fixed feature-window and threshold settings from docs/feature-spec.md as named constants.
 # Inputs: None; every value is a module constant copied from the feature spec.
 # Outputs: Window sizes, cold-start thresholds, smoothing values, type categories, and emitted-type settings.
-# How to run: Imported by src/features/step01_state_engine.py, src/features/step02_build_feature_tables.py, and tests.
+# How to run: Imported by src/feature_engineering/step01_state_engine.py, src/feature_engineering/step02_build_feature_tables.py, and tests.
 # Used by: the stateful feature engine, the feature-table builder, and tests/test_features_engine.py.
 
 # The spec defines four sender windows in steps; keep each size as its own named constant.

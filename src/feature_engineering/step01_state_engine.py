@@ -2,7 +2,7 @@
 # Inputs: One event dict at a time with exactly step, event_sequence, nameOrig, nameDest, type, and amount.
 # Outputs: A dict of all M1-M4 features plus module-level feature metadata used by the manifest.
 # How to run: Import StateEngine and call process_event(event) for each event in (step, event_sequence) order.
-# Used by: src/features/step02_build_feature_tables.py and tests/test_features_engine.py.
+# Used by: src/feature_engineering/step02_build_feature_tables.py and tests/test_features_engine.py.
 
 # Use bisect for the expanding sorted amount list and the prior median rule from the spec.
 import bisect
@@ -14,7 +14,7 @@ import math
 from collections import deque
 
 # Import every fixed setting from the shared feature config.
-from src.features.config import (
+from src.feature_engineering.config import (
     BURST_SCALE_DAYS,
     COLD_START_PRIOR_COUNT,
     DAYS_PER_WEEK,

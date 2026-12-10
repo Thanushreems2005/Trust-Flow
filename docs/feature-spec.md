@@ -121,13 +121,14 @@ Copied from the Model input policy in `docs/synthetic-ato-spec.md` and `docs/dat
 | T5 | Same-step input order | Shuffling input file order of rows within the same step and re-sorting by `event_sequence` yields unchanged results. |
 | T6 | Independent recompute | An independent plain-pandas recompute of 3 features on a 50k-row sample matches the engine. |
 
-## 8. Proposed layout and naming
+## 8. Layout and naming
 
-> Proposal. The final layout is not yet fixed.
+The feature package is `src/feature_engineering/`:
 
-Pipeline-ordered, matching the data layer:
-
-- `src/features/step01_...`
+- `src/feature_engineering/__init__.py`
+- `src/feature_engineering/config.py`
+- `src/feature_engineering/step01_state_engine.py`
+- `src/feature_engineering/step02_build_feature_tables.py`
 - Tests live in `tests/`.
 
 ## 9. Work order and ownership

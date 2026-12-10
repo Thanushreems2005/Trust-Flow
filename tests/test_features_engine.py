@@ -20,7 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 # Import the forbidden label, audit, and balance sets from the engine contract.
-from src.features.step01_state_engine import (
+from src.feature_engineering.step01_state_engine import (
     FORBIDDEN_BALANCE_KEYS,
     FORBIDDEN_EVENT_KEYS,
     LAYER_FEATURE_COLUMNS,
@@ -28,10 +28,10 @@ from src.features.step01_state_engine import (
 )
 
 # Import the driver and use it for the batch-versus-stream and leak checks.
-from src.features.step02_build_feature_tables import build_feature_tables
+from src.feature_engineering.step02_build_feature_tables import build_feature_tables
 
 # Import the layer names so the tests loop over exactly the output files the driver writes.
-from src.features.config import LAYER_NAMES
+from src.feature_engineering.config import LAYER_NAMES
 
 
 # Build the 13-event hand fixture used by T1, T3, and T5.

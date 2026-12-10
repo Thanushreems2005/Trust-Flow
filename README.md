@@ -92,14 +92,14 @@ Run these commands from the repository root, using your virtual environment's Py
 
 | Path | Contents |
 |---|---|
-| `src/` | Current data-pipeline code under `src/data/paysim/` (Model A) and `src/data/synthetic_ato/` (Model B). |
+| `src/` | Current code under `src/data/paysim/` (Model A), `src/data/synthetic_ato/` (Model B), `src/feature_engineering/` (F1-F3 features), and `src/models/` (F4-F5 models). |
 | `data/` | Local datasets and generated outputs; ignored by Git. |
 | `docs/` | Documentation. Start with `docs/data-guide.md`. |
 | `tests/` | Unit tests. |
 
 ## Status
 
-Data layer: validated and reproducible. `synthetic_ato` is the current Model B account-takeover dataset; seed 2026 passes A1-A14, seed 2027 passes all checks, and seed 2028 fails A8 only on `ato_low_and_slow` (accepted, recorded in the baseline). Synthetic v1 is retired. Feature engineering: not rebuilt yet.
+Data layer: validated and reproducible. `synthetic_ato` is the current Model B account-takeover dataset; seed 2026 passes A1-A14, seed 2027 passes all checks, and seed 2028 fails A8 only on `ato_low_and_slow` (accepted, recorded in the baseline). Synthetic v1 is retired. Feature engineering: implemented under `src/feature_engineering/`; model results are in `docs/model-results.md`.
 
 ## Tests
 

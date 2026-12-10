@@ -1,7 +1,7 @@
 # Purpose: Read a transaction CSV in chunks, run the shared state engine, and write one CSV per feature layer plus a manifest.
 # Inputs: --input CSV path, --model A or B, --output-dir directory, and --chunk-rows chunk size.
 # Outputs: m1_transaction.csv, m2_velocity.csv, m3_behaviour.csv, m4_graph.csv, and manifest.csv under the output directory.
-# How to run: python -m src.features.step02_build_feature_tables --input data/synthetic_ato/synthetic_ato_transactions.csv --model B --output-dir data/features/B --chunk-rows 100000
+# How to run: python -m src.feature_engineering.step02_build_feature_tables --input data/synthetic_ato/synthetic_ato_transactions.csv --model B --output-dir data/features/model_b --chunk-rows 100000
 # Used by: the F2/F3 feature builds and tests/test_features_engine.py.
 
 # Parse command-line options without touching any file.
@@ -35,10 +35,10 @@ import numpy as np
 import pandas as pd
 
 # Import the fixed layer names and manifest columns from the shared config.
-from src.features.config import LAYER_NAMES, MANIFEST_COLUMNS, MODEL_A_EMITTED_TYPES
+from src.feature_engineering.config import LAYER_NAMES, MANIFEST_COLUMNS, MODEL_A_EMITTED_TYPES
 
 # Import the engine, its ordered feature metadata, and the derived layer columns.
-from src.features.step01_state_engine import (
+from src.feature_engineering.step01_state_engine import (
     FEATURE_SPECS,
     LAYER_FEATURE_COLUMNS,
     StateEngine,
