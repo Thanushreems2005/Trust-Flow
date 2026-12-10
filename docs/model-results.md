@@ -149,6 +149,12 @@ python -m src.models.step03_train_model_a --stage final
 python -m src.models.step04_ablations
 ```
 
+### Planned models
+
+- Model A: XGBoost is compared against Isolation Forest; logistic regression stays an optional baseline.
+- Model B: Isolation Forest is the primary unsupervised model, with the supervised models as a labelled reference. Reason: ATO labels are rare in practice.
+- Isolation Forest fits without labels. Hyperparameters are chosen on validation data only, and the test window is scored once with the final-run guard.
+
 ## Results
 
 ### Run ledger
