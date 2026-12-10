@@ -545,19 +545,51 @@ def _log_amount(amount: float) -> float:
     return math.log1p(amount)
 
 
+# Normalise an account identifier without losing the difference between strings and encoded ints.
+def _normalise_account_id(value):
+    # Keep string identifiers unchanged for the default unpruned path.
+    if isinstance(value, str):
+        # Return the identifier as-is.
+        return value
+    # Convert encoded integer identifiers to a plain Python int.
+    return int(value)
+
+
 # Provide the single stateful engine required by the feature spec.
 class StateEngine:
-    # Remove the per-instance __dict__ because the engine holds only three state fields.
-    __slots__ = ("_senders", "_recipients", "_last_key")
+    # Remove the per-instance __dict__ because the engine holds only a few state fields.
+    __slots__ = (
+        "_senders",
+        "_recipients",
+        "_last_key",
+        "_keep_senders",
+        "_keep_recipients",
+        "_sender_remaining",
+        "_recipient_remaining",
+    )
 
     # Start with no senders, no recipients, and no previous event key.
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        keep_senders=None,
+        keep_recipients=None,
+        sender_remaining=None,
+        recipient_remaining=None,
+    ) -> None:
         # Keep one sender state per nameOrig.
         self._senders = {}
         # Keep one recipient state per nameDest.
         self._recipients = {}
         # Remember the last (step, event_sequence) so out-of-order input is rejected.
         self._last_key = None
+        # Remember which senders must keep state; None means the unpruned default.
+        self._keep_senders = keep_senders
+        # Remember which recipients must keep state; None means the unpruned default.
+        self._keep_recipients = keep_recipients
+        # Keep per-sender remaining occurrence counters for offline freeing.
+        self._sender_remaining = sender_remaining
+        # Keep per-recipient remaining occurrence counters for offline freeing.
+        self._recipient_remaining = recipient_remaining
 
     # Validate and extract the six allowed event fields.
     def _read_event(self, event):
@@ -588,10 +620,10 @@ class StateEngine:
         step = int(event["step"])
         # Parse the event sequence as an integer for order checks.
         event_sequence = int(event["event_sequence"])
-        # Read the sender identifier as a string.
-        name_orig = str(event["nameOrig"])
-        # Read the recipient identifier as a string.
-        name_dest = str(event["nameDest"])
+        # Read the sender identifier, keeping encoded integers as integers.
+        name_orig = _normalise_account_id(event["nameOrig"])
+        # Read the recipient identifier, keeping encoded integers as integers.
+        name_dest = _normalise_account_id(event["nameDest"])
         # Read the transaction type as a string.
         tx_type = str(event["type"])
         # Read the amount as a float for all amount features.
@@ -607,8 +639,10 @@ class StateEngine:
         if sender is None:
             # Build a fresh sender state.
             sender = _SenderState()
-            # Store it for later events.
-            self._senders[name_orig] = sender
+            # Store it only when this sender will be read again or pruning is disabled.
+            if self._keep_senders is None or name_orig in self._keep_senders:
+                # Store it for later events.
+                self._senders[name_orig] = sender
         # Return the sender state.
         return sender
 
@@ -620,10 +654,60 @@ class StateEngine:
         if recipient is None:
             # Build a fresh recipient state.
             recipient = _RecipientState()
-            # Store it for later events.
-            self._recipients[name_dest] = recipient
+            # Store it only when this recipient will be read again or pruning is disabled.
+            if self._keep_recipients is None or name_dest in self._keep_recipients:
+                # Store it for later events.
+                self._recipients[name_dest] = recipient
         # Return the recipient state.
         return recipient
+
+    # Free a pruned sender right after its last occurrence in the sender role.
+    def _release_sender(self, name_orig) -> None:
+        # Do nothing unless the offline pruning counters were supplied.
+        if self._sender_remaining is None:
+            # Keep the unpruned default unchanged.
+            return
+        # Read how many sender occurrences remain for this account.
+        remaining = self._sender_remaining.get(name_orig)
+        # Do nothing for a single-occurrence account, which was never stored.
+        if remaining is None:
+            # Return without touching the shared state.
+            return
+        # Count the occurrence that was just processed.
+        remaining -= 1
+        # Drop the state when no occurrence remains.
+        if remaining <= 0:
+            # Forget the counter so the dict does not grow.
+            del self._sender_remaining[name_orig]
+            # Free the sender state right after its last occurrence.
+            self._senders.pop(name_orig, None)
+        else:
+            # Store the reduced remaining counter.
+            self._sender_remaining[name_orig] = remaining
+
+    # Free a pruned recipient right after its last occurrence in the recipient role.
+    def _release_recipient(self, name_dest) -> None:
+        # Do nothing unless the offline pruning counters were supplied.
+        if self._recipient_remaining is None:
+            # Keep the unpruned default unchanged.
+            return
+        # Read how many recipient occurrences remain for this account.
+        remaining = self._recipient_remaining.get(name_dest)
+        # Do nothing for a single-occurrence account, which was never stored.
+        if remaining is None:
+            # Return without touching the shared state.
+            return
+        # Count the occurrence that was just processed.
+        remaining -= 1
+        # Drop the state when no occurrence remains.
+        if remaining <= 0:
+            # Forget the counter so the dict does not grow.
+            del self._recipient_remaining[name_dest]
+            # Free the recipient state right after its last occurrence.
+            self._recipients.pop(name_dest, None)
+        else:
+            # Store the reduced remaining counter.
+            self._recipient_remaining[name_dest] = remaining
 
     # Compute every M1-M4 feature from state before the event, then update state.
     def process_event(self, event):
@@ -781,5 +865,9 @@ class StateEngine:
         sender.record(step, amount, tx_type, name_dest, hour_of_day)
         # Update recipient order-prior state only after all features are computed.
         recipient.record(step, name_orig)
+        # Free the sender after its last offline occurrence in the sender role.
+        self._release_sender(name_orig)
+        # Free the recipient after its last offline occurrence in the recipient role.
+        self._release_recipient(name_dest)
         # Return every M1-M4 feature for the driver and tests.
         return features

@@ -621,8 +621,7 @@ class FeatureEngineTests(unittest.TestCase):
                 engine.process_event(bad_event)
 
     # T5: same-step shuffling plus re-sorting must not change results, and unsorted input must raise.
-    def test_t5_same_step_order(self) -> None:
-        # Load the hand fixture.
+    def test_t5_same_step_order(self) -> None:        # Load the hand fixture.
         events = _events()
         # Compute the canonical result first.
         canonical_engine = StateEngine()
@@ -650,6 +649,62 @@ class FeatureEngineTests(unittest.TestCase):
             for event in shuffled:
                 # Process the next out-of-order event.
                 unsorted_engine.process_event(event)
+
+    # T6 (F3): exact offline pruning must not change any feature table row.
+    def test_t6_pruned_equals_unpruned_model_a(self) -> None:
+        # Build a PaySim-style fixture with repeated and single-use accounts.
+        events = [
+            # Event 0: C0001 pays M0001 once in a non-emitted PAYMENT row.
+            {"step": 1, "event_sequence": 0, "nameOrig": "C0001", "nameDest": "M0001", "type": "PAYMENT", "amount": 10.0},
+            # Event 1: C0001 appears again, so its sender state must be retained.
+            {"step": 2, "event_sequence": 1, "nameOrig": "C0001", "nameDest": "C0002", "type": "TRANSFER", "amount": 20.0},
+            # Event 2: C0002 is a one-off sender to the repeated recipient M0001.
+            {"step": 2, "event_sequence": 2, "nameOrig": "C0002", "nameDest": "M0001", "type": "CASH_OUT", "amount": 30.0},
+            # Event 3: C0001 pays M0001 in the same step as event 2.
+            {"step": 2, "event_sequence": 3, "nameOrig": "C0001", "nameDest": "M0001", "type": "CASH_OUT", "amount": 40.0},
+            # Event 4: a one-off sender and one-off recipient pair.
+            {"step": 3, "event_sequence": 4, "nameOrig": "C0003", "nameDest": "M0002", "type": "TRANSFER", "amount": 50.0},
+            # Event 5: C0001 pays a brand-new recipient and is seen for the last time.
+            {"step": 4, "event_sequence": 5, "nameOrig": "C0001", "nameDest": "C0004", "type": "CASH_OUT", "amount": 60.0},
+            # Event 6: C0002 appears a second time, so its state must be retained too.
+            {"step": 5, "event_sequence": 6, "nameOrig": "C0002", "nameDest": "M0001", "type": "TRANSFER", "amount": 70.0},
+            # Event 7: a non-emitted DEBIT row keeps the emission filter exercised.
+            {"step": 6, "event_sequence": 7, "nameOrig": "C0004", "nameDest": "M0002", "type": "DEBIT", "amount": 80.0},
+        ]
+        # Use a temporary directory for the fixture and both output trees.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # Build the temporary input path.
+            input_path = Path(tmp_dir) / "input.csv"
+            # Write the fixture; Model A ignores the event_sequence column.
+            _write_model_b_csv(input_path, events)
+            # Run the default unpruned path first.
+            unpruned = build_feature_tables(
+                input_path=input_path,
+                model="A",
+                output_dir=Path(tmp_dir) / "unpruned",
+                chunk_rows=3,
+            )
+            # Run the exact offline pruning path on the same fixture.
+            pruned = build_feature_tables(
+                input_path=input_path,
+                model="A",
+                output_dir=Path(tmp_dir) / "pruned",
+                chunk_rows=3,
+                prune_state=True,
+            )
+            # Require every layer file to be byte-for-byte equal in values and dtypes.
+            for layer in LAYER_NAMES:
+                # Read the unpruned layer table.
+                expected = pd.read_csv(unpruned[layer])
+                # Read the pruned layer table.
+                actual = pd.read_csv(pruned[layer])
+                # Compare the full frames exactly.
+                pd.testing.assert_frame_equal(
+                    expected,
+                    actual,
+                    check_exact=True,
+                    obj=f"T6 {layer}",
+                )
 
 
 # Run the feature tests when this file is executed directly.
