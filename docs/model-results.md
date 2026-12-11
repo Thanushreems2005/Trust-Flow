@@ -496,3 +496,93 @@ Slices divide the inclusive test step range into three equal-width step interval
 | Model B | Isolation Forest | 2 | 1225-1392 | 69,947 | 328 | 0.0845 | 0.7803 | 0.0335 |
 | Model B | Isolation Forest | 3 | 1393-1560 | 68,411 | 244 | 0.0167 | 0.7249 | 0.0041 |
 
+### Whole-block bootstrap confidence intervals
+
+The bootstrap uses saved test scores and frozen thresholds only; no model was refitted. A block is the set of rows whose `step` falls in an interval of the stated width starting at the frozen test start. Each resample draws whole blocks with replacement and concatenates all rows in the selected blocks. The table reports 2.5th and 97.5th percentile intervals from 1,000 resamples with seed 0. `Defined` is the number of resamples where that metric was finite.
+
+Model A test steps are 621-743 (123 steps, 38,475 rows). Model B test steps are 1057-1560 (504 steps, 209,446 rows).
+
+| Model | Block width | Blocks | Last block steps | Last block rows | Partial steps | Partial rows |
+|---|---:|---:|---|---:|---:|---:|
+| Model A | 24 | 6 | 741-743 | 44 | 3 | 44 |
+| Model A | 12 | 11 | 741-743 | 44 | 3 | 44 |
+| Model B | 24 | 21 | 1537-1560 | 9,604 | 0 | 0 |
+| Model B | 12 | 42 | 1549-1560 | 4,771 | 0 | 0 |
+
+| Model | Estimator | Block width | Blocks | Metric | Point | 95% CI low | 95% CI high | Defined |
+|---|---|---:|---:|---|---:|---:|---:|---:|
+| Model A | XGBoost | 24 | 6 | PR-AUC | 0.6067 | 0.5177 | 0.7780 | 1000 |
+| Model A | XGBoost | 24 | 6 | ROC-AUC | 0.9350 | 0.8725 | 0.9474 | 1000 |
+| Model A | XGBoost | 24 | 6 | Precision | 0.5753 | 0.3355 | 0.9673 | 1000 |
+| Model A | XGBoost | 24 | 6 | Recall | 0.4612 | 0.4205 | 0.4978 | 1000 |
+| Model A | XGBoost | 12 | 11 | PR-AUC | 0.6067 | 0.4854 | 0.7937 | 1000 |
+| Model A | XGBoost | 12 | 11 | ROC-AUC | 0.9350 | 0.8732 | 0.9536 | 1000 |
+| Model A | XGBoost | 12 | 11 | Precision | 0.5753 | 0.3564 | 0.9728 | 1000 |
+| Model A | XGBoost | 12 | 11 | Recall | 0.4612 | 0.2852 | 0.6277 | 1000 |
+| Model A | logistic | 24 | 6 | PR-AUC | 0.3745 | 0.2717 | 0.5931 | 1000 |
+| Model A | logistic | 24 | 6 | ROC-AUC | 0.8447 | 0.8078 | 0.8586 | 1000 |
+| Model A | logistic | 24 | 6 | Precision | 0.5941 | 0.4331 | 0.9470 | 1000 |
+| Model A | logistic | 24 | 6 | Recall | 0.1318 | 0.1118 | 0.1595 | 1000 |
+| Model A | logistic | 12 | 11 | PR-AUC | 0.3745 | 0.2179 | 0.6576 | 1000 |
+| Model A | logistic | 12 | 11 | ROC-AUC | 0.8447 | 0.8058 | 0.8716 | 1000 |
+| Model A | logistic | 12 | 11 | Precision | 0.5941 | 0.3618 | 0.9474 | 1000 |
+| Model A | logistic | 12 | 11 | Recall | 0.1318 | 0.1040 | 0.1620 | 1000 |
+| Model A | Isolation Forest | 24 | 6 | PR-AUC | 0.0971 | 0.0600 | 0.2259 | 1000 |
+| Model A | Isolation Forest | 24 | 6 | ROC-AUC | 0.7072 | 0.6709 | 0.7320 | 1000 |
+| Model A | Isolation Forest | 24 | 6 | Precision | NaN | NaN | NaN | 0 |
+| Model A | Isolation Forest | 24 | 6 | Recall | 0.0000 | 0.0000 | 0.0000 | 1000 |
+| Model A | Isolation Forest | 12 | 11 | PR-AUC | 0.0971 | 0.0407 | 0.2669 | 1000 |
+| Model A | Isolation Forest | 12 | 11 | ROC-AUC | 0.7072 | 0.6297 | 0.7617 | 1000 |
+| Model A | Isolation Forest | 12 | 11 | Precision | NaN | NaN | NaN | 0 |
+| Model A | Isolation Forest | 12 | 11 | Recall | 0.0000 | 0.0000 | 0.0000 | 1000 |
+| Model B | logistic | 24 | 21 | PR-AUC | 0.3503 | 0.2691 | 0.4308 | 1000 |
+| Model B | logistic | 24 | 21 | ROC-AUC | 0.9008 | 0.8720 | 0.9258 | 1000 |
+| Model B | logistic | 24 | 21 | Precision | 0.8151 | 0.7457 | 0.8682 | 1000 |
+| Model B | logistic | 24 | 21 | Recall | 0.2040 | 0.1549 | 0.2557 | 1000 |
+| Model B | logistic | 12 | 42 | PR-AUC | 0.3503 | 0.2724 | 0.4185 | 1000 |
+| Model B | logistic | 12 | 42 | ROC-AUC | 0.9008 | 0.8737 | 0.9219 | 1000 |
+| Model B | logistic | 12 | 42 | Precision | 0.8151 | 0.7378 | 0.8718 | 1000 |
+| Model B | logistic | 12 | 42 | Recall | 0.2040 | 0.1541 | 0.2566 | 1000 |
+| Model B | XGBoost | 24 | 21 | PR-AUC | 0.1524 | 0.1055 | 0.2122 | 1000 |
+| Model B | XGBoost | 24 | 21 | ROC-AUC | 0.8267 | 0.7940 | 0.8610 | 1000 |
+| Model B | XGBoost | 24 | 21 | Precision | 0.9000 | 0.7692 | 1.0000 | 989 |
+| Model B | XGBoost | 24 | 21 | Recall | 0.0095 | 0.0019 | 0.0201 | 1000 |
+| Model B | XGBoost | 12 | 42 | PR-AUC | 0.1524 | 0.1032 | 0.2100 | 1000 |
+| Model B | XGBoost | 12 | 42 | ROC-AUC | 0.8267 | 0.7955 | 0.8574 | 1000 |
+| Model B | XGBoost | 12 | 42 | Precision | 0.9000 | 0.7500 | 1.0000 | 987 |
+| Model B | XGBoost | 12 | 42 | Recall | 0.0095 | 0.0012 | 0.0202 | 1000 |
+| Model B | Isolation Forest | 24 | 21 | PR-AUC | 0.0718 | 0.0448 | 0.1054 | 1000 |
+| Model B | Isolation Forest | 24 | 21 | ROC-AUC | 0.7505 | 0.7169 | 0.7799 | 1000 |
+| Model B | Isolation Forest | 24 | 21 | Precision | 0.4865 | 0.2809 | 0.6413 | 1000 |
+| Model B | Isolation Forest | 24 | 21 | Recall | 0.0379 | 0.0185 | 0.0577 | 1000 |
+| Model B | Isolation Forest | 12 | 42 | PR-AUC | 0.0718 | 0.0403 | 0.1059 | 1000 |
+| Model B | Isolation Forest | 12 | 42 | ROC-AUC | 0.7505 | 0.7245 | 0.7760 | 1000 |
+| Model B | Isolation Forest | 12 | 42 | Precision | 0.4865 | 0.2876 | 0.6341 | 1000 |
+| Model B | Isolation Forest | 12 | 42 | Recall | 0.0379 | 0.0174 | 0.0580 | 1000 |
+
+The intervals condition on the frozen scores and thresholds, so they describe test-window block sampling variability rather than retraining variability. Model B XGBoost precision has fewer defined resamples because a resample can contain no predicted positives at the frozen threshold.
+
+### Leak hardening: logistic label shuffle control
+
+The logistic control refits the final selected logistic configuration on shuffled training labels for seeds 0-9. Model A scores the unchanged validation window; Model B scores unchanged validation labels from the same time-ordered out-of-fold rows used by the XGBoost control. Standard deviation uses population `ddof=0`; the XGBoost rows are the earlier hardening reference.
+
+| Model | Estimator | Seeds | Mean shuffled-label ROC-AUC | Std shuffled-label ROC-AUC |
+|---|---|---:|---:|---:|
+| Model A | logistic | 0-9 | 0.3875 | 0.1162 |
+| Model B | logistic | 0-9 | 0.5364 | 0.1138 |
+| Model A | XGBoost | 0-9 | 0.4388 | 0.0527 |
+| Model B | XGBoost | 0-9 | 0.3652 | 0.0314 |
+
+The shuffled-label means were 0.3875 and 0.5364 for logistic and 0.4388 and 0.3652 for XGBoost, with the XGBoost means below 0.5.
+
+### Limitations and disclosures
+
+- PaySim is a simulator, not real bank traffic. Results show behavior on this generated dataset and should not be read as production fraud rates.
+- Accuracy is not a headline metric because positives are rare. Do-nothing accuracy is 0.9645 for Model A and 0.9955 for Model B, so accuracy can hide missed positives.
+- The Isolation Forest layer choice was validated with `M1+M2+M3` preferred (validation PR-AUC 0.1009, ROC-AUC 0.7704) over all four layers (0.0582, 0.7281). The delivered Model B Isolation Forest uses all four layers as specified, so its validation choice was not the preferred configuration; the test result was not rerun after that observation.
+- Model A Isolation Forest flags no test rows at its frozen threshold. Precision at threshold is therefore undefined and is reported as `NaN`; recall is 0.0000. The bootstrap precision interval is undefined because no resample had a predicted positive at that threshold.
+- The Model B Isolation Forest final-run log contains an aborted entry caused by `lookalike_false_positive_rate` using `np.char.startswith`. The helper was corrected to use pandas `.str.startswith`, and the final stage was rerun with `--force` using the same frozen model and threshold. The completed entry is the delivered result; the aborted entry is a logging artifact, not a separate model.
+- Model B logistic ROC-AUC decays across the three equal test slices: 0.9200, 0.9152, and 0.8613. PR-AUC for those slices is 0.4248, 0.3545, and 0.2299.
+- The F7a feature audit finds 27 final features for Model A and 35 for Model B, with one exact shared list per model, no exact forbidden feature names, and no forbidden substring hits. The strongest single-feature ROC-AUC is 0.7698 for Model A and 0.7279 for Model B, below the 0.95 flag threshold.
+- The XGBoost shuffled-label means are 0.4388 and 0.3652, both below 0.5. This is a label-dependence control; it does not by itself establish why the estimators differ.
+
