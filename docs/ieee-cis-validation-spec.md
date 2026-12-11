@@ -245,7 +245,53 @@ These checks run after the primary and secondary configurations are frozen. They
 - Address, distance, and email-domain fields are missing for large shares of rows, which limits the graph and behaviour layers.
 - The competition test files have no labels, so no external holdout beyond the internal time split is available.
 - The split is temporal, not random, so drift is part of the result rather than removed by design.
+- Missingness of `R_emaildomain` may itself correlate with the label.
 
 ## 14. Freeze record
 
-This specification is frozen before any IEEE-CIS modelling. The audit in `docs/ieee-cis-audit.md` is the source for the hashes, row counts, split cut points, and entity coverage. Any later change to the split, entity proxy, forbidden inputs, graph mapping, grids, threshold rule, or metric headline requires a new round and a documented amendment. No modelling, feature engineering, resampling, or test-window scoring was performed in Round I1.
+This specification was frozen before any IEEE-CIS modelling and amended on 2026-12-11, before any modelling, by section 15. The audit in `docs/ieee-cis-audit.md` is the source for the hashes, row counts, split cut points, and entity coverage. Any later change to the split, entity proxy, forbidden inputs, graph mapping, grids, threshold rule, or metric headline requires a new round and a documented amendment. No modelling, feature engineering, resampling, or test-window scoring was performed in Round I1 or Round I1b.
+
+<!-- Round I1b documentation amendment; original sections above are retained. -->
+
+## 15. Amendments (2026-12-11)
+
+These amendments were made before any IEEE-CIS modelling, feature code, or test-window scoring. The original sections above are retained for the record. Where an amendment conflicts with the original text, the amendment governs.
+
+### Amendment 1: Entity proxy (2026-12-11)
+
+Section 4 is amended.
+
+- The primary entity proxy is candidate A: `card1|card2|card3|card4|card5|card6`.
+- Candidate C (`card1` alone) is a labelled sensitivity run, not the primary key.
+- Reason: coverage differences between A and C are about 0.2 points. Candidate A has 92.01% of rows with at least 5 earlier transactions and 88.72% of test-window keys seen in train. Candidate C has 92.23% and 89.01%. This difference is too small to justify merging customers under the coarser key. Candidate A is the more specific customer proxy.
+- The key was chosen before any modelling and not by label performance.
+- Selection by coverage alone favours coarser keys. This is why the coarser C key is not the primary key.
+- This amendment does not add candidate B to the primary or sensitivity runs.
+
+### Amendment 2: Graph mapping (2026-12-11)
+
+Section 9 is amended.
+
+- The M4 recipient-like node is `R_emaildomain` only.
+- The `addr1` fallback is removed.
+- A missing `R_emaildomain` creates no edge.
+- Exact usable coverage from `docs/ieee-cis-audit.md` section 10:
+
+| Scope | Rows | Non-null `R_emaildomain` | Non-null share |
+|---|---:|---:|---:|
+| Overall | 590,540 | 137,291 | 23.25% |
+| Train | 438,125 | 107,363 | 24.51% |
+| Validation | 75,560 | 13,232 | 17.51% |
+| Test | 76,855 | 16,696 | 21.72% |
+
+- Overall coverage is 23.25%, above the 20% availability threshold, so M4 is available. The validation window alone is 17.51%, below 20%, and is recorded as a coverage caveat.
+- If overall coverage had been below 20%, M4 would be reported unavailable and the primary run would be M1-M3 only.
+- Known limits now include the statement that missingness of `R_emaildomain` may itself correlate with the label.
+
+### Amendment 3: Leak checks (2026-12-11)
+
+Section 12 is amended.
+
+- Label shuffle uses 10 seeded shuffles with seeds 0-9, matching the PaySim and synthetic ATO checks.
+- The time-slice stability check uses a 7-day slice starting at the first `TransactionDT`, replacing the earlier "calendar week" wording.
+- `TransactionDT` has an unknown origin. Therefore `hour_of_day` and `day_of_week` derived from it are an assumption and not a verified clock.

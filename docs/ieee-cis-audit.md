@@ -143,3 +143,16 @@ Chosen proxy: **C**. This key is a PROXY for a customer, not ground truth. IEEE-
 - Identity coverage uses TransactionID from both training files.
 - The maximum-group guard and minimum unique-key threshold are assumptions.
 - No feature code, model training, resampling, or test-window scoring was performed in this round.
+
+## 10. R_emaildomain coverage (I1b amendment)
+
+This section was added during Round I1b from a read-only scan of `R_emaildomain` and `TransactionDT`. No model was trained and no test-window scoring was performed.
+
+| Scope | Rows | Non-null | Missing | Non-null share |
+|---|---:|---:|---:|---:|
+| Overall | 590,540 | 137,291 | 453,249 | 23.25% |
+| Train | 438,125 | 107,363 | 330,762 | 24.51% |
+| Validation | 75,560 | 13,232 | 62,328 | 17.51% |
+| Test | 76,855 | 16,696 | 60,159 | 21.72% |
+
+These shares are the usable M4 coverage for the `R_emaildomain`-only graph mapping in the amended validation specification.
