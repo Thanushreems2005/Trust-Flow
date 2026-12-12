@@ -295,3 +295,52 @@ Section 12 is amended.
 - Label shuffle uses 10 seeded shuffles with seeds 0-9, matching the PaySim and synthetic ATO checks.
 - The time-slice stability check uses a 7-day slice starting at the first `TransactionDT`, replacing the earlier "calendar week" wording.
 - `TransactionDT` has an unknown origin. Therefore `hour_of_day` and `day_of_week` derived from it are an assumption and not a verified clock.
+
+### Amendment 4: I2 feature definitions (2026-12-12)
+
+This amendment was written before any IEEE-CIS feature code ran in Round I2. It replaces the earlier shorthand Round I2 layer list. Where it conflicts with earlier text, this amendment governs. Every choice that the frozen sections do not state is labelled **assumption**.
+
+The frozen feature lists are exactly the M1-M4 lists in sections 7-9 with the clarifications below. A feature is built when it appears there and is not built when it does not. The M1-M4 names in this amendment are the names used in the manifests, feature reports, and output tables.
+
+**1. Card columns are never features.** `card1`-`card6` build only the entity key. M1 has no card columns, following the section 7 line "No card columns, no vendor C/D/M/V columns". The earlier shorthand `card4` and `card6` one-hot columns are dropped.
+
+**2. Exact layer membership.** M1, M2, M3, and M4 use exactly the features in sections 7-9 as clarified here. `hour_of_day`, `day_of_week`, `off_hours_surprisal`, and `rare_type_flag` are not built. Amendment 3's remark that `hour_of_day` and `day_of_week` are an unverified clock is therefore moot, because no such feature exists.
+
+**3. M1 encoding (assumption, recorded).**
+- `TransactionAmt` is emitted raw as `amount` and as `log1p` in `log_amount`.
+- `ProductCD` is one-hot encoded over every value seen in the train window.
+- `addr2`, `P_emaildomain`, and `R_emaildomain` are one-hot encoded over the categories whose **train-window frequency is at least 1%** of train-window rows. Every other seen value, and every value unseen in train, goes to an `other` column. A missing value sets a separate `missing` indicator column. The vocabularies are learned on the train window only.
+- `dist1` and `dist2` pass through unchanged. Numeric fields keep `NaN` as `NaN`.
+- One-hot columns use the pattern `<column>__<category>`, for example `ProductCD__W`, `addr2__87`, `P_emaildomain__gmail_com`, plus `<column>__other` and `<column>__missing`. Category text is sanitised to letters, digits, and underscores; this is an assumption to keep names portable.
+
+**4. M2 velocity.** Per entity at windows 1, 6, 24, and 168 steps: `entity_tx_count_W`, `entity_amount_sum_W`, `entity_amount_mean_W`, `entity_amount_max_W`, and `entity_distinct_product_W`. Plus `entity_steps_since_last_tx` (hours since the previous transaction in strict event order) and `has_history`.
+- Counts, sums, and distinct counts are always defined and are `0` when the window is empty, matching the PaySim engine.
+- Window mean and window maximum are `NaN` when the window is empty.
+- Time since the previous transaction is `NaN` when the entity has no prior transaction.
+- A row with an incomplete key has `NaN` for every history feature and `has_history = 0`.
+- `has_history = 1` only when the entity has at least 5 prior transactions, the same rule as `docs/feature-spec.md`.
+
+**5. M3 behaviour.**
+- `amount_to_prior_median` and `amount_to_prior_mean` are the current amount divided by the prior median and prior mean. They are `NaN` when the prior statistic is `0` or the entity has fewer than 5 prior transactions.
+- `amount_zscore` is `(amount - prior mean) / prior sample standard deviation` using `ddof=1`. It is `NaN` when the sample standard deviation is `0` or the entity has fewer than 5 prior transactions.
+- `new_product_flag`, `new_addr2_flag`, `new_r_emaildomain_flag`, and `new_p_emaildomain_flag` are `1` when the current value is non-missing and never seen in the entity's strictly earlier history, and `0` when it was seen. They are `NaN` when the current value is missing or the entity has fewer than 5 prior transactions.
+- `prior_product_share` is the share of the entity's prior transactions with the current `ProductCD`. It is `NaN` when the entity has fewer than 5 prior transactions.
+
+**6. M4 graph.** The primary source node is entity key A. The sensitivity run source node is candidate C (`card1`). The recipient node is `R_emaildomain` only. A missing `R_emaildomain` creates no edge and all M4 features on that row are `NaN`. A row with an incomplete entity key also creates no edge and has `NaN` M4 features.
+- Degree windows are 24 steps, 168 steps, and total prior.
+- `source_out_degree_24`, `source_out_degree_168`, and `source_out_degree_total` count distinct recipient nodes reached from the source.
+- `recipient_in_degree_24`, `recipient_in_degree_168`, and `recipient_in_degree_total` count distinct source nodes that reached the recipient.
+- `new_edge_flag` is `1` when the source-to-recipient edge never appeared in strict event order, otherwise `0`.
+- `prior_edge_count` is the number of earlier transactions on the same edge.
+- `recipient_novelty_ratio` is `prior_edge_count / recipient_in_degree_total`, and is `NaN` when the denominator is `0`.
+- Shared-neighbour count is not built and is reported as unavailable in the feature report.
+
+**7. Vendor table.** `C1`-`C14`, `D1`-`D15`, `M1`-`M9`, and `V1`-`V339` live in their own file and are never merged into the primary tables. For the vendor `M` columns, `T` maps to `1`, `F` maps to `0`, and missing maps to `NaN`. Other `M4` values (`M0`, `M1`, `M2`) are not `T` or `F` and therefore map to `NaN`; this is an **assumption** forced by the stated T/F rule. No missing-count features are built; per-column missing counts appear only in the feature report.
+
+**8. Output contract.** Every output table carries `TransactionID` and `event_sequence` as join keys; neither is ever a feature. `event_sequence` is the 0-based rank in `(TransactionDT, TransactionID)` ascending order. Labels are joined later by `TransactionID`; no label is read during feature construction.
+
+**9. Entity adapter.** The sender is key A (`card1|card2|card3|card4|card5|card6`). A row with **any** missing key part has no entity, so its history features are `NaN` and `has_history = 0`. The incomplete-key share is reported overall and per window. `step = TransactionDT // 3600`. Same-step ordering uses `(TransactionDT, TransactionID)`. Window features exclude the current step; order-prior statistics include earlier same-step rows in strict event order.
+
+**10. Engine choice.** The frozen engine's interface accepts only `nameOrig`, `nameDest`, `type`, and `amount` and emits the PaySim/ATO layer set, so it cannot produce these layers without changing existing behaviour. A separate `src/feature_engineering/ieee_cis/` module is therefore built. It does not modify or re-run the PaySim or synthetic ATO feature tables.
+
+Outputs go under `data/features/ieee_cis/primary`, `data/features/ieee_cis/sensitivity_c`, and `data/features/ieee_cis/vendor`, each with a `manifest.csv` (`column`, `layer`, `formula`, `cold-start rule`, `dtype`) and a `feature_report.txt`.
