@@ -866,14 +866,49 @@ def run_independent_recompute(sorted_frame, feature_frame, key_column, encoder, 
     return summary
 
 
-# Load the train-window labels and align them to the feature row order.
+# Load only train-window labels in bounded chunks and align them to the feature row order.
 def train_labels_for_order(input_csv, ordered_frame):
-    # Read only the label and transaction id columns.
-    labels = pd.read_csv(input_csv, usecols=["TransactionID", "isFraud"])
-    # Build a transaction-id to label map.
-    label_map = labels.set_index("TransactionID")["isFraud"]
+    # Collect the train-window transaction identifiers only.
+    train_ids = set(
+        ordered_frame.loc[ordered_frame["window"] == "train", "TransactionID"].astype(np.int64).tolist()
+    )
+    # Prepare the retained train-label chunks.
+    retained = []
+    # Read only the label and transaction id columns in bounded chunks.
+    for chunk in pd.read_csv(input_csv, usecols=["TransactionID", "isFraud"], chunksize=100000):
+        # Keep only rows belonging to the train window.
+        keep = chunk["TransactionID"].isin(train_ids)
+        # Skip a chunk with no train rows.
+        if not bool(keep.any()):
+            # Continue without retaining any validation or test label.
+            continue
+        # Select the train rows only.
+        selected = chunk.loc[keep, ["TransactionID", "isFraud"]].copy()
+        # Require the retained train labels to remain numeric.
+        selected["isFraud"] = pd.to_numeric(selected["isFraud"], errors="raise").astype(np.int64)
+        # Retain the train rows only.
+        retained.append(selected)
+    # Build a transaction-id to label map from the retained train labels.
+    if retained:
+        # Combine the retained chunks.
+        labels = pd.concat(retained, ignore_index=True)
+        # Refuse duplicate train transaction identifiers.
+        if bool(labels["TransactionID"].duplicated().any()):
+            # Report the duplicate key problem.
+            raise RuntimeError("train label reader found duplicate TransactionID values")
+        # Build the map.
+        label_map = labels.set_index("TransactionID")["isFraud"]
+    else:
+        # Use an empty map when no train row exists.
+        label_map = pd.Series(dtype=np.int64)
+    # Refuse a train-label count mismatch before the AUC scan.
+    if len(label_map) != len(train_ids):
+        # Report the missing train labels.
+        raise RuntimeError(
+            f"train label join mismatch: expected={len(train_ids):,} found={len(label_map):,}"
+        )
     # Align the labels to the event order.
-    aligned = ordered_frame["TransactionID"].map(label_map)
+    aligned = ordered_frame["TransactionID"].astype(np.int64).map(label_map)
     # Return the aligned label series.
     return aligned
 

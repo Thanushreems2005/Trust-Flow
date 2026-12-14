@@ -7,8 +7,14 @@
 # Use math for NaN checks in the AUC and recompute assertions.
 import math
 
+# Use temporary directories so the label-loader fixture never touches the repository.
+import tempfile
+
 # Use unittest to match the existing repository test style.
 import unittest
+
+# Resolve temporary paths with pathlib.
+from pathlib import Path
 
 # Use numpy for small fixture arrays.
 import numpy as np
@@ -25,6 +31,7 @@ from src.feature_engineering.ieee_cis.verify import (
     compare_feature_frames,
     naive_feature_frame,
     single_feature_auc_table,
+    train_labels_for_order,
 )
 
 # Import the one-percent category threshold constant for the encoder fixture.
@@ -222,6 +229,39 @@ class SingleFeatureAucTests(unittest.TestCase):
         self.assertTrue(bool(table.loc[0, "flagged"]))
         # Require an AUC of zero.
         self.assertAlmostEqual(table.loc[0, "auc"], 0.0)
+
+
+# Hold the train-only label loader tests.
+class TrainLabelLoaderTests(unittest.TestCase):
+    # Verify validation and test labels are not retained by the AUC-scan loader.
+    def test_train_labels_for_order_retains_train_rows_only(self):
+        # Create a temporary directory.
+        with tempfile.TemporaryDirectory() as directory:
+            # Resolve the raw fixture path.
+            path = Path(directory) / "raw.csv"
+            # Write train labels plus deliberately unusable validation and test labels.
+            pd.DataFrame(
+                {
+                    "TransactionID": [1, 2, 3, 4, 5, 6],
+                    "TransactionDT": [100, 101, 11093713, 11093714, 13452422, 13452423],
+                    "isFraud": [0, 1, "SENTINEL", "SENTINEL", "SENTINEL", "SENTINEL"],
+                }
+            ).to_csv(path, index=False)
+            # Build the ordered frame with the frozen train mask.
+            ordered = pd.DataFrame(
+                {
+                    "TransactionID": [1, 2, 3, 4, 5, 6],
+                    "window": ["train", "train", "validation", "validation", "test", "test"],
+                }
+            )
+            # Load the aligned train labels.
+            aligned = train_labels_for_order(path, ordered)
+            # Confirm the train labels are intact.
+            self.assertEqual(aligned.iloc[:2].tolist(), [0, 1])
+            # Confirm no validation or test label was retained.
+            self.assertEqual(int(aligned.isna().sum()), 4)
+            # Confirm the sentinel value never entered the aligned series.
+            self.assertFalse(aligned.astype(str).str.contains("SENTINEL").any())
 
 
 # Run the tests when this module is executed directly.
