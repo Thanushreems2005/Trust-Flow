@@ -8,6 +8,12 @@ The build never reads `isFraud`. Outputs carry only the join keys `TransactionID
 and `event_sequence`; the raw order key `TransactionDT` and the entity key columns
 are excluded from every manifest.
 
+Labels are joined only by the modelling loader in
+`src/models/ieee_cis/step01_load_tables.py`. That loader reads the raw label
+columns in bounded chunks, retains only the requested windows, and refuses the
+test window unless the explicit final-stage guard is opened. The feature tables
+themselves never carry a label or a test score.
+
 ## Event order and windows
 
 Rows are sorted by `(TransactionDT, TransactionID)` with a stable merge sort.
