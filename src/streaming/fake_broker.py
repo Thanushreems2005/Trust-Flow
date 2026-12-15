@@ -1,6 +1,6 @@
 # Purpose: Provide the K2 in-memory broker interface without importing any Kafka client.
 # Inputs: Topic names and in-memory message dictionaries from the producer and scorer.
-# Outputs: One-partition topics, monotonic offsets, per-group polls, commits, and a beginning seek.
+# Outputs: One-partition topics, monotonic offsets, per-group polls, commits, and a beginning seek; committed = offset of the last processed record, not the next offset to read, and a lower commit is accepted after an explicit seek.
 # How to run: Imported by the K2 tests and the later K3 fake-broker replay.
 # Used by: tests/test_streaming_broker.py, tests/test_streaming_scorer.py, and the streaming shell.
 
