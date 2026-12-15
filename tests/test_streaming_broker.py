@@ -95,12 +95,16 @@ class StreamingBrokerTests(unittest.TestCase):
         # Require the last accepted key to remain the second valid event.
         self.assertEqual(producer.last_key("events"), (1, 1))
 
-    # Check that no streaming module imports a Kafka client.
-    def test_no_kafka_client_import_anywhere(self):
+    # Check that no non-adapter streaming module imports a Kafka client.
+    def test_no_kafka_client_import_outside_adapter(self):
         # Locate the streaming package from this test file.
         package = Path(__file__).resolve().parents[1] / "src" / "streaming"
         # Walk every Python source file in the package.
         for path in package.glob("*.py"):
+            # Skip only the K4a adapter module that is allowed to import kafka.
+            if path.name == "kafka_broker.py":
+                # Continue to the next streaming module.
+                continue
             # Parse the source into an AST.
             tree = ast.parse(path.read_text(encoding="utf-8"))
             # Walk every AST node looking for imports.
