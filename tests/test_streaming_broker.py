@@ -101,8 +101,8 @@ class StreamingBrokerTests(unittest.TestCase):
         package = Path(__file__).resolve().parents[1] / "src" / "streaming"
         # Walk every Python source file in the package.
         for path in package.glob("*.py"):
-            # Skip only the K4a adapter module that is allowed to import kafka.
-            if path.name == "kafka_broker.py":
+            # Skip the K4 adapter and integration helper modules allowed to import kafka.
+            if path.name in {"kafka_broker.py", "kafka_integration.py"}:
                 # Continue to the next streaming module.
                 continue
             # Parse the source into an AST.

@@ -4,6 +4,9 @@
 # How to run: $env:TRUSTFLOW_KAFKA="1"; .venv\Scripts\python.exe -m unittest tests.test_kafka_integration -v
 # Used by: the K4b real-Kafka integration gate and the full repository test suite.
 
+# Use math to compare NaN feature values as equal during restart checks.
+import math
+
 # Use os to read the opt-in Kafka gate and bootstrap address.
 import os
 
@@ -114,6 +117,41 @@ def _payload_keys(value):
             keys.update(_payload_keys(nested))
     # Return every key found in the payload.
     return keys
+
+
+# Compare two feature-row lists while treating NaN as equal to NaN.
+def _assert_feature_rows_equal(testcase, actual, expected, label):
+    # Require the same number of feature rows.
+    testcase.assertEqual(len(actual), len(expected), msg=f"{label}: row count")
+    # Compare each feature row by position.
+    for index, (actual_row, expected_row) in enumerate(zip(actual, expected)):
+        # Require each row to contain the same feature names.
+        testcase.assertEqual(
+            set(actual_row),
+            set(expected_row),
+            msg=f"{label}: row {index} keys",
+        )
+        # Compare every feature value in the row.
+        for name in actual_row:
+            # Read the actual feature value.
+            actual_value = actual_row[name]
+            # Read the expected feature value.
+            expected_value = expected_row[name]
+            # Treat two NaN floats as equal because NaN != NaN in Python.
+            if isinstance(expected_value, float) and math.isnan(expected_value):
+                # Require the actual value to be a matching NaN float.
+                testcase.assertTrue(
+                    isinstance(actual_value, float) and math.isnan(actual_value),
+                    msg=f"{label}: row {index} {name}: {actual_value!r} vs NaN",
+                )
+            # Compare ordinary or non-NaN float values directly.
+            else:
+                # Require exact equality for the remaining feature value.
+                testcase.assertEqual(
+                    actual_value,
+                    expected_value,
+                    msg=f"{label}: row {index} {name}",
+                )
 
 
 # Build one scorer bound to the supplied topics, broker, group, and restart marker.
@@ -427,7 +465,12 @@ class KafkaIntegrationTests(unittest.TestCase):
             [("model_a", sequence) for sequence in range(4)],
         )
         # Require post-restart features for later events to equal the uninterrupted run.
-        self.assertEqual(restart_seen, control_seen[2:])
+        _assert_feature_rows_equal(
+            self,
+            restart_seen,
+            control_seen[2:],
+            "post-restart features",
+        )
 
     # Check that no label, balance, or audit field appears in any of the four topics.
     def test_no_label_balance_or_audit_field_in_all_four_topics(self):
