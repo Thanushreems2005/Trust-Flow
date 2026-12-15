@@ -284,18 +284,86 @@ topic with one partition; `(model, event_sequence)` is the idempotency key.
 `late-events` carries dataset/model provenance, `event_sequence`, `reason`, and
 the original six-field event; it carries no label or balance.
 
+Frozen flag-threshold source, read-only:
+
+| Scored model | Source file | Key | Value |
+|---|---|---|---|
+| Model A XGBoost | `models/model_a/dev_selection.json` | `xgboost.threshold` | `0.9763670563697815` |
+| Model B logistic | `models/model_b/dev_selection.json` | `logistic.threshold` | `0.9896317955829664` |
+
+The final artefacts mirror the same values at
+`models/model_a/final_results.json` key `estimators.xgboost.threshold` and
+`models/model_b/final_results.json` key `estimators.logistic.threshold`.
+K2 receives the threshold as an argument; it does not load a model or these
+files.
+
 ## 8 Equivalence
 
-Replay the first **100,000 events per dataset** (`N = 100,000`). This is below
-both dataset sizes (6,362,620 and 675,816) and spans multiple 1/6/24/168-step
-windows while keeping the fake-broker test bounded.
+Replay **all events from step 1 through at least step 200** for each dataset.
+This exercises the 168-step windows and their expiry. If that is too slow, lower
+coverage only with a recorded reason and never below step 170.
+
+Measured first with a chunked read of the `step` column only:
+
+- PaySim steps 1-200: **2,382,182 rows** (step 1 = 2,708; step 200 = 8).
+- synthetic_ato steps 1-200: **88,701 rows** (step 1 = 447; step 200 = 422).
+
+Exact counts by step, in order:
+
+```text
+PaySim
+1-10: 2708, 1014, 552, 565, 665, 1660, 6837, 21097, 37628, 35991
+11-20: 37241, 36153, 37515, 41485, 44609, 42471, 43361, 49579, 51352, 40625
+21-30: 19152, 12635, 6144, 3216, 1598, 440, 41, 4, 4, 8
+31-40: 12, 12, 23616, 30904, 29157, 39774, 34000, 31453, 23391, 34270
+41-50: 36348, 41304, 45060, 38523, 18500, 12445, 8681, 5693, 764, 6
+51-60: 14, 8, 10, 4, 12, 18, 6, 20, 20, 12
+61-70: 14, 8, 8, 18, 20, 24, 6, 18, 20, 6
+71-80: 20, 14, 8, 22, 8, 4, 10, 10, 10, 10
+81-90: 10, 10, 12, 16, 14, 18, 6, 8, 6, 16
+91-100: 8, 10, 4444, 10372, 6858, 6350, 685, 14, 8, 6
+101-110: 12, 12, 8, 14, 18, 18, 10, 8, 12, 10
+111-120: 10, 2, 6, 4, 10, 14, 12, 12, 5740, 3144
+121-130: 1074, 414, 52, 4, 10, 6, 14, 8, 21986, 32890
+131-140: 36375, 35936, 35147, 32391, 27556, 30340, 32559, 31422, 46054, 37012
+141-150: 16434, 12189, 7609, 3523, 1117, 522, 84, 12, 22, 14
+151-160: 18, 6, 19475, 29241, 29927, 27603, 29764, 27839, 27561, 27765
+161-170: 33049, 40622, 46352, 39102, 16542, 12176, 7946, 3824, 1464, 529
+171-180: 14, 10, 14, 10, 8, 10, 17336, 28204, 30534, 31481
+181-190: 31749, 31900, 31199, 32175, 37323, 43747, 49083, 39079, 17674, 12669
+191-200: 9111, 4314, 1511, 671, 141, 8, 4, 12, 10, 8
+```
+
+```text
+synthetic_ato
+1-10: 447, 423, 445, 451, 467, 423, 424, 408, 462, 445
+11-20: 444, 447, 428, 419, 427, 458, 439, 441, 473, 478
+21-30: 419, 471, 415, 440, 410, 437, 439, 426, 417, 410
+31-40: 454, 420, 435, 427, 436, 471, 444, 436, 437, 417
+41-50: 405, 438, 463, 438, 432, 446, 435, 417, 439, 407
+51-60: 435, 418, 438, 458, 457, 432, 449, 423, 431, 453
+61-70: 426, 432, 461, 450, 479, 480, 476, 469, 437, 493
+71-80: 446, 467, 449, 420, 446, 449, 462, 438, 447, 458
+81-90: 461, 434, 441, 405, 451, 473, 431, 440, 437, 440
+91-100: 470, 453, 443, 424, 432, 452, 453, 464, 419, 436
+101-110: 471, 458, 451, 441, 427, 441, 443, 443, 467, 440
+111-120: 424, 483, 421, 477, 444, 449, 489, 451, 426, 443
+121-130: 432, 398, 430, 474, 470, 429, 428, 431, 446, 414
+131-140: 482, 443, 408, 454, 456, 446, 466, 451, 460, 436
+141-150: 416, 437, 447, 450, 427, 448, 441, 464, 424, 450
+151-160: 472, 448, 448, 476, 441, 444, 475, 466, 448, 478
+161-170: 458, 455, 470, 399, 447, 443, 442, 438, 449, 428
+171-180: 450, 461, 437, 462, 400, 447, 455, 403, 452, 430
+181-190: 459, 448, 419, 435, 437, 478, 445, 441, 470, 451
+191-200: 447, 451, 470, 437, 454, 432, 447, 388, 433, 422
+```
 
 Verification:
 
-- Replay the first N raw events in order through one engine.
+- Replay every event whose step is in 1-200, in order, through one engine.
 - For Model A, compare only rows whose type is in the imported
-  `MODEL_A_EMITTED_TYPES`; the engine must still process all N events to keep
-  state equivalent. For Model B, compare all N rows.
+  `MODEL_A_EMITTED_TYPES`; the engine must still process every event to keep
+  state equivalent. For Model B, compare every row.
 - Compare stream features with the frozen batch feature tables on FEATURE columns
   only. Do not load label, audit, or key columns for comparison.
 - Tolerance: absolute difference `<= 1e-9`, and no NaN mismatches.
@@ -338,7 +406,7 @@ Names and assertions only; no implementation code.
 - `test_D5_offset_commit_after_publish`: fail score publication; assert the offset is not committed and the process exits; on restart assert replay re-emits the score.
 - `test_D6_late_event_is_quarantined`: send a higher-sequence event with a regressed step; assert one `late-events` record with a reason, no state mutation, and no score.
 - `test_D7_fake_broker_interface`: assert the fake broker exposes the same send/poll/commit surface used by K2-K3 and imports no Kafka client.
-- `test_D8_stream_equals_batch_100k`: assert feature allclose and score allclose at `1e-9` for the first 100,000 events per dataset; assert no test labels or test-score files are read.
+- `test_D8_stream_equals_batch_step_coverage`: assert feature allclose and score allclose at `1e-9` for all events from step 1 through step 200 per dataset; assert no test labels or test-score files are read.
 - `test_D9_kraft_single_node`: assert the K4 broker is one KRaft node, the topic has one partition, and the producer/consumer round trip succeeds.
 - `test_duplicate_event_is_idempotent`: alias-level assertion of score/state/skip counts for a duplicate replay.
 - `test_restart_replay_does_not_double_score`: restart, replay from start, assert `(model, event_sequence)` appears once in `scores` and state matches the uninterrupted run.
@@ -348,24 +416,22 @@ Names and assertions only; no implementation code.
 ## 11 Rounds K2-K6
 
 - **K2 — Fake broker and contract:** implement the six-field contract, ordered producer, in-memory broker, and guards; gate all schema, no-label, order, duplicate, and late-event tests.
-- **K3 — Streaming features and scores:** run both engines and frozen models over the fake broker; gate 100,000-event feature/score equivalence at `1e-9`.
+- **K3 — Streaming features and scores:** run both engines and frozen models over the fake broker; gate step 1-200 feature/score equivalence at `1e-9`.
 - **K4 — Real Kafka KRaft:** bring up the single-node Docker broker and chosen client; gate round trip, one-partition order, restart, duplicate, and late-event tests.
 - **K5 — Latency and restart harness:** measure processing latency and replay rebuild time; gate the harness and no-double-score assertions; report operational numbers only.
 - **K6 — Demo freeze:** package the demo and audit the evidence; gate the full test plan, environment report, and no-label/no-test-label audit.
 
-## 12 Open decisions
+## 12 Decisions and open items
 
-1. **Kafka image tag and client in K4:** recommended option is to verify the
-   current official `apache/kafka` tag and prefer a pure-Python client if one
-   imports cleanly in `.venv`; otherwise run the client inside the Docker
-   network. Both require K4 verification; no version is pinned here.
-2. **N = 100,000 per dataset:** recommended option is to keep 100,000 for K3 and
-   record the exact event ranges used. If the fake broker is too slow, lower N
-   only with a recorded reason; do not change the tolerance.
-3. **Lower-sequence unique event policy:** recommended option is to keep D5's
-   `<= last_processed` replay rule and count it as a skip, reserving
-   `late-events` for engine order errors with a higher sequence. Confirm this
-   interpretation before K2.
+1. **Step coverage:** replay all events from step 1 through at least step 200 per
+   dataset. If that is too slow, lower coverage only with a recorded reason and
+   never below step 170. This replaces the former `N = 100,000` rule.
+2. **Lower-sequence duplicates are skips:** accepted. D5's
+   `<= last_processed` rule counts them and does not send them to `late-events`;
+   `late-events` is reserved for engine order errors with a higher sequence.
+3. **K4 picks the image tag and client:** accepted. No version is pinned here.
+
+No other open decisions remain for K1.
 
 ## 13 Limits
 
