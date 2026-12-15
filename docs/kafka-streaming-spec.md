@@ -303,6 +303,15 @@ Replay **all events from step 1 through at least step 200** for each dataset.
 This exercises the 168-step windows and their expiry. If that is too slow, lower
 coverage only with a recorded reason and never below step 170.
 
+K4c real-broker scope decision (recorded): the real-Kafka transport check keeps
+Model B at all events from step 1 through step 200 (`88,701` rows) and limits
+Model A to the first `300,000` raw PaySim events (steps 1-15; `130,306` emitted
+rows compared, with the engine processing all `300,000` raw events). K3 already
+proved full Model A step 1-200 feature, score, and flag equivalence on the fake
+broker; the K4c Model A prefix is a real-transport check only. No tolerance,
+flag, or scoring rule was changed. Results are recorded in
+`docs/kafka-real-broker-results.md`.
+
 Measured first with a chunked read of the `step` column only:
 
 - PaySim steps 1-200: **2,382,182 rows** (step 1 = 2,708; step 200 = 8).
