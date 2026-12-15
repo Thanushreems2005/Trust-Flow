@@ -14,6 +14,22 @@ from kafka import KafkaConsumer, KafkaProducer
 from kafka.structs import OffsetAndMetadata, TopicPartition
 
 
+# Create a real producer that keeps one in-flight request per connection for order.
+def create_ordered_producer(
+    bootstrap_servers="localhost:9092",
+    acks="all",
+):
+    # Build a producer with explicit all-acks and ordered in-flight limits.
+    return KafkaProducer(
+        # Connect to the configured local broker.
+        bootstrap_servers=bootstrap_servers,
+        # Require every in-sync replica to acknowledge writes.
+        acks=acks,
+        # Prevent retry reordering by keeping only one request in flight.
+        max_in_flight_requests_per_connection=1,
+    )
+
+
 # Adapt the one-partition K2 broker interface to a real single-node Kafka broker.
 class KafkaBroker:
     # Create a producer with all-acks and manual-commit consumer support.
