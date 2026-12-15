@@ -1,3 +1,5 @@
+# Verified K4a pure-Python Kafka client installed in .venv via pip show.
+kafka-python==3.0.13
 matplotlib==3.11.2
 networkx==3.7
 numpy==2.5.4
