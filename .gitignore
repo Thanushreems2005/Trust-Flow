@@ -57,3 +57,6 @@ src/data/archive/
 # Logs / temp
 *.log
 tmp/
+
+# Policy-study derived artifacts (validation scores, later policy outputs)
+/artifacts/policy_study/
