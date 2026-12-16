@@ -1,3 +1,5 @@
+# Name the compose project so Docker Desktop shows trustflow instead of the folder name docker.
+name: trustflow
 # Purpose: Run one local single-node Kafka KRaft broker for the K4a streaming adapter.
 # Inputs: Port 9092 from the host and the verified apache/kafka:4.4.0 image.
 # Outputs: A one-node KRaft broker at localhost:9092 with no repository data volumes.
