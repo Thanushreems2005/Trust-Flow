@@ -132,8 +132,8 @@ def alert_budget_thresholds(
     thresholds = np.empty(step_values.size, dtype=np.float64)
     # Walk each observed step so every row in the same step shares one causal threshold.
     for step in np.unique(step_values):
-        # Select rows strictly earlier than this step and inside the trailing window.
-        past = (step_values < step) & (step_values > step - int(w))
+        # Select rows in the exact W past steps before this step.
+        past = (step_values < step) & (step_values >= step - int(w))
         # Select the rows that will receive this step's threshold.
         current = step_values == step
         # Use the frozen threshold while the past pool is below the frozen minimum.
@@ -268,7 +268,7 @@ def oracle_threshold(scores, labels, target_precision):
     return best_threshold
 
 
-# Choose one threshold from candidates by target precision with a max-F1 fallback.
+# Choose one threshold from candidates by target precision, or return None when none qualifies.
 def _select_threshold(labels, scores, candidates, target_precision):
     # Read labels as int64.
     label_values = _labels_array(labels)
@@ -284,8 +284,6 @@ def _select_threshold(labels, scores, candidates, target_precision):
     positives = int(label_values.sum())
     # Track the best eligible candidate by recall.
     best_eligible = None
-    # Track the best fallback candidate by F1.
-    best_fallback = None
     # Walk every candidate in ascending order.
     for candidate in candidates:
         # Flag rows at or above the candidate.
@@ -308,22 +306,12 @@ def _select_threshold(labels, scores, candidates, target_precision):
             if best_eligible is None or recall > best_eligible[1]:
                 # Store the candidate and its recall.
                 best_eligible = (float(candidate), recall)
-        # Compute F1 for the fallback rule.
-        f1 = 2.0 * precision * recall / (precision + recall) if precision + recall > 0 else 0.0
-        # Track the best fallback candidate.
-        if best_fallback is None or f1 > best_fallback[1]:
-            # Store the candidate and its F1.
-            best_fallback = (float(candidate), f1)
-    # Return the best eligible threshold when one exists.
+    # Return the best eligible threshold, or None so the caller can use the frozen threshold.
     if best_eligible is not None:
         # Return the threshold with maximum recall at the target.
         return float(best_eligible[0])
-    # Return the max-F1 fallback threshold when no candidate reaches the target.
-    if best_fallback is not None:
-        # Return the fallback threshold.
-        return float(best_fallback[0])
-    # Fall back to the highest candidate when nothing could be evaluated.
-    return float(np.max(candidates))
+    # Report that no candidate reached the target precision.
+    return None
 
 
 # Compute S3 thresholds from labels that have arrived by each 24-step block start.
@@ -386,11 +374,15 @@ def delayed_recalibration_thresholds(
             score_values[arrived], n_candidates=int(n_candidates)
         )
         # Select one threshold for the whole block.
-        thresholds[in_block] = _select_threshold(
+        selected = _select_threshold(
             label_values[arrived],
             score_values[arrived],
             candidates,
             float(target_precision),
+        )
+        # Use the frozen threshold when no candidate reaches the target precision.
+        thresholds[in_block] = (
+            float(frozen_threshold) if selected is None else float(selected)
         )
     # Return the per-row block-held thresholds.
     return thresholds
