@@ -38,7 +38,7 @@ All values are milliseconds. The stage samples are per event; shares use the sum
 - Replayed all `88,701` Model B events through a fresh `StreamingScorer` and a fresh in-memory engine.
 - Read the last-scored marker from the real scores topic: `5000`.
 - Suppressed scores: `5,000`; published scores during the rebuild: `83,701`; final scores topic count: `88,701`; no duplicate, missing, or unexpected sequence was found.
-- Rebuild elapsed time: `1,363.299` seconds (`22.72` minutes).
+- Restart replay including scoring 83,701 new events; pure state rebuild not timed separately: `1,363.299` seconds (`22.72` minutes).
 - K3's Model B main engine/feature pass was `8.371` seconds in `docs/kafka-equivalence-results.md`; the K5 rebuild is much slower because it includes real broker polling, frozen model scoring, score publication, and offset commits.
 - Process working-set before rebuild: `171,819,008` bytes (`163.86` MiB); after rebuild: `102,248,448` bytes (`97.51` MiB); observed delta: `-69,570,560` bytes (`-66.35` MiB). This single-process reading is noisy and is not an optimization claim.
 
