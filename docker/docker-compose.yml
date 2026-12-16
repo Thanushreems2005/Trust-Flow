@@ -1,0 +1,50 @@
+# Name the compose project so Docker Desktop shows trustflow instead of the folder name docker.
+name: trustflow
+# Purpose: Run one local single-node Kafka KRaft broker for the K4a streaming adapter.
+# Inputs: Port 9092 from the host and the verified apache/kafka:4.4.0 image.
+# Outputs: A one-node KRaft broker at localhost:9092 with no repository data volumes.
+# How to run: docker compose -f docker/docker-compose.yml up -d
+# Used by: docker/create_topics.py and tests/test_kafka_adapter.py with TRUSTFLOW_KAFKA=1.
+
+# Define the Docker Compose services for the local Kafka demo.
+services:
+  # Define the single Kafka broker/controller process.
+  kafka:
+    # Use the verified official Apache Kafka KRaft image tag.
+    image: apache/kafka:4.4.0
+    # Give the local container a stable name for logs and stop commands.
+    container_name: trustflow-kafka
+    # Publish the broker listener to the host so the .venv client can connect.
+    ports:
+      # Bind host localhost:9092 to container 9092.
+      - "9092:9092"
+    # Configure one-node KRaft mode and one partition by default.
+    environment:
+      # Set the single KRaft node id.
+      KAFKA_NODE_ID: "1"
+      # Run both broker and controller roles in the one node.
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      # Listen for clients on 9092 and controllers on 9093 inside the container.
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+      # Advertise the host-facing broker listener used by the local .venv client.
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://localhost:9092"
+      # Name the controller listener used for quorum communication.
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      # Use plaintext for both broker and controller listeners on the local demo.
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+      # Point the single voter at the controller listener in this same container.
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      # Use the plaintext listener for internal broker traffic.
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      # Keep the internal offsets topic replicated on the single broker.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      # Keep the transaction state log replicated on the single broker.
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      # Accept the single broker as the transaction state log ISR.
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      # Avoid an unnecessary initial consumer-group rebalance delay in tests.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      # Default new topics to one partition for the demo ordering contract.
+      KAFKA_NUM_PARTITIONS: "1"
+      # Require explicit topic creation by docker/create_topics.py.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
