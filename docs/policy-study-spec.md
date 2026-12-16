@@ -27,9 +27,9 @@ In the IEEE-CIS primary configuration, XGBoost precision at the frozen threshold
 Let `s` be a row's score, `t` its stored step, `tau_frozen` the validation threshold recorded for that dataset and estimator, `b` the alert budget from section 4, and `p*` the target precision from section 4.
 
 - **S1 — static frozen threshold.** Alert when `s >= tau_frozen`. The threshold is identical for every test row. This is the incumbent policy that produced the headline results.
-- **S2 — alert budget (causal, label-free).** At step `t`, build the trailing pool from scores strictly earlier than `t` within the last `W` steps: validation scores with step greater than `t-W` and at most the validation end, plus test scores with step in `[t-W, t)`. Set `tau_t` to the empirical `(1-b)` quantile of that pool, using the higher quantile convention so the alert share does not exceed `b`. Alert when `s >= tau_t`. No label is read by the threshold rule.
-- **S3 — delayed recalibration.** At step `t`, use labels from past windows only: all validation labels (historical, available at test start) plus test labels for rows whose step is at most `t-D`, because labels arrive `D` steps late. On that labelled pool, choose `tau_t` as the threshold with maximum recall subject to precision at least `p*`; if no candidate reaches `p*`, use the maximum-F1 fallback and flag it. Alert when `s >= tau_t`.
-- **S4 — oracle (upper bound only).** Using the full test labels, choose the threshold whose test precision is closest to `p*`, with higher recall breaking ties. S4 is reported only as an upper bound. It is never deployable, never used for tuning, never used to set tiers, and must carry the label `ORACLE — NOT DEPLOYABLE` in every table.
+- **S2 — alert budget (causal, label-free).** At step `t`, build the trailing pool from scores strictly earlier than `t` within the last `W` steps: validation scores with step greater than `t-W` and at most the validation end, plus test scores with step in `[t-W, t)`. If the pool holds fewer than 500 rows, use `tau_frozen`; otherwise set `tau_t` to the empirical `(1-b)` quantile of that pool, using the higher quantile convention so the alert share does not exceed `b`. Alert when `s >= tau_t`. No label is read by the threshold rule.
+- **S3 — delayed recalibration.** At step `t`, use labels from past windows only: all validation labels (historical, available at test start) plus test labels for rows whose step is at most `t-D`, because labels arrive `D` steps late. If that labelled pool holds fewer than 500 rows or fewer than 20 positives, use `tau_frozen`. Otherwise choose `tau_t` from 1,000 quantile candidates of the labelled pool's scores: the threshold with maximum recall subject to precision at least `p*`; if no candidate reaches `p*`, use the maximum-F1 fallback and flag it. Recompute only at 24-step block starts and hold the threshold for the whole block; the label pool expands to include every arrived label. Alert when `s >= tau_t`.
+- **S4 — oracle (upper bound only).** Using the full test labels, choose the threshold whose test precision is closest to `p*`, with higher recall breaking ties and no additional minimum-precision constraint. S4 is reported only as an upper bound. It is never deployable, never used for tuning, never used to set tiers, and must carry the label `ORACLE — NOT DEPLOYABLE` in every table.
 
 **Why.** The four policies separate the mechanisms that could explain drift robustness: doing nothing (S1), reacting to score drift without labels (S2), reacting to realised labels after a realistic delay (S3), and the best achievable if labels were free (S4). Reporting S4 as a labelled bound prevents it from being mistaken for a deployable result.
 
@@ -37,7 +37,9 @@ Let `s` be a row's score, `t` its stored step, `tau_frozen` the validation thres
 
 For each dataset and estimator, the **alert budget** `b` is the share of validation rows with `s >= tau_frozen`. The **target precision** `p*` is precision on validation at `tau_frozen`, computed as `TP / (TP + FP)` among flagged validation rows. Both values come from the saved validation artefacts, not from test. For the four in-scope combinations, the recorded validation precision at `tau_frozen` is 0.50 for Model A XGBoost, Model A logistic, and IEEE-CIS primary XGBoost, and 0.2017 for IEEE-CIS primary logistic.
 
-**Why.** S2 needs a fixed alert volume to preserve, and S3 and S4 need a fixed precision goal; both must be defined on validation so that every policy is measured against the same incumbent operating point rather than against a test-derived target.
+Model B has no validation window. Its `b` and `p*` come from the in-train out-of-fold aggregates recorded in `models/model_b/dev_selection.json`, which P3 reads but never modifies. If that file or either required aggregate is absent, Model B is dropped from the study. Model B stays exploratory in every case.
+
+**Why.** S2 needs a fixed alert volume to preserve, and S3 and S4 need a fixed precision goal; both must be defined on validation so that every policy is measured against the same incumbent operating point rather than against a test-derived target. Model B needs a declared non-test source for the same two quantities, and dropping it when that source is missing avoids inventing a target from its test window.
 
 ## 5. Scope and time unit
 
@@ -55,13 +57,13 @@ The time unit is the stored `step` (hour) for all three datasets: raw PaySim hou
 
 ## 6. Parameters and validation selection
 
-`W` is in `{24, 48, 168}` steps and `D` is in `{24, 72}` steps. S2 has parameter `W`; S3 has parameters `(W, D)`; S1 and S4 have none.
+`W` is in `{24, 48, 168}` steps and belongs to S2 only. `D` is in `{24, 72}` steps and belongs to S3 only. S1 and S4 have no parameters. `W` and `D` are tuned separately.
 
-Parameters are chosen on the four saved validation score files only: `artifacts/policy_study/validation_scores_*.npz` from P1a at commit `e543d61`. No test score is read in P3. Validation tuning applies each policy to validation rows under the same look-back rule as section 7, with `b` and `p*` computed on the full validation window. Because only validation scores were saved, trailing pools at the start of validation warm up inside validation; no train score file is used.
+Parameters are chosen on the saved validation score files only: `artifacts/policy_study/validation_scores_*.npz` from P1a at commit `e543d61`. No test score is read in P3. Validation tuning applies each policy to validation rows under the same look-back rule as section 7, with `b` and `p*` computed on the full validation window. Below the minimum history in section 3, the policy falls back to `tau_frozen`; because only validation scores were saved, this warm-up inside validation is a limit of the tuning window, not a train-window result.
 
-Selection rule: choose the `(W, D)` with the smallest primary metric on validation. Ties go to the larger `W`, then to the larger `D`. The chosen values are written to `artifacts/policy_study/frozen_parameters.json` before any test use and are not revised after P4 starts.
+Selection rule: choose the `W` for S2 and the `D` for S3 with the smallest primary metric on validation. For S2 ties, choose the larger `W`; for S3 ties, choose the larger `D`. The chosen values are written per dataset and estimator to `artifacts/policy_study/frozen_parameters.json` before any test use and are not revised after P4 starts. Model B copies the per-estimator `W` and `D` chosen on Model A (PaySim).
 
-**Why.** Fixing the candidate grids and the tie-break before scoring prevents a search over test behaviour. Selecting on the primary metric matches the metric that decides the study, and the tie-break is fixed so equal validation scores cannot be resolved by peeking at test.
+**Why.** Fixing the candidate grids and the tie-break before scoring prevents a search over test behaviour. Selecting on the primary metric matches the metric that decides the study, and separate parameter ownership keeps the two mechanisms from being credited to each other.
 
 ## 7. Look-back rule
 
@@ -77,7 +79,7 @@ P4 runs S1-S4 on the saved test scores exactly once, using the frozen parameters
 
 ## 9. Metrics
 
-**Primary:** `|test precision - p*|` for each policy, dataset, and estimator. Precision is `TP / (TP + FP)` at that policy's test-time decision rule.
+**Primary:** `|test precision - p*|` for each policy, dataset, and estimator. Precision is `TP / (TP + FP)` at that policy's test-time decision rule. When a policy produces zero alerts, precision is NaN and the primary metric counts that NaN as precision 0, giving `p*`. The number of zero-alert 24-step blocks is reported separately.
 
 **Secondary:** alert-rate deviation `|test alert rate - b|`; recall `TP / (TP + FN)`; and precision spread across 24-step test blocks, reported as the range across blocks with at least one predicted alert. Blocks are assigned from the first test step of that dataset's test window. Undefined precision (no alerts in a block) is reported as undefined and excluded from the range; the count of defined blocks is reported.
 
@@ -99,7 +101,7 @@ P4 runs S1-S4 on the saved test scores exactly once, using the frozen parameters
 ## 11. Run plan
 
 - **P2 — tests first.** Write failing unit tests on toy scores, labels, and windows for every policy rule, the look-back guard, the metric definitions, and the block bootstrap. Red, then implement, then green. No real score file is read.
-- **P3 — validation tuning.** Read the four P1a validation files, evaluate the candidate `W` and `(W, D)` grids under the look-back rule, apply the selection rule, and write `artifacts/policy_study/frozen_parameters.json`. No test file is read.
+- **P3 — validation tuning.** Read the four P1a validation files, evaluate the candidate `W` for S2 and `D` for S3 under the look-back rule, apply the selection rule, and write `artifacts/policy_study/frozen_parameters.json`. For Model B, read only the in-train out-of-fold aggregates in `models/model_b/dev_selection.json`; drop Model B if they are absent. No test file is read.
 - **P4 — one test run.** Read the saved test scores once, run S1-S4 with frozen parameters, and write policy metrics and bootstrap intervals under `artifacts/policy_study/`.
 - **P5 — results document.** Write `docs/policy-study-results.md` with every policy result, failures included, and the declared second use of test scores.
 
@@ -107,24 +109,32 @@ P4 runs S1-S4 on the saved test scores exactly once, using the frozen parameters
 
 ## 12. ALLOW / VERIFY / HOLD
 
-Tiers apply to the chosen policy's alerts, ordered by score: **HOLD** is the top alert slice, **VERIFY** is the next slice, and **ALLOW** is the rest, including rows the policy did not flag. The tier cutoffs come from the chosen policy after P4 results are known; no cutoff fraction or score quantile is fixed in this specification.
+Tiers apply to the chosen policy's alerts, ordered by score. **HOLD** is the top 25% of alerts by score, with the count rounded up when 25% is fractional and ties broken by higher score then original row order. **VERIFY** is every other alert. **ALLOW** is every unflagged row. ALLOW appears in every result table, including tables that focus on alerts. The tier cutoffs come from the chosen policy's own test score distribution after P4; they are not learned from labels.
 
-**Why.** Tier boundaries that are guessed before seeing the score distribution would either overfill HOLD or leave it empty. Deferring the cutoffs keeps the policy comparison frozen while allowing the operating triage to be set from the chosen policy's actual alert volume.
+**Why.** Fixed proportions keep the tier rule from being tuned on outcomes, and keeping ALLOW in every table prevents a reader from seeing only the flagged slice. Deriving the cutoffs from the chosen policy's scores, rather than from a guessed absolute score, keeps the tiers meaningful when score scales drift.
 
-## 13. Open items
+## 13. Resolved items (P1c)
 
-1. Model B has no validation window, so its budget `b` and target precision `p*` are undefined. No substitute (for example its in-train out-of-fold threshold) is chosen here; Model B stays exploratory until that is decided.
-2. The minimum number of past rows required before an S2 or S3 threshold is trusted is not set, nor is the behaviour below that minimum (use the shorter pool, fall back to `tau_frozen`, or skip).
-3. Precision with zero alerts is undefined. Whether to report it as NaN or as 0, and how that affects the primary-metric ranking, is not decided.
-4. S3's threshold candidate set is not fixed: all distinct past scores is the accurate choice, but a quantile grid may be needed for runtime. If a grid is used, it must be declared before P4.
-5. S3's recomputation cadence (every step versus every 24-step block) and whether its label pool is all arrived labels or only the last `W` steps are not decided.
-6. S4's exact selection rule is not fully fixed: the specification says closest test precision to `p*` with a recall tie-break, but whether a minimum-precision constraint should also apply is undecided.
-7. Model B's copied `W` and `D`: if Model A's selected values differ between XGBoost and logistic, the copy is per estimator, but which Model A dataset supplies the copy if the PaySim and IEEE choices differ is not decided.
-8. Whether validation tuning for S2 and S3 is acceptable with warm-up only inside validation (because no train score file exists) is a consequence of the saved inputs, not a settled methodological choice.
-9. Tier cutoffs are deliberately undefined here; the fraction of alerts assigned to HOLD and VERIFY, and whether ALLOW includes unflagged rows in every table, must be set in P5.
+1. Model B's budget `b` and target precision `p*` come from the in-train out-of-fold aggregates recorded in `models/model_b/dev_selection.json`, read only. If that file or either aggregate is absent, Model B is dropped. Every Model B result stays exploratory.
+2. S2 needs at least 500 past rows. S3 needs at least 500 past rows and at least 20 past positives. Below either minimum, the policy uses `tau_frozen`.
+3. With zero alerts, precision is NaN; the primary metric counts that NaN as precision 0. The number of zero-alert 24-step blocks is reported.
+4. S3's threshold candidates are 1,000 quantiles of the past labelled scores.
+5. S3 recomputes at each 24-step block start only and holds the threshold for the block. Its label pool is every arrived label (expanding). `W` applies to S2 only and `D` applies to S3 only; they are tuned separately.
+6. S4 is the test threshold with precision closest to `p*`, ties to higher recall, with no additional minimum-precision constraint, reported only as a bound.
+7. Model B copies `W` and `D` by estimator type from Model A.
+8. Warm-up inside validation uses `tau_frozen`; this is a stated limit of the validation tuning window.
+9. Tiers: HOLD is the top 25% of alerts by score (count rounded up), VERIFY is every other alert, and ALLOW is every unflagged row. ALLOW appears in every table.
+
+**Why.** These decisions close every open item left by P1b before any policy code exists, so P2 tests and later rounds run against one frozen rule set rather than a set of unresolved choices. No score file is read to make them.
 
 ## Freeze record
 
 This specification is frozen before P2. Any change to the question, policies, budget or target definitions, scope, parameter grids, selection rule, look-back rule, test-use declaration, metrics, rules, run plan, or tier definition requires a new amendment section written before the affected round. P1b reads no score file and changes no file under `data/` or `models/`.
 
 **Why.** A recorded freeze with an amendment path keeps later rounds from silently rewriting the comparison after seeing results.
+
+## Freeze record (2026-12-16, P1c)
+
+This amendment is dated 2026-12-16 and is frozen before P2. It resolves section 13 and aligns sections 3, 4, 6, 9, 11, and 12 with those decisions. It reads no score file and changes nothing under `data/` or `models/`. Any later change to a resolved decision requires a new dated amendment written before the affected round.
+
+**Why.** A dated amendment makes clear which rule set P2 and later rounds must implement, and prevents the P1b open items from being reopened silently after results are seen.
