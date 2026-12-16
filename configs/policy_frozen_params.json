@@ -1,0 +1,48 @@
+{
+  "ieee_cis_primary": {
+    "logistic": {
+      "budget": 0.045857596611964,
+      "chosen_d": 24,
+      "chosen_w": 168,
+      "frozen_threshold": 0.14890769243893884,
+      "target_precision": 0.20173160173160173
+    },
+    "xgboost": {
+      "budget": 0.0021704605611434623,
+      "chosen_d": 24,
+      "chosen_w": 168,
+      "frozen_threshold": 0.4955020546913147,
+      "target_precision": 0.5
+    }
+  },
+  "model_a": {
+    "logistic": {
+      "budget": 0.002599965179037781,
+      "chosen_d": 72,
+      "chosen_w": 24,
+      "frozen_threshold": 0.9814263007119391,
+      "target_precision": 0.5
+    },
+    "xgboost": {
+      "budget": 0.014137310661017933,
+      "chosen_d": 72,
+      "chosen_w": 24,
+      "frozen_threshold": 0.9763670563697815,
+      "target_precision": 0.5
+    }
+  },
+  "model_b_copy": {
+    "logistic": {
+      "chosen_d": 72,
+      "chosen_w": 24,
+      "source_dataset": "model_a",
+      "source_estimator": "logistic"
+    },
+    "xgboost": {
+      "chosen_d": 72,
+      "chosen_w": 24,
+      "source_dataset": "model_a",
+      "source_estimator": "xgboost"
+    }
+  }
+}
