@@ -239,7 +239,8 @@ class DelayedRecalibrationTests(unittest.TestCase):
             labels,
             scores,
             delay=0,
-            target_precision=0.5,
+            # Lowered from 0.5 because 0.5 is unreachable on this toy stream and would trigger the frozen-threshold rule, covered by its own test.
+            target_precision=0.15,
             frozen_threshold=0.5,
             block_size=24,
         )
