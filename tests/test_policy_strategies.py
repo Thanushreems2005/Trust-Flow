@@ -126,6 +126,25 @@ class AlertBudgetTests(unittest.TestCase):
         # Require the rate to stay near the 0.10 budget.
         self.assertLessEqual(abs(rate - 0.1), 0.03)
 
+    # Require the S2 trailing pool to cover exactly the W past steps.
+    def test_s2_window_includes_step_minus_w_and_excludes_step_minus_w_minus_1(self):
+        # Put 500 high scores at step 75 (step - 25) and 500 low scores at step 76 (step - 24).
+        steps = np.concatenate(
+            [np.full(500, 75, dtype=np.int64), np.full(500, 76, dtype=np.int64), np.full(10, 100, dtype=np.int64)]
+        )
+        # Make the outside high scores 0.9 and the inside low scores 0.1.
+        scores = np.concatenate(
+            [np.full(500, 0.9), np.full(500, 0.1), np.full(10, 0.5)]
+        )
+        # Compute thresholds at step 100 with W = 24.
+        thresholds = alert_budget_thresholds(
+            steps, scores, budget=0.1, w=24, frozen_threshold=0.42
+        )
+        # Read the step-100 threshold.
+        threshold = float(thresholds[steps == 100][0])
+        # Require the step-24 rows to count as the 500-row history and the step-25 rows to stay outside.
+        self.assertAlmostEqual(threshold, 0.1)
+
 
 # Cover S3, the delayed-recalibration policy.
 class DelayedRecalibrationTests(unittest.TestCase):
@@ -255,6 +274,29 @@ class DelayedRecalibrationTests(unittest.TestCase):
         self.assertEqual(len(np.unique(thresholds[steps <= 24])), 1)
         # Require one constant threshold in the second 24-step block.
         self.assertEqual(len(np.unique(thresholds[(steps >= 25) & (steps <= 48)])), 1)
+
+    # Require the frozen threshold when no quantile candidate reaches the target precision.
+    def test_s3_uses_frozen_threshold_when_no_candidate_reaches_target(self):
+        # Put 600 rows in the first block with 30 positives.
+        steps = np.ones(600, dtype=np.int64)
+        # Give every row the same score so every candidate has precision 0.05.
+        scores = np.full(600, 0.5)
+        # Mark the first 30 rows as the only positives.
+        labels = np.zeros(600, dtype=np.int64)
+        # Set the 30 positives.
+        labels[:30] = 1
+        # Compute thresholds with a target precision no candidate can reach.
+        thresholds = delayed_recalibration_thresholds(
+            steps,
+            labels,
+            scores,
+            delay=0,
+            target_precision=0.9,
+            frozen_threshold=0.42,
+            block_size=24,
+        )
+        # Require the whole block to fall back to the frozen threshold.
+        self.assertTrue(np.all(thresholds == 0.42))
 
 
 # Cover S4, the oracle bound.
