@@ -1,0 +1,827 @@
+{
+  "block_size": 24,
+  "bootstrap_resamples": 2000,
+  "bootstrap_seed": 2026,
+  "config_sha256": "231429c2b43a4701d1421328f1b9c4c33067ac491d7bf6177ea64b9fd6c7e76f",
+  "datasets": {
+    "ieee_cis_primary": {
+      "logistic": {
+        "budget": 0.045857596611964,
+        "chosen_d": 24,
+        "chosen_w": 168,
+        "comparisons": {
+          "S2-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.0029275909179623943,
+                "lower": -0.003925595802049075,
+                "upper": -0.0019304344558106097
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.004893714485773859,
+                "lower": 0.0006653411226046319,
+                "upper": 0.009259837230632745
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.004893714485773859,
+                "lower": -0.006591914381249726,
+                "upper": 0.009017544246116244
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.010812826249067875,
+                "lower": -0.016467077022072802,
+                "upper": -0.005489898614312985
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.0029275909179623943,
+                "lower": -0.004108588561669371,
+                "upper": -0.0017789678953873936
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.004893714485773859,
+                "lower": 0.000470627071876914,
+                "upper": 0.009734824227681604
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.004893714485773859,
+                "lower": -0.006471245043557076,
+                "upper": 0.009606644154329769
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.010812826249067875,
+                "lower": -0.016302598470146572,
+                "upper": -0.005737622138879739
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S2",
+            "policy_b": "S1"
+          },
+          "S3-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.00290156788758051,
+                "lower": -0.0037344638960972788,
+                "upper": -0.0021051333482202685
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.003078739898295685,
+                "lower": -0.001229150624130982,
+                "upper": 0.007752226781717481
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.003078739898295685,
+                "lower": -0.005430102594145853,
+                "upper": 0.007380798071269686
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.013049962714392294,
+                "lower": -0.019824513516292767,
+                "upper": -0.006936263016384324
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.00290156788758051,
+                "lower": -0.0039102020213172125,
+                "upper": -0.0018417331053945877
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.003078739898295685,
+                "lower": -0.0010606033204159475,
+                "upper": 0.007719641741499268
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.003078739898295685,
+                "lower": -0.0052604455329864335,
+                "upper": 0.007588421220917294
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.013049962714392294,
+                "lower": -0.019579935024951617,
+                "upper": -0.006871237428729315
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S3",
+            "policy_b": "S1"
+          }
+        },
+        "frozen_threshold": 0.14890769243893884,
+        "label": "POST-HOC, declared, on saved flags; not used for selection",
+        "target_precision": 0.20173160173160173
+      },
+      "xgboost": {
+        "budget": 0.0021704605611434623,
+        "chosen_d": 24,
+        "chosen_w": 168,
+        "comparisons": {
+          "S2-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.006765987899290873,
+                "lower": -0.016274423109415532,
+                "upper": -0.001327270504249444
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.08975430386093933,
+                "lower": -0.01998152773479352,
+                "upper": 0.36542405980891146
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.0897543038609393,
+                "lower": -0.32397631710125335,
+                "upper": 0.020826794767668678
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.012304250559284116,
+                "lower": -0.017809920679993943,
+                "upper": -0.007724951278437603
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.006765987899290873,
+                "lower": -0.01588974615578031,
+                "upper": -0.001315780575766285
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.08975430386093933,
+                "lower": -0.009691405931361493,
+                "upper": 0.3737069605634867
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.0897543038609393,
+                "lower": -0.32887585250776685,
+                "upper": 0.010948215516204153
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.012304250559284116,
+                "lower": -0.017645112676899742,
+                "upper": -0.007340908750767022
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S2",
+            "policy_b": "S1"
+          },
+          "S3-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.00045540303168303993,
+                "lower": -0.0007084449812925983,
+                "upper": -0.0002481937989648997
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": -0.009753544580835466,
+                "lower": -0.021751484300707266,
+                "upper": 0.01204125820026575
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.009753544580835494,
+                "lower": -0.011766900790166826,
+                "upper": 0.02183507713860684
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.003728560775540641,
+                "lower": -0.006754481995336901,
+                "upper": -0.001363317828743364
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.00045540303168303993,
+                "lower": -0.0007682856922975517,
+                "upper": -0.0001814610095869173
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": -0.009753544580835466,
+                "lower": -0.02082082242898391,
+                "upper": 0.006404154623418861
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.009753544580835494,
+                "lower": -0.006404154623418903,
+                "upper": 0.02082082242898392
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.003728560775540641,
+                "lower": -0.006832505800121175,
+                "upper": -0.0011755255754695437
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S3",
+            "policy_b": "S1"
+          }
+        },
+        "frozen_threshold": 0.4955020546913147,
+        "label": "POST-HOC, declared, on saved flags; not used for selection",
+        "target_precision": 0.5
+      }
+    },
+    "model_a": {
+      "logistic": {
+        "budget": 0.002599965179037781,
+        "chosen_d": 72,
+        "chosen_w": 24,
+        "comparisons": {
+          "S2-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.0052761533463287855,
+                "lower": -0.012503611824557937,
+                "upper": -0.00364745683998268
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.205940594059406,
+                "lower": 0.014774584285778306,
+                "upper": 0.2622408690701279
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.205940594059406,
+                "lower": -0.06686152953297263,
+                "upper": 0.2462605917366947
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.07320644216691069,
+                "lower": -0.09435493926578621,
+                "upper": -0.054346746328822346
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.0052761533463287855,
+                "lower": -0.011810763089278956,
+                "upper": -0.00357642162759697
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.205940594059406,
+                "lower": 0.0005831339712918834,
+                "upper": 0.2576766907752823
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.205940594059406,
+                "lower": 0.0,
+                "upper": 0.2559739562357364
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.07320644216691069,
+                "lower": -0.0984796828309922,
+                "upper": -0.0534351145038168
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S2",
+            "policy_b": "S1"
+          },
+          "S3-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.00044184535412605634,
+                "lower": -0.0011994330221662094,
+                "upper": 0.00024039563768721574
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.02482171294052482,
+                "lower": 0.0007398109976952783,
+                "upper": 0.04037645005396032
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.02482171294052482,
+                "lower": -0.03242925970434175,
+                "upper": 0.03856766204924491
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.0021961932650073346,
+                "lower": -0.011295380992053308,
+                "upper": 0.007654144328344574
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.00044184535412605634,
+                "lower": -0.0007470526079083591,
+                "upper": 0.0006759294029290257
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.02482171294052482,
+                "lower": -0.0022988505747125743,
+                "upper": 0.0430850574332089
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.02482171294052482,
+                "lower": -0.028935444553151224,
+                "upper": 0.043067518755209866
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.0021961932650073346,
+                "lower": -0.010917627779423424,
+                "upper": 0.009943181818181823
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S3",
+            "policy_b": "S1"
+          }
+        },
+        "frozen_threshold": 0.9814263007119391,
+        "label": "POST-HOC, declared, on saved flags; not used for selection",
+        "target_precision": 0.5
+      },
+      "xgboost": {
+        "budget": 0.014137310661017933,
+        "chosen_d": 72,
+        "chosen_w": 24,
+        "comparisons": {
+          "S2-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.013931124106562703,
+                "lower": -0.10389221014853221,
+                "upper": 0.006232685418165038
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.2099884823682212,
+                "lower": -0.2659531932108987,
+                "upper": 0.5700019719703228
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.2099884823682212,
+                "lower": -0.2659531932108987,
+                "upper": 0.4154980556526515
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.1398243045387994,
+                "lower": -0.2869478641181099,
+                "upper": 0.0032387241645740143
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": -0.013931124106562703,
+                "lower": -0.07899646188485043,
+                "upper": 0.00890224868489508
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.2099884823682212,
+                "lower": -0.2722085131016854,
+                "upper": 0.6441930381657269
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.2099884823682212,
+                "lower": -0.2722085131016854,
+                "upper": 0.43847254004576663
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": -0.1398243045387994,
+                "lower": -0.2644017725258493,
+                "upper": 0.019230769230769218
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S2",
+            "policy_b": "S1"
+          },
+          "S3-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 5.198180636777072e-05,
+                "lower": -0.0008000980458873222,
+                "upper": 0.0012589618736990693
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.002597370162710333,
+                "lower": -0.003422347922589053,
+                "upper": 0.00922681760212859
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.002597370162710333,
+                "lower": -0.006653716484271073,
+                "upper": 0.008871941749301273
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.0029282576866764276,
+                "lower": -0.010886502236428371,
+                "upper": 0.019198807569085173
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 5.198180636777072e-05,
+                "lower": -0.0006323264750231067,
+                "upper": 0.0017378655251466114
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": 0.002597370162710333,
+                "lower": -0.004013523701818844,
+                "upper": 0.01011704807894187
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": 0.002597370162710333,
+                "lower": -0.0070673631780355795,
+                "upper": 0.008951310861423312
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.0029282576866764276,
+                "lower": -0.011982570806100212,
+                "upper": 0.021276595744680826
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S3",
+            "policy_b": "S1"
+          }
+        },
+        "frozen_threshold": 0.9763670563697815,
+        "label": "POST-HOC, declared, on saved flags; not used for selection",
+        "target_precision": 0.5
+      }
+    },
+    "model_b": {
+      "logistic": {
+        "budget": 0.0027268760907504363,
+        "chosen_d": 72,
+        "chosen_w": 24,
+        "comparisons": {
+          "S2-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0015708106146691751,
+                "lower": 0.0013123383083854078,
+                "upper": 0.0018427832607825442
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": -0.31777155306567073,
+                "lower": -0.3894140411211328,
+                "upper": -0.24708893587546835
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.3124805477746654,
+                "lower": -0.3484595158027145,
+                "upper": -0.15688164882499106
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.09253417455310198,
+                "lower": 0.06476360075496135,
+                "upper": 0.1229196368842758
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0015708106146691751,
+                "lower": 0.0013255688656502531,
+                "upper": 0.0018221047815212936
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": -0.31777155306567073,
+                "lower": -0.39659504304359905,
+                "upper": -0.24854768669655283
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.3124805477746654,
+                "lower": -0.34351338291746747,
+                "upper": -0.16210408483896305
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.09253417455310198,
+                "lower": 0.06507616955148157,
+                "upper": 0.12206097555176737
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S2",
+            "policy_b": "S1"
+          },
+          "S3-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0011554290843463232,
+                "lower": 0.0008722860355676301,
+                "upper": 0.00146914400125071
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": -0.2547093837535014,
+                "lower": -0.30915132573724513,
+                "upper": -0.1957177737772601
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.2547093837535014,
+                "lower": -0.30610407384946303,
+                "upper": -0.18648145603986327
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.07886435331230285,
+                "lower": 0.050614170761549525,
+                "upper": 0.1065073508115434
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0011554290843463232,
+                "lower": 0.0007616275184943542,
+                "upper": 0.0015886460705052921
+              },
+              "precision": {
+                "defined": 2000,
+                "difference": -0.2547093837535014,
+                "lower": -0.31812762487377577,
+                "upper": -0.19606658893165183
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.2547093837535014,
+                "lower": -0.3145914018391439,
+                "upper": -0.19185882396118256
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.07886435331230285,
+                "lower": 0.043929800349048816,
+                "upper": 0.11199271279116302
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S3",
+            "policy_b": "S1"
+          }
+        },
+        "frozen_threshold": 0.9896317955829664,
+        "label": "POST-HOC, declared, on saved flags; not used for selection",
+        "target_precision": 0.5
+      },
+      "xgboost": {
+        "budget": 0.0010907504363001745,
+        "chosen_d": 72,
+        "chosen_w": 24,
+        "comparisons": {
+          "S2-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0011649780850434002,
+                "lower": 0.0008743775787338563,
+                "upper": 0.001480044924544868
+              },
+              "precision": {
+                "defined": 1970,
+                "difference": -0.44330708661417323,
+                "lower": -0.611303228021978,
+                "upper": -0.29947953822423606
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.3566929133858268,
+                "lower": -0.4924270691994573,
+                "upper": -0.18388221316275555
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.11251314405888539,
+                "lower": 0.07787531873904248,
+                "upper": 0.14939718090144297
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0011649780850434002,
+                "lower": 0.0009081344696075083,
+                "upper": 0.001425322384063399
+              },
+              "precision": {
+                "defined": 1977,
+                "difference": -0.44330708661417323,
+                "lower": -0.6137862451585889,
+                "upper": -0.3093428268525642
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.3566929133858268,
+                "lower": -0.49309661320507914,
+                "upper": -0.19677785481057397
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.11251314405888539,
+                "lower": 0.08484100708346165,
+                "upper": 0.1403762883454289
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S2",
+            "policy_b": "S1"
+          },
+          "S3-S1": {
+            "block_12": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0003151170230035427,
+                "lower": 0.00018723759832572876,
+                "upper": 0.0004505540832469173
+              },
+              "precision": {
+                "defined": 1970,
+                "difference": -0.30789473684210533,
+                "lower": -0.5,
+                "upper": -0.12393807165133537
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.30789473684210533,
+                "lower": -0.4838709677419355,
+                "upper": -0.12436656445737364
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.03785488958990536,
+                "lower": 0.022074446724154293,
+                "upper": 0.05488927547304842
+              }
+            },
+            "block_24": {
+              "alert_rate": {
+                "defined": 2000,
+                "difference": 0.0003151170230035427,
+                "lower": 0.00017230868203251307,
+                "upper": 0.00047998756981640394
+              },
+              "precision": {
+                "defined": 1977,
+                "difference": -0.30789473684210533,
+                "lower": -0.49230769230769234,
+                "upper": -0.15072527472527475
+              },
+              "primary_gap": {
+                "defined": 2000,
+                "difference": -0.30789473684210533,
+                "lower": -0.48453608247422686,
+                "upper": -0.15108333333333343
+              },
+              "recall": {
+                "defined": 2000,
+                "difference": 0.03785488958990536,
+                "lower": 0.022483639294564876,
+                "upper": 0.05523161035233379
+              }
+            },
+            "label": "POST-HOC, declared, on saved flags; not used for selection",
+            "policy_a": "S3",
+            "policy_b": "S1"
+          }
+        },
+        "frozen_threshold": 0.730015754699707,
+        "label": "POST-HOC, declared, on saved flags; not used for selection",
+        "target_precision": 0.5
+      }
+    }
+  },
+  "generated_utc": "2026-12-17T05:24:59.053842+00:00",
+  "git_head": "6f5328c9245ad4e68d524f1b9e62840a90dcb541",
+  "label": "POST-HOC, declared, on saved flags; not used for selection",
+  "mode": "paired",
+  "notes": [
+    "Recomputed S1/S2/S3 precision, recall, and alert rate matched docs/policy-results-raw.json exactly.",
+    "Paired bootstrap resamples whole blocks once and applies the same draws to both policies.",
+    "TEST_RUN_DONE was not created or modified by this analysis.",
+    "Model B results are exploratory and use an empty history."
+  ],
+  "raw_results_sha256": "8e44f180cfd81e7aa166c9907f38ef6046ee1f75fa5bce274e70b693040ea9db",
+  "sensitivity_block_size": 12,
+  "verified_metric_count": 54,
+  "verified_metrics": [
+    "ieee_cis_primary/logistic/S1/precision",
+    "ieee_cis_primary/logistic/S1/recall",
+    "ieee_cis_primary/logistic/S1/alert_rate",
+    "ieee_cis_primary/logistic/S2/precision",
+    "ieee_cis_primary/logistic/S2/recall",
+    "ieee_cis_primary/logistic/S2/alert_rate",
+    "ieee_cis_primary/logistic/S3/precision",
+    "ieee_cis_primary/logistic/S3/recall",
+    "ieee_cis_primary/logistic/S3/alert_rate",
+    "ieee_cis_primary/xgboost/S1/precision",
+    "ieee_cis_primary/xgboost/S1/recall",
+    "ieee_cis_primary/xgboost/S1/alert_rate",
+    "ieee_cis_primary/xgboost/S2/precision",
+    "ieee_cis_primary/xgboost/S2/recall",
+    "ieee_cis_primary/xgboost/S2/alert_rate",
+    "ieee_cis_primary/xgboost/S3/precision",
+    "ieee_cis_primary/xgboost/S3/recall",
+    "ieee_cis_primary/xgboost/S3/alert_rate",
+    "model_a/logistic/S1/precision",
+    "model_a/logistic/S1/recall",
+    "model_a/logistic/S1/alert_rate",
+    "model_a/logistic/S2/precision",
+    "model_a/logistic/S2/recall",
+    "model_a/logistic/S2/alert_rate",
+    "model_a/logistic/S3/precision",
+    "model_a/logistic/S3/recall",
+    "model_a/logistic/S3/alert_rate",
+    "model_a/xgboost/S1/precision",
+    "model_a/xgboost/S1/recall",
+    "model_a/xgboost/S1/alert_rate",
+    "model_a/xgboost/S2/precision",
+    "model_a/xgboost/S2/recall",
+    "model_a/xgboost/S2/alert_rate",
+    "model_a/xgboost/S3/precision",
+    "model_a/xgboost/S3/recall",
+    "model_a/xgboost/S3/alert_rate",
+    "model_b/logistic/S1/precision",
+    "model_b/logistic/S1/recall",
+    "model_b/logistic/S1/alert_rate",
+    "model_b/logistic/S2/precision",
+    "model_b/logistic/S2/recall",
+    "model_b/logistic/S2/alert_rate",
+    "model_b/logistic/S3/precision",
+    "model_b/logistic/S3/recall",
+    "model_b/logistic/S3/alert_rate",
+    "model_b/xgboost/S1/precision",
+    "model_b/xgboost/S1/recall",
+    "model_b/xgboost/S1/alert_rate",
+    "model_b/xgboost/S2/precision",
+    "model_b/xgboost/S2/recall",
+    "model_b/xgboost/S2/alert_rate",
+    "model_b/xgboost/S3/precision",
+    "model_b/xgboost/S3/recall",
+    "model_b/xgboost/S3/alert_rate"
+  ]
+}
