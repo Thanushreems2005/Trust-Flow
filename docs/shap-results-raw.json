@@ -1,0 +1,885 @@
+{
+  "spec": "docs/shap-spec.md",
+  "generated_utc": "2026-12-18T03:44:17.395752+00:00",
+  "note": "1 step = 1 hour. SHAP explains the model, not the cause.",
+  "models": {
+    "model_a": {
+      "model": "Model A",
+      "estimator": "XGBoost",
+      "feature_count": 27,
+      "features": [
+        "amount",
+        "log_amount",
+        "type_CASH_OUT",
+        "type_TRANSFER",
+        "hour_of_day",
+        "day_of_week",
+        "sender_prior_count",
+        "sender_tx_count_1",
+        "sender_amount_sum_1",
+        "sender_distinct_recipients_1",
+        "sender_tx_count_6",
+        "sender_amount_sum_6",
+        "sender_distinct_recipients_6",
+        "sender_tx_count_24",
+        "sender_amount_sum_24",
+        "sender_distinct_recipients_24",
+        "sender_tx_count_168",
+        "sender_amount_sum_168",
+        "sender_distinct_recipients_168",
+        "sender_tx_count_this_step",
+        "sender_steps_since_last_tx",
+        "recipient_in_degree_24h",
+        "recipient_in_degree_total",
+        "recipient_in_degree_this_step",
+        "recipient_distinct_senders_total",
+        "recipient_age_steps",
+        "recipient_burst_ratio"
+      ],
+      "artifact": "models/model_a/final_xgboost.joblib",
+      "artifact_sha256": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "artifact_unchanged": true,
+      "test_rows": 38475,
+      "train_rows": 2645779,
+      "sampling": {
+        "seed": 2026,
+        "replacement": false,
+        "global_sample_rows": 5000,
+        "background_rows": null
+      },
+      "consistency": {
+        "saved_scores_max_abs_diff": 0.0,
+        "saved_score_tolerance": 1e-06,
+        "alert_count": 1095,
+        "recorded_tp_plus_fp": 1095,
+        "frozen_threshold": 0.9763670563697815
+      },
+      "additivity": {
+        "method": "native exact TreeSHAP",
+        "tolerance": 0.0001,
+        "max_abs_error_sample": 7.157584605010925e-06,
+        "max_abs_error_alerts": 7.310738965315977e-06,
+        "max_abs_error_overall": 7.310738965315977e-06,
+        "passed": true
+      },
+      "determinism": {
+        "identical_on_repeat": true,
+        "max_abs_diff": 0.0
+      },
+      "top15_features": [
+        {
+          "rank": 1,
+          "feature": "recipient_in_degree_total",
+          "mean_abs_shap": 0.8246526008151297
+        },
+        {
+          "rank": 2,
+          "feature": "type_CASH_OUT",
+          "mean_abs_shap": 0.7477601429150731
+        },
+        {
+          "rank": 3,
+          "feature": "day_of_week",
+          "mean_abs_shap": 0.6255647327017505
+        },
+        {
+          "rank": 4,
+          "feature": "hour_of_day",
+          "mean_abs_shap": 0.6128185767605085
+        },
+        {
+          "rank": 5,
+          "feature": "amount",
+          "mean_abs_shap": 0.5501527817901806
+        },
+        {
+          "rank": 6,
+          "feature": "recipient_age_steps",
+          "mean_abs_shap": 0.47503257335049565
+        },
+        {
+          "rank": 7,
+          "feature": "log_amount",
+          "mean_abs_shap": 0.1400662183296401
+        },
+        {
+          "rank": 8,
+          "feature": "recipient_in_degree_24h",
+          "mean_abs_shap": 0.13732299166839804
+        },
+        {
+          "rank": 9,
+          "feature": "recipient_distinct_senders_total",
+          "mean_abs_shap": 0.07345305696951691
+        },
+        {
+          "rank": 10,
+          "feature": "recipient_burst_ratio",
+          "mean_abs_shap": 0.0603851021605311
+        },
+        {
+          "rank": 11,
+          "feature": "type_TRANSFER",
+          "mean_abs_shap": 0.060382939848746174
+        },
+        {
+          "rank": 12,
+          "feature": "recipient_in_degree_this_step",
+          "mean_abs_shap": 0.00830653644061531
+        },
+        {
+          "rank": 13,
+          "feature": "sender_steps_since_last_tx",
+          "mean_abs_shap": 0.0007363634365199687
+        },
+        {
+          "rank": 14,
+          "feature": "sender_amount_sum_168",
+          "mean_abs_shap": 8.864336709857525e-05
+        },
+        {
+          "rank": 15,
+          "feature": "sender_amount_sum_24",
+          "mean_abs_shap": 1.1797540089355607e-05
+        }
+      ],
+      "overall_mean_abs_shap_total": 4.316740032206223,
+      "layer_importance": [
+        {
+          "layer": "m1_transaction",
+          "display_name": "M1 transaction",
+          "features_retained": 6,
+          "mean_abs_shap_total": 2.736745392345899,
+          "share": 0.633984296466236,
+          "note": ""
+        },
+        {
+          "layer": "m2_velocity",
+          "display_name": "M2 velocity",
+          "features_retained": 15,
+          "mean_abs_shap_total": 0.0008417784556375409,
+          "share": 0.00019500327778768743,
+          "note": ""
+        },
+        {
+          "layer": "m3_behaviour",
+          "display_name": "M3 behaviour",
+          "features_retained": 0,
+          "mean_abs_shap_total": 0.0,
+          "share": 0.0,
+          "note": "none retained (0 features)"
+        },
+        {
+          "layer": "m4_graph",
+          "display_name": "M4 graph",
+          "features_retained": 6,
+          "mean_abs_shap_total": 1.5791528614046866,
+          "share": 0.3658207002559764,
+          "note": ""
+        }
+      ],
+      "no_positive_contributor": {
+        "alert_count": 0,
+        "share_of_alerts": 0.0
+      },
+      "top1_reason_counts": [
+        {
+          "feature": "hour_of_day",
+          "top1_count": 807
+        },
+        {
+          "feature": "amount",
+          "top1_count": 238
+        },
+        {
+          "feature": "recipient_in_degree_total",
+          "top1_count": 50
+        },
+        {
+          "feature": "log_amount",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_CASH_OUT",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_TRANSFER",
+          "top1_count": 0
+        },
+        {
+          "feature": "day_of_week",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_prior_count",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_1",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_amount_sum_1",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_1",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_6",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_amount_sum_6",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_6",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_24",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_amount_sum_24",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_24",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_168",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_amount_sum_168",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_168",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_this_step",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_steps_since_last_tx",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_in_degree_24h",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_in_degree_this_step",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_distinct_senders_total",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_age_steps",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_burst_ratio",
+          "top1_count": 0
+        }
+      ],
+      "timing": {
+        "warmup_calls_dropped": 50,
+        "measured_calls": 1000,
+        "median_ms": 22.062999996705912,
+        "p95_ms": 39.561869998215094,
+        "unit": "single-row SHAP contribution call",
+        "cycling": "alert rows cycled in test order when fewer than 1,000 alerts exist"
+      },
+      "examples": [
+        {
+          "status": "POSITIVE_CONTRIBUTORS",
+          "reason_codes": [
+            {
+              "feature": "recipient_in_degree_total",
+              "observed_value": 0.0,
+              "typical_value": 4.0,
+              "contribution": 2.1445682048797607,
+              "reason": "Number of earlier transactions to this recipient. Observed value: 0; typical value (sample median): 4."
+            },
+            {
+              "feature": "day_of_week",
+              "observed_value": 4.0,
+              "typical_value": 0.0,
+              "contribution": 0.7166017889976501,
+              "reason": "Day of the week, taken from the step over 24 modulo 7. Observed value: 4; typical value (sample median): 0."
+            },
+            {
+              "feature": "recipient_age_steps",
+              "observed_value": 0.0,
+              "typical_value": 414.0,
+              "contribution": 0.4913580119609833,
+              "reason": "Current step minus the first step this recipient was seen as a recipient; zero if never seen before. Observed value: 0; typical value (sample median): 414."
+            }
+          ]
+        },
+        {
+          "status": "POSITIVE_CONTRIBUTORS",
+          "reason_codes": [
+            {
+              "feature": "recipient_in_degree_total",
+              "observed_value": 0.0,
+              "typical_value": 4.0,
+              "contribution": 2.1432101726531982,
+              "reason": "Number of earlier transactions to this recipient. Observed value: 0; typical value (sample median): 4."
+            },
+            {
+              "feature": "day_of_week",
+              "observed_value": 4.0,
+              "typical_value": 0.0,
+              "contribution": 0.6680037379264832,
+              "reason": "Day of the week, taken from the step over 24 modulo 7. Observed value: 4; typical value (sample median): 0."
+            },
+            {
+              "feature": "recipient_age_steps",
+              "observed_value": 0.0,
+              "typical_value": 414.0,
+              "contribution": 0.48391982913017273,
+              "reason": "Current step minus the first step this recipient was seen as a recipient; zero if never seen before. Observed value: 0; typical value (sample median): 414."
+            }
+          ]
+        }
+      ],
+      "layer_link": {
+        "rows": [
+          {
+            "layer": "m1_transaction",
+            "layer_label": "M1 transaction",
+            "features_retained": 6,
+            "shap_share": 0.633984296466236,
+            "none_retained_note": "",
+            "recorded_ablation_row": "M1",
+            "recorded_ablation_features": 6,
+            "recorded_pr_auc": 0.4659,
+            "recorded_roc_auc": 0.8831,
+            "recorded_delta_pr_vs_full": -0.1408,
+            "recorded_delta_roc_vs_full": -0.0519
+          },
+          {
+            "layer": "m2_velocity",
+            "layer_label": "M2 velocity",
+            "features_retained": 15,
+            "shap_share": 0.00019500327778768743,
+            "none_retained_note": "",
+            "recorded_ablation_row": null,
+            "recorded_ablation_features": null,
+            "recorded_pr_auc": null,
+            "recorded_roc_auc": null,
+            "recorded_delta_pr_vs_full": null,
+            "recorded_delta_roc_vs_full": null
+          },
+          {
+            "layer": "m3_behaviour",
+            "layer_label": "M3 behaviour",
+            "features_retained": 0,
+            "shap_share": 0.0,
+            "none_retained_note": "none retained (0 features)",
+            "recorded_ablation_row": null,
+            "recorded_ablation_features": null,
+            "recorded_pr_auc": null,
+            "recorded_roc_auc": null,
+            "recorded_delta_pr_vs_full": null,
+            "recorded_delta_roc_vs_full": null
+          },
+          {
+            "layer": "m4_graph",
+            "layer_label": "M4 graph",
+            "features_retained": 6,
+            "shap_share": 0.3658207002559764,
+            "none_retained_note": "",
+            "recorded_ablation_row": "M1+M4",
+            "recorded_ablation_features": 12,
+            "recorded_pr_auc": 0.6022,
+            "recorded_roc_auc": 0.9349,
+            "recorded_delta_pr_vs_full": -0.0045,
+            "recorded_delta_roc_vs_full": -0.0001
+          }
+        ],
+        "full_model_reference": {
+          "layers": "M1+M2+M3+M4 (full)",
+          "features": 27,
+          "pr_auc": 0.6067,
+          "roc_auc": 0.935,
+          "delta_pr_vs_full": 0.0,
+          "delta_roc_vs_full": 0.0
+        },
+        "ablated_estimator": "XGBoost",
+        "note": "Descriptive comparison only; not causal and no significance test was run."
+      },
+      "row_level_output": "artifacts/shap/model_a_xgboost_alert_reasons.jsonl"
+    },
+    "model_b": {
+      "model": "Model B",
+      "estimator": "logistic",
+      "feature_count": 35,
+      "features": [
+        "amount",
+        "log_amount",
+        "type_CASH_IN",
+        "type_CASH_OUT",
+        "type_DEBIT",
+        "type_PAYMENT",
+        "type_TRANSFER",
+        "hour_of_day",
+        "day_of_week",
+        "sender_prior_count",
+        "has_history",
+        "sender_tx_count_1",
+        "sender_amount_sum_1",
+        "sender_distinct_recipients_1",
+        "sender_tx_count_6",
+        "sender_amount_sum_6",
+        "sender_distinct_recipients_6",
+        "sender_tx_count_24",
+        "sender_amount_sum_24",
+        "sender_distinct_recipients_24",
+        "sender_tx_count_168",
+        "sender_amount_sum_168",
+        "sender_distinct_recipients_168",
+        "sender_tx_count_this_step",
+        "sender_steps_since_last_tx",
+        "amount_to_prior_median",
+        "new_recipient_flag",
+        "rare_type_flag",
+        "off_hours_surprisal",
+        "recipient_in_degree_24h",
+        "recipient_in_degree_total",
+        "recipient_in_degree_this_step",
+        "recipient_distinct_senders_total",
+        "recipient_age_steps",
+        "recipient_burst_ratio"
+      ],
+      "artifact": "models/model_b/final_logistic.joblib",
+      "artifact_sha256": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "artifact_unchanged": true,
+      "test_rows": 209446,
+      "train_rows": 146690,
+      "sampling": {
+        "seed": 2026,
+        "replacement": false,
+        "global_sample_rows": 5000,
+        "background_rows": 2000
+      },
+      "consistency": {
+        "saved_scores_max_abs_diff": 0.0,
+        "saved_score_tolerance": 1e-06,
+        "alert_count": 238,
+        "recorded_tp_plus_fp": 238,
+        "frozen_threshold": 0.9896317955829664
+      },
+      "additivity": {
+        "method": "analytic linear SHAP",
+        "tolerance": 1e-06,
+        "max_abs_error_sample": 3.552713678800501e-15,
+        "max_abs_error_alerts": 5.329070518200751e-15,
+        "max_abs_error_overall": 5.329070518200751e-15,
+        "passed": true
+      },
+      "determinism": {
+        "identical_on_repeat": true,
+        "max_abs_diff": 0.0
+      },
+      "top15_features": [
+        {
+          "rank": 1,
+          "feature": "sender_prior_count",
+          "mean_abs_shap": 0.8443662382712036
+        },
+        {
+          "rank": 2,
+          "feature": "log_amount",
+          "mean_abs_shap": 0.8279523144791164
+        },
+        {
+          "rank": 3,
+          "feature": "sender_distinct_recipients_6",
+          "mean_abs_shap": 0.5238063155585204
+        },
+        {
+          "rank": 4,
+          "feature": "off_hours_surprisal",
+          "mean_abs_shap": 0.5141596581258804
+        },
+        {
+          "rank": 5,
+          "feature": "sender_distinct_recipients_168",
+          "mean_abs_shap": 0.4356181828086486
+        },
+        {
+          "rank": 6,
+          "feature": "sender_amount_sum_168",
+          "mean_abs_shap": 0.37116435548324844
+        },
+        {
+          "rank": 7,
+          "feature": "new_recipient_flag",
+          "mean_abs_shap": 0.35915109361790293
+        },
+        {
+          "rank": 8,
+          "feature": "sender_tx_count_this_step",
+          "mean_abs_shap": 0.32803766872627166
+        },
+        {
+          "rank": 9,
+          "feature": "amount",
+          "mean_abs_shap": 0.25101511542192856
+        },
+        {
+          "rank": 10,
+          "feature": "recipient_age_steps",
+          "mean_abs_shap": 0.23192067973992317
+        },
+        {
+          "rank": 11,
+          "feature": "sender_amount_sum_24",
+          "mean_abs_shap": 0.22160650155617778
+        },
+        {
+          "rank": 12,
+          "feature": "sender_tx_count_6",
+          "mean_abs_shap": 0.20457162803485995
+        },
+        {
+          "rank": 13,
+          "feature": "sender_tx_count_1",
+          "mean_abs_shap": 0.17503897895558534
+        },
+        {
+          "rank": 14,
+          "feature": "rare_type_flag",
+          "mean_abs_shap": 0.15650109360205205
+        },
+        {
+          "rank": 15,
+          "feature": "sender_distinct_recipients_1",
+          "mean_abs_shap": 0.15340335923777954
+        }
+      ],
+      "overall_mean_abs_shap_total": 6.540214503905205,
+      "layer_importance": [
+        {
+          "layer": "m1_transaction",
+          "display_name": "M1 transaction",
+          "features_retained": 9,
+          "mean_abs_shap_total": 1.367869291269352,
+          "share": 0.20914746610414509,
+          "note": ""
+        },
+        {
+          "layer": "m2_velocity",
+          "display_name": "M2 velocity",
+          "features_retained": 16,
+          "mean_abs_shap_total": 3.734702814038182,
+          "share": 0.5710367468541233,
+          "note": ""
+        },
+        {
+          "layer": "m3_behaviour",
+          "display_name": "M3 behaviour",
+          "features_retained": 4,
+          "mean_abs_shap_total": 1.043838547798616,
+          "share": 0.15960310585766463,
+          "note": ""
+        },
+        {
+          "layer": "m4_graph",
+          "display_name": "M4 graph",
+          "features_retained": 6,
+          "mean_abs_shap_total": 0.39380385079905533,
+          "share": 0.06021268118406704,
+          "note": ""
+        }
+      ],
+      "no_positive_contributor": {
+        "alert_count": 0,
+        "share_of_alerts": 0.0
+      },
+      "top1_reason_counts": [
+        {
+          "feature": "sender_tx_count_this_step",
+          "top1_count": 141
+        },
+        {
+          "feature": "off_hours_surprisal",
+          "top1_count": 66
+        },
+        {
+          "feature": "sender_distinct_recipients_6",
+          "top1_count": 13
+        },
+        {
+          "feature": "log_amount",
+          "top1_count": 6
+        },
+        {
+          "feature": "sender_tx_count_1",
+          "top1_count": 6
+        },
+        {
+          "feature": "sender_amount_sum_1",
+          "top1_count": 3
+        },
+        {
+          "feature": "sender_amount_sum_24",
+          "top1_count": 2
+        },
+        {
+          "feature": "new_recipient_flag",
+          "top1_count": 1
+        },
+        {
+          "feature": "amount",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_CASH_IN",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_CASH_OUT",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_DEBIT",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_PAYMENT",
+          "top1_count": 0
+        },
+        {
+          "feature": "type_TRANSFER",
+          "top1_count": 0
+        },
+        {
+          "feature": "hour_of_day",
+          "top1_count": 0
+        },
+        {
+          "feature": "day_of_week",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_prior_count",
+          "top1_count": 0
+        },
+        {
+          "feature": "has_history",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_1",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_6",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_amount_sum_6",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_24",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_24",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_tx_count_168",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_amount_sum_168",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_distinct_recipients_168",
+          "top1_count": 0
+        },
+        {
+          "feature": "sender_steps_since_last_tx",
+          "top1_count": 0
+        },
+        {
+          "feature": "amount_to_prior_median",
+          "top1_count": 0
+        },
+        {
+          "feature": "rare_type_flag",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_in_degree_24h",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_in_degree_total",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_in_degree_this_step",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_distinct_senders_total",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_age_steps",
+          "top1_count": 0
+        },
+        {
+          "feature": "recipient_burst_ratio",
+          "top1_count": 0
+        }
+      ],
+      "timing": {
+        "warmup_calls_dropped": 50,
+        "measured_calls": 1000,
+        "median_ms": 16.824150003230898,
+        "p95_ms": 34.680830000434064,
+        "unit": "single-row SHAP contribution call",
+        "cycling": "alert rows cycled in test order when fewer than 1,000 alerts exist"
+      },
+      "examples": [
+        {
+          "status": "POSITIVE_CONTRIBUTORS",
+          "reason_codes": [
+            {
+              "feature": "sender_tx_count_this_step",
+              "observed_value": 2.0,
+              "typical_value": 0.0,
+              "contribution": 1.9397625438742565,
+              "reason": "Number of earlier transactions by this sender in the same step. Observed value: 2; typical value (sample median): 0."
+            },
+            {
+              "feature": "off_hours_surprisal",
+              "observed_value": 4.0546793937683105,
+              "typical_value": 2.406944990158081,
+              "contribution": 1.7009067286362152,
+              "reason": "Negative natural log of the ratio of earlier sender transactions at this hour of day plus one to sender prior transaction count plus 24; empty when there is too little sender history. Observed value: 4.05468; typical value (sample median): 2.40694."
+            },
+            {
+              "feature": "new_recipient_flag",
+              "observed_value": 1.0,
+              "typical_value": 0.0,
+              "contribution": 1.153314408324931,
+              "reason": "One when the sender has never sent to this recipient before, otherwise zero. Observed value: 1; typical value (sample median): 0."
+            }
+          ]
+        },
+        {
+          "status": "POSITIVE_CONTRIBUTORS",
+          "reason_codes": [
+            {
+              "feature": "sender_tx_count_this_step",
+              "observed_value": 3.0,
+              "typical_value": 0.0,
+              "contribution": 3.003228783693284,
+              "reason": "Number of earlier transactions by this sender in the same step. Observed value: 3; typical value (sample median): 0."
+            },
+            {
+              "feature": "sender_distinct_recipients_6",
+              "observed_value": 6.0,
+              "typical_value": 2.0,
+              "contribution": 1.644233346987102,
+              "reason": "Number of distinct recipients this sender sent to in the last 6 steps. Observed value: 6; typical value (sample median): 2."
+            },
+            {
+              "feature": "off_hours_surprisal",
+              "observed_value": 3.6995368003845215,
+              "typical_value": 2.406944990158081,
+              "contribution": 1.2831708410030382,
+              "reason": "Negative natural log of the ratio of earlier sender transactions at this hour of day plus one to sender prior transaction count plus 24; empty when there is too little sender history. Observed value: 3.69954; typical value (sample median): 2.40694."
+            }
+          ]
+        }
+      ],
+      "layer_link": {
+        "rows": [
+          {
+            "layer": "m1_transaction",
+            "layer_label": "M1 transaction",
+            "features_retained": 9,
+            "shap_share": 0.20914746610414509,
+            "none_retained_note": "",
+            "recorded_ablation_row": "M1",
+            "recorded_ablation_features": 9,
+            "recorded_pr_auc": 0.0064,
+            "recorded_roc_auc": 0.6062,
+            "recorded_delta_pr_vs_full": -0.3439,
+            "recorded_delta_roc_vs_full": -0.2946
+          },
+          {
+            "layer": "m2_velocity",
+            "layer_label": "M2 velocity",
+            "features_retained": 16,
+            "shap_share": 0.5710367468541233,
+            "none_retained_note": "",
+            "recorded_ablation_row": "M1+M2",
+            "recorded_ablation_features": 25,
+            "recorded_pr_auc": 0.2416,
+            "recorded_roc_auc": 0.8141,
+            "recorded_delta_pr_vs_full": -0.1087,
+            "recorded_delta_roc_vs_full": -0.0867
+          },
+          {
+            "layer": "m3_behaviour",
+            "layer_label": "M3 behaviour",
+            "features_retained": 4,
+            "shap_share": 0.15960310585766463,
+            "none_retained_note": "",
+            "recorded_ablation_row": "M1+M2+M3",
+            "recorded_ablation_features": 29,
+            "recorded_pr_auc": 0.3487,
+            "recorded_roc_auc": 0.9016,
+            "recorded_delta_pr_vs_full": -0.0016,
+            "recorded_delta_roc_vs_full": 0.0008
+          },
+          {
+            "layer": "m4_graph",
+            "layer_label": "M4 graph",
+            "features_retained": 6,
+            "shap_share": 0.06021268118406704,
+            "none_retained_note": "",
+            "recorded_ablation_row": "M1+M2+M3+M4",
+            "recorded_ablation_features": 35,
+            "recorded_pr_auc": 0.3503,
+            "recorded_roc_auc": 0.9008,
+            "recorded_delta_pr_vs_full": 0.0,
+            "recorded_delta_roc_vs_full": 0.0
+          }
+        ],
+        "full_model_reference": {
+          "layers": "M1+M2+M3+M4",
+          "features": 35,
+          "pr_auc": 0.3503,
+          "roc_auc": 0.9008,
+          "delta_pr_vs_full": 0.0,
+          "delta_roc_vs_full": 0.0
+        },
+        "ablated_estimator": "logistic",
+        "note": "Descriptive comparison only; not causal and no significance test was run."
+      },
+      "row_level_output": "artifacts/shap/model_b_logistic_alert_reasons.jsonl"
+    }
+  }
+}
