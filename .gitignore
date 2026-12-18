@@ -60,3 +60,6 @@ tmp/
 
 # Policy-study derived artifacts (validation scores, later policy outputs)
 /artifacts/policy_study/
+
+# SHAP row-level outputs stay local and are never committed
+/artifacts/shap/
