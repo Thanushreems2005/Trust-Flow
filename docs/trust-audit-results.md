@@ -114,6 +114,8 @@ Recorded totals: 8 FAIL / 5 PASS / 2 INCONCLUSIVE. Derived totals: 10 FAIL / 5 P
 
 Without hour_of_day and day_of_week Model A keeps about 82% of the reference PR-AUC (drop vs 0.20 limit). Time-only PR-AUC exceeds the 2x limit, so Audit 3 is FAIL although the no-time check passes. docs/shap-results.md counts hour_of_day as top-1 reason for 807 of 1,095 alerts; that is a different measure; both are reported.
 
+Reference cross-check vs recorded 0.5433: difference 2.95e-5 (from the raw JSON alignment.cross_check).
+
 ## 5. Audit 3 Model B (exploratory)
 
 | Variant | Reference | No-time | Relative drop | No-time status | Time-only | Time-only status | Overall | Label |
@@ -155,3 +157,8 @@ The runner was not changed after the run.
 - Model B Isolation Forest drift uses its recorded 146,690-row window, not the OOF window.
 - Thresholds not changed.
 - Raw evidence is `docs/trust-audit-raw.json`.
+- SHA-256 of the raw evidence file: ACA71EBA19B9E045E324508956FE0593215C5D790400A57D16F7614729F374E4
+- Audit 1a uses a single shuffle seed (2026), one draw per estimator; seed-to-seed variation was not tested.
+- Model B OOF scores are pooled across 3 time-ordered folds.
+- No confidence intervals are reported for any audit metric.
+- A FAIL means a rule fixed before the run was not met; it does not by itself show leakage, and a PASS does not prove its absence.
