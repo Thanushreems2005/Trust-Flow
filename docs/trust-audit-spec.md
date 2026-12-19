@@ -218,3 +218,25 @@ The raw JSON must contain aggregate values only: no row-level labels, scores, `e
 **11.5 No other changes.** This amendment changes no pass rule or threshold in sections 1–10, except for adding the `0.05` tolerance in 11.2.
 
 **Reason.** Sections 1–10 remain frozen; the only added tolerance is the `0.05` control tolerance in 11.2.
+
+## 12. Amendment 2 (dated 2026-12-19, before any run)
+
+**12.1 Meaning of "loaded" in section 5.** A test row counts as loaded only if it is retained in memory after the read step, joined, fitted on, scored, hashed or reported. Feature and raw label files hold all windows in one file, so a transient read cannot be avoided. Required: (a) Model A/B audit loaders read in chunks of 100000 rows in file order, stop at the first chunk containing a row beyond the last allowed step (Model A validation end 620; Model B train end 1056), and drop every row beyond that step from that chunk before any join. (b) They verify step is non-decreasing in file order and that row counts equal the recorded counts (Model A train+validation 2,731,934 rows; Model B history 319,680 + train 146,690). A mismatch makes that check INCONCLUSIVE with the reason. (c) IEEE-CIS uses `load_ieee_cis_frame(windows=("train","validation"), allow_test=False)`; it reads full files transiently and filters at once. (d) Test rows are never retained, fitted, scored, hashed or reported. (e) A4 limits disclose the transient read.
+
+**Reason.** A3-0 found feature CSVs and raw label files are single files with all windows, so reading zero test bytes is impossible; what matters is that no test row participates.
+
+**12.2 Audit loaders must not call `load_model_a`, `load_model_b`, `split_model_a` or `split_model_b`.** New loader code is verified against them on toy files only.
+
+**Reason.** those functions return test rows (src/models/step01_load_training_tables.py:186-290).
+
+**12.3 Frozen settings and feature lists come from recorded JSON (`final_results.json`, `dev_selection.json`, `frozen_*.json`), read-only.** Assert feature counts: Model A 27, Model B 35, IEEE primary 66, sensitivity_c 66, secondary_vendor 441.
+
+**Reason.** IEEE uses different frozen settings than Model A/B (src/models/ieee_cis/config.py:146-147); recomputing selection could drift.
+
+**12.4 Each check runs in isolation.** An exception or memory error is recorded as that check's INCONCLUSIVE with exception class and message, and is not retried.
+
+**Reason.** section 6 says an execution failure is reported as the result, not retried.
+
+**12.5 No pass rule or threshold in sections 1-11 changes.**
+
+**Reason.** sections 1-11 remain frozen.
