@@ -1,4 +1,4 @@
-# Purpose: Implement the A3c-2 trust-audit runner with a documented provider interface, resume support, isolated checks, aggregate JSON writes, a toy-only dry run, whitelisted preflight metadata, and guarded single-run CLI wiring.
+# Purpose: Implement the A3c-3a trust-audit runner with provider wiring, resume support, isolated checks, aggregate JSON writes, toy dry run, whitelisted preflight metadata, guarded single-run CLI checks, per-estimator Audit 1a persistence, and status-free progress lines.
 # Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path; the real provider is used only by --preflight or guarded --run, never by tests here.
 # Outputs: Per-check aggregate results in docs/trust-audit-raw.json, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, a printed dry-run summary, or one whitelisted preflight JSON line; preflight writes no file.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner tests.test_trust_audit_provider -v
@@ -153,6 +153,12 @@ def _resolve_provider_path(repo_root, value):  # Return a resolved Path for a pr
 def _iso_now():  # Return one ISO-8601 UTC timestamp.
     # Use timezone-aware UTC to avoid host local-time ambiguity.
     return datetime.now(timezone.utc).isoformat()  # ISO timestamp string.
+
+
+# Print one progress line containing only an ISO timestamp and the check or estimator key.
+def _print_progress(key):  # Write one status-free progress line to stdout.
+    # Print the ISO timestamp and key only, flushing immediately for live progress.
+    print(f"{_iso_now()} {key}", flush=True)  # One progress line with no status or metric words.
 
 
 # Return a standard INCONCLUSIVE result dict for a check.
@@ -532,7 +538,7 @@ def _run_one_1a(provider, estimator_id, model, config, estimator, cache, recorde
 
 
 # Run Audit 1a for every provider-supervised estimator with secondary_vendor last.
-def _check_audit1a(provider):  # Return Audit 1a report.
+def _check_audit1a(provider, raw, repo_root, raw_rel_path):  # Return Audit 1a report after per-estimator persistence.
     # Read provider estimator paths to determine which supervised estimators exist.
     paths = provider.estimator_paths()  # Estimator id to path.
     # Require a mapping so supervised ids can be filtered.
@@ -543,14 +549,22 @@ def _check_audit1a(provider):  # Return Audit 1a report.
     ordered_ids = [estimator_id for estimator_id in _AUDIT1A_ORDER if estimator_id in paths]  # Ordered supervised ids.
     # Read recorded counts once for all estimators.
     recorded_counts = provider.recorded_counts()  # Provider recorded counts.
-    # Prepare a per-check split cache.
+    # Read existing persisted Audit 1a parts for resume.
+    parts = raw.get("audit_1a_parts")  # Existing estimator-id result mapping.
+    # Initialise an empty parts mapping when absent or malformed.
+    if not isinstance(parts, dict):  # Missing/malformed parts guard.
+        # Create a fresh mapping on the raw aggregate object.
+        parts = {}  # Fresh estimator-id result mapping.
+        # Attach the mapping so persisted writes include it.
+        raw["audit_1a_parts"] = parts  # Store parts mapping.
+    # Prepare a per-check split cache for estimators that still need fitting.
     cache = {}  # Split key to split tuple or exception.
-    # Prepare report rows and statuses in estimator order.
-    rows = {}  # Estimator id to 1a row.
-    # Collect each row status for section 1 aggregation.
-    statuses = []  # Row statuses in order.
-    # Walk every supervised estimator id.
-    for estimator_id in ordered_ids:  # Run one isolated check per estimator.
+    # Walk every supervised estimator id in frozen order.
+    for estimator_id in ordered_ids:  # Run or skip one isolated check per estimator.
+        # Skip every estimator result already persisted on disk.
+        if estimator_id in parts and parts[estimator_id] is not None:  # Resume skip branch.
+            # Leave finished estimator results untouched.
+            continue  # Next estimator id.
         # Parse the estimator id into model, configuration, and estimator tokens.
         parsed = _parse_estimator_id(estimator_id)  # Parsed id tokens or None.
         # Skip unrecognized ids that are not in the frozen supervised list.
@@ -559,17 +573,37 @@ def _check_audit1a(provider):  # Return Audit 1a report.
             continue  # Not part of Audit 1a scope.
         # Unpack parsed tokens.
         model, config, estimator = parsed  # Parsed model/configuration/estimator.
+        # Print one status-free start progress line for this estimator key.
+        _print_progress(estimator_id)  # Estimator start progress line.
         # Isolate this estimator's check so ordinary failures become its INCONCLUSIVE row.
         result = run_isolated(_run_one_1a, provider, estimator_id, model, config, estimator, cache, recorded_counts)  # Isolated 1a row.
         # Normalize isolated failures with an explicit reason.
         result = _normalise_result(result)  # Normalized 1a row.
+        # Print one status-free end progress line for this estimator key.
+        _print_progress(estimator_id)  # Estimator end progress line.
+        # Store the finished estimator result in the persisted parts mapping.
+        parts[estimator_id] = result  # Record finished estimator part.
+        # Persist the partial aggregate immediately after this estimator finishes.
+        write_raw_json(raw_rel_path, raw, repo_root)  # Checkpoint one estimator result.
+    # Build ordered rows and statuses from the persisted parts.
+    rows = {}  # Estimator id to 1a row.
+    # Collect each row status for section 1 aggregation.
+    statuses = []  # Row statuses in order.
+    # Walk every supervised estimator id in frozen order.
+    for estimator_id in ordered_ids:  # Build deterministic report order.
+        # Read the persisted result for this estimator.
+        result = parts.get(estimator_id)  # Persisted estimator result.
+        # Stop before reporting completion when any required estimator part is absent.
+        if result is None:  # Missing part guard.
+            # Raise so the caller does not record a partial audit_1a completion.
+            raise RuntimeError(f"Audit 1a incomplete: missing persisted part {estimator_id}")  # Incomplete part refusal.
         # Store the row under its estimator id.
         rows[estimator_id] = result  # Record row.
         # Collect its status for aggregate_status.
         statuses.append(_result_status(result))  # Collect row status.
     # Aggregate every 1a row status via section 1.
     overall = aggregate_status(statuses)  # Audit 1a overall status.
-    # Return the per-estimator rows plus status aliases.
+    # Return the per-estimator rows plus status aliases only when every part exists.
     return {"estimators": rows, "overall": overall, "status": overall}  # Audit 1a report.
 
 
@@ -703,12 +737,16 @@ def _run_check(raw, key, fn, repo_root, raw_rel_path):  # Return True when the c
     if key in raw and raw[key] is not None:  # Already-recorded branch.
         # Report that the check was skipped.
         return False  # Resume skip.
+    # Print one status-free start progress line for the check key.
+    _print_progress(key)  # Check start progress line.
     # Record the ISO start timestamp before invoking the isolated check.
     start = _iso_now()  # Check start time.
     # Run the check inside the frozen section 12.4 isolation wrapper.
     result = run_isolated(fn)  # Ordinary exceptions become INCONCLUSIVE.
     # Normalize isolated failures to include an explicit reason.
     result = _normalise_result(result)  # Normalized check result.
+    # Print one status-free end progress line for the check key.
+    _print_progress(key)  # Check end progress line.
     # Record the ISO end timestamp after the check returns.
     end = _iso_now()  # Check end time.
     # Store the check result under its key.
@@ -800,7 +838,7 @@ def run_all(provider, repo_root, raw_rel_path="docs/trust-audit-raw.json"):  # R
         ("audit2", lambda: _check_audit2(provider, root)),  # Audit 2 next.
         ("audit_1b", lambda: _check_audit1b(provider, root)),  # Audit 1b next.
         ("audit_1c", lambda: _check_audit1c(provider, root)),  # Audit 1c next.
-        ("audit_1a", lambda: _check_audit1a(provider)),  # Audit 1a next.
+        ("audit_1a", lambda: _check_audit1a(provider, raw, root, raw_rel_path)),  # Audit 1a next with per-estimator persistence.
         ("audit3_model_a", lambda: _check_audit3_model_a(provider, root)),  # Required Audit 3.
         ("audit3_model_b_exploratory", lambda: _check_audit3_model_b(provider, root)),  # Exploratory mirror.
         ("hash_after", lambda: _check_hashes(provider, root)),  # Post-run hashes.
@@ -1446,18 +1484,20 @@ def _assert_clean_tree_except_readme(root):  # Raise RuntimeError when any non-R
         if not line.strip():  # Blank line guard.
             # Ignore blank lines.
             continue  # Next status line.
-        # Extract the path portion from the XY<space>path porcelain form.
-        path_text = line[3:].strip() if len(line) >= 4 else line.strip()  # Porcelain path text.
-        # Allow only README.md to remain dirty.
-        if path_text == "README.md":  # Permitted README-only change.
-            # Ignore README.md dirtiness.
+        # Allow exactly modified README.md and untracked/modified aggregate raw JSON.
+        if line == " M README.md":  # Permitted README-only modification.
+            # Ignore the exact README.md dirty line.
+            continue  # Next status line.
+        # Allow the aggregate raw JSON in either untracked or modified state.
+        if line in ("?? docs/trust-audit-raw.json", " M docs/trust-audit-raw.json"):  # Permitted raw output states.
+            # Ignore pre-run aggregate raw JSON dirtiness.
             continue  # Next status line.
         # Record every other dirty path.
-        dirty_lines.append(line)  # Non-README dirty entry.
-    # Refuse the real run when any non-README path is dirty.
+        dirty_lines.append(line)  # Non-whitelisted dirty entry.
+    # Refuse the real run when any non-whitelisted line is dirty.
     if dirty_lines:  # Dirty-tree guard.
         # Report the dirty entries without running git or provider work.
-        raise RuntimeError("working tree must be clean except README.md: " + "; ".join(dirty_lines))  # Dirty tree refusal.
+        raise RuntimeError("working tree must be clean except README.md and docs/trust-audit-raw.json: " + "; ".join(dirty_lines))  # Dirty tree refusal.
 
 
 # Read the current git HEAD commit in the supplied repository root.
