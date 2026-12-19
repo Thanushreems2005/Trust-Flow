@@ -2,7 +2,7 @@
 # Inputs: A temporary ToyProvider that writes only toy joblib estimators, toy JSON, a toy hash target, and toy .npz files under TemporaryDirectory; no real data, models/, artifacts/, or real audit run.
 # Outputs: Unittest pass/fail outcomes for run_all, resume, count checks, hash guard, output path guard, npz allowlist, and CLI main.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner -v
-# Used by: A3c-1 red/green verification and later A3c-2 real-provider wiring.
+# Used by: A3c-1/A3c-2 red/green verification and later real-provider wiring.
 
 # Use contextlib to capture CLI dry-run output.
 import contextlib  # Standard-library output redirection helper.
@@ -658,18 +658,20 @@ class AuditRunnerTests(unittest.TestCase):  # Runner toy contract tests.
                 # Assert no decoy test-score path was loaded.
                 self.assertNotIn("test_scores", path_text)  # No test-score archive.
 
-    # Verify --run without confirmation is refused and confirmed --run raises the A3c-2 placeholder error.
-    def test_cli_run_requires_confirm_and_raises_not_implemented(self):  # CLI run guard test.
+    # Verify --run without confirmation is refused and confirmed --run refuses a dirty tree.
+    def test_cli_run_requires_confirm_and_refuses_dirty_tree(self):  # CLI run guard test.
         # Require --run alone to be rejected.
         with self.assertRaises(ValueError):  # Missing confirmation must raise.
             # Call the CLI with --run but no confirmation flag.
             main(["--run"])  # Missing --confirm-single-run.
-        # Require confirmed --run to raise the exact placeholder NotImplementedError.
-        with self.assertRaises(NotImplementedError) as context:  # Real provider is not present yet.
-            # Call the CLI with both required run flags.
-            main(["--run", "--confirm-single-run"])  # Confirmed single-run placeholder.
-        # Require the exact placeholder message.
-        self.assertEqual(str(context.exception), "real provider arrives in A3c-2")  # Exact A3c-2 message.
+        # Build a mocked dirty porcelain result containing a non-README path.
+        dirty = mock.Mock(returncode=0, stdout="?? src/new_file.py\n", stderr="")  # Dirty git status result.
+        # Use a temporary root and mock git plus the real provider boundary.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("src.audits.trust_audit_runner.REPO_ROOT", Path(tmp)), mock.patch("subprocess.run", return_value=dirty), mock.patch("src.audits.trust_audit_runner.RealProvider", side_effect=AssertionError("must not build provider")):  # Guard boundary.
+            # Require confirmed --run to refuse the dirty tree before provider work.
+            with self.assertRaises(RuntimeError):  # Dirty tree must raise.
+                # Call the CLI with both required run flags on a dirty tree.
+                main(["--run", "--confirm-single-run"])  # Confirmed dirty run attempt.
 
     # Verify --dry-run builds a toy provider in a temporary root and prints a summary.
     def test_cli_dry_run_prints_summary(self):  # CLI dry-run test.

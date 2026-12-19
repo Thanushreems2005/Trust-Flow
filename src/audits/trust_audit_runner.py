@@ -1,8 +1,8 @@
-# Purpose: Implement the A3c-1 trust-audit runner with a documented provider interface, resume support, isolated checks, aggregate JSON writes, and a toy-only CLI dry run.
-# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path only; no real data or real provider is used here.
-# Outputs: Per-check aggregate results in docs/trust-audit-raw.json, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, and a printed dry-run summary; no other run output is written.
-# How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner -v
-# Used by: A3c-1 red/green verification and the later A3c-2 real provider wiring; this module never pushes or stages README.md.
+# Purpose: Implement the A3c-2 trust-audit runner with a documented provider interface, resume support, isolated checks, aggregate JSON writes, a toy-only dry run, whitelisted preflight metadata, and guarded single-run CLI wiring.
+# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path; the real provider is used only by --preflight or guarded --run, never by tests here.
+# Outputs: Per-check aggregate results in docs/trust-audit-raw.json, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, a printed dry-run summary, or one whitelisted preflight JSON line; preflight writes no file.
+# How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner tests.test_trust_audit_provider -v
+# Used by: A3c-2 red/green verification and the later single real audit run; this module never pushes or stages README.md.
 #
 # Provider interface (plain duck-typed class; no base class required):
 #   feature_lists() -> {estimator_id: [feature_name, ...]} for Audit 1b.
@@ -27,6 +27,10 @@ import argparse  # Standard-library command-line parser.
 import json  # Standard-library JSON decoder.
 # Use sys to build the toy existing-test command in the dry-run provider.
 import sys  # Standard-library interpreter path lookup.
+# Use subprocess for the guarded git cleanliness and HEAD checks before a real run.
+import subprocess  # Standard-library git command runner.
+# Use time to report non-negative preflight elapsed seconds.
+import time  # Standard-library monotonic timer.
 # Use tempfile to build the dry-run toy repository root under a disposable directory.
 import tempfile  # Standard-library temporary directory helper.
 # Use datetime and timezone for ISO run-log start and end timestamps.
@@ -48,7 +52,9 @@ from src.audits.trust_audit_core import aggregate_status  # Section 1 status agg
 # Import Audit 2 recorded drift loading/classification and the single aggregate writer.
 from src.audits.trust_audit_drift import load_drift_records, run_audit2, write_raw_json  # Audit 2 and section 7 writer.
 # Import frozen path/output/hash guards from A2b.
-from src.audits.trust_audit_guards import assert_output_allowed, hash_guard, sha256_file  # Output and hash guards.
+from src.audits.trust_audit_guards import assert_npz_allowed, assert_output_allowed, hash_guard, sha256_file  # Output, npz, and hash guards.
+# Import the A3c-2 real provider for CLI preflight and guarded single-run modes.
+from src.audits.trust_audit_provider import RealProvider  # Frozen-input provider implementation.
 # Import Audit 1b, 1c split/test, and recorded K3 helpers from A3b-2.
 from src.audits.trust_audit_leak import check_split_contract, recorded_k3_evidence, run_audit_1b, run_existing_tests  # Audit 1 helpers.
 # Import Audit 3 helpers from A3b-4.
@@ -58,6 +64,42 @@ from src.audits.trust_audit_shuffle import run_isolated, shuffle_fit_check, shuf
 
 # Freeze the single allowed reference npz relative path for the dry-run toy provider.
 _ALLOWED_NPZ = "artifacts/policy_study/validation_scores_model_a_xgboost.npz"  # Section 5 allowed reference path.
+# Freeze the repository root used by the CLI preflight and guarded single-run modes.
+REPO_ROOT = Path(__file__).resolve().parents[2]  # Repository root containing src/.
+# Freeze the single permitted raw JSON relative path for the preflight existence flag and run HEAD record.
+_RAW_JSON_REL = "docs/trust-audit-raw.json"  # Section 7 aggregate raw output path.
+# Freeze the top-level preflight output whitelist.
+_PREFLIGHT_TOP_KEYS = frozenset({  # Allowed top-level preflight report keys.
+    "json_key_present",  # JSON required-key presence booleans.
+    "json_exists",  # JSON file existence booleans.
+    "loader_counts",  # Loader row/positive counts and equality flags.
+    "feature_counts",  # Frozen feature-count equality booleans.
+    "npz",  # Allowed reference archive metadata without metrics.
+    "estimator_files_exist",  # Estimator file existence booleans.
+    "X_nbytes",  # Sum of loaded feature-matrix bytes.
+    "seconds",  # Preflight elapsed seconds.
+    "raw_json_exists",  # Whether the aggregate raw JSON already exists.
+})  # Finish preflight top-level whitelist.
+# Freeze the forbidden key names that must never appear in preflight output at any depth.
+_PREFLIGHT_FORBIDDEN_KEYS = frozenset({"pr_auc", "roc_auc", "status", "score"})  # Forbidden metric/status key names.
+# Freeze the exact allowed nested keys for each loader-count entry.
+_PREFLIGHT_LOADER_KEYS = frozenset({"rows", "positives", "equals_recorded"})  # Allowed loader-count entry keys.
+# Freeze the exact allowed nested keys for the reference npz metadata block.
+_PREFLIGHT_NPZ_KEYS = frozenset({"exists", "arrays_present", "rows", "positives", "steps_within_501_620", "alignment"})  # Allowed npz metadata keys.
+# Freeze the required reference npz array names for read-only metadata checks.
+_NPZ_REQUIRED_ARRAYS = ("event_sequence", "step", "label", "score")  # Section 4 reference arrays.
+# Freeze the Model A validation step bounds for the npz step check.
+_NPZ_FIRST_STEP = 501  # Inclusive validation step start.
+# Freeze the Model A validation last step for the npz step check.
+_NPZ_LAST_STEP = 620  # Inclusive validation step end.
+# Freeze the expected feature counts for the five dataset/configuration scopes.
+_PREFLIGHT_FEATURE_EXPECTATIONS = {  # Feature-count scope to expected count.
+    "model_a": 27,  # Model A frozen feature count.
+    "model_b": 35,  # Model B frozen feature count.
+    "ieee_primary": 66,  # IEEE primary frozen feature count.
+    "ieee_sensitivity_c": 66,  # IEEE sensitivity_c frozen feature count.
+    "ieee_secondary_vendor": 441,  # IEEE secondary_vendor frozen feature count.
+}  # Finish feature count expectations.
 # Freeze the checked runner key order for full-run logs and resume behavior.
 _CHECK_KEYS = (  # Required aggregate raw JSON check keys in execution order.
     "hash_before",  # Pre-run frozen-input SHA-256 hashes.
@@ -1024,6 +1066,462 @@ class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
         return {"model_a_pr_auc": 0.5433}  # Toy recorded reference.
 
 
+# Check whether a nested JSON key path exists without raising on malformed input.
+def _json_has_path(payload, key_path):  # Return True only when every path component is present.
+    # Start at the decoded JSON root.
+    current = payload  # Current JSON container.
+    # Normalise a single string key or component sequence into a tuple.
+    parts = tuple(key_path) if isinstance(key_path, (tuple, list)) else (key_path,)  # Key path components.
+    # Walk each component in order.
+    for part in parts:  # Nested key traversal.
+        # Require a mapping containing the requested key at every step.
+        if not isinstance(current, dict) or part not in current:  # Missing or non-mapping guard.
+            # Report absence without crashing preflight.
+            return False  # Missing nested key.
+        # Move into the next nested value.
+        current = current[part]  # Continue traversal.
+    # Report full path presence.
+    return True  # Every component exists.
+
+
+# Check one recorded JSON file for existence and all frozen required key paths.
+def _preflight_json_key_present(path, spec):  # Return True only for readable JSON with all keys present.
+    # Require the file to exist before reading.
+    if not path.is_file():  # Missing-file guard.
+        # Missing files cannot satisfy key presence.
+        return False  # Missing JSON file.
+    # Isolate unreadable or malformed JSON as False rather than crashing preflight.
+    try:  # JSON decode boundary.
+        # Decode the recorded JSON read-only.
+        payload = json.loads(path.read_text(encoding="utf-8"))  # Recorded JSON object.
+    # Treat parse/OS errors as absent metadata.
+    except (OSError, ValueError):  # Malformed JSON boundary.
+        # Report key presence false without crashing preflight.
+        return False  # Unreadable or invalid JSON.
+    # Require every configured key path to be present.
+    try:  # Key-path shape boundary.
+        # Walk each required key path.
+        for key_path in spec:  # Cover the frozen keys for this file.
+            # Stop when any required path is missing.
+            if not _json_has_path(payload, key_path):  # Missing key path.
+                # Report incomplete recorded metadata.
+                return False  # Required key absent.
+    # Treat malformed specs as absent metadata rather than crashing.
+    except TypeError:  # Malformed spec boundary.
+        # Report key presence false for non-iterable specs.
+        return False  # Invalid spec shape.
+    # Report complete recorded metadata.
+    return True  # All required keys present.
+
+
+# Return an approximate byte size for one loaded feature matrix without computing any metrics.
+def _matrix_nbytes(matrix):  # Return integer bytes for a DataFrame or ndarray feature matrix.
+    # Use pandas memory_usage when available to avoid unnecessary copies.
+    if hasattr(matrix, "memory_usage") and callable(matrix.memory_usage):  # DataFrame branch.
+        # Sum shallow per-column storage bytes.
+        return int(matrix.memory_usage(deep=False).sum())  # DataFrame shallow byte count.
+    # Read numpy nbytes directly when available.
+    nbytes = getattr(matrix, "nbytes", None)  # ndarray byte count attribute.
+    # Return integer bytes when the attribute is numeric.
+    if isinstance(nbytes, (int, np.integer)):  # ndarray branch.
+        # Convert to plain Python integer.
+        return int(nbytes)  # ndarray byte count.
+    # Fall back to array conversion for other matrix-like objects.
+    return int(np.asarray(matrix).nbytes)  # Generic byte count.
+
+
+# Record one observed split row/positive count and whether it matches the provider's recorded count.
+def _preflight_record_loader_count(loader_counts, recorded_counts, key, labels):  # Add one loader count entry.
+    # Read labels as a flat integer array.
+    y = np.asarray(labels)  # Label array.
+    # Count retained rows.
+    rows = int(y.size)  # Observed row count.
+    # Count positive labels without assuming any non-binary encoding.
+    positives = int(np.count_nonzero(y == 1))  # Observed positive count.
+    # Read the recorded counts for this split key when available.
+    recorded = recorded_counts.get(key) if isinstance(recorded_counts, dict) else None  # Recorded split entry.
+    # Compare both rows and positives only when the recorded entry is a mapping.
+    equals = bool(  # Equality flag is always a plain boolean.
+        isinstance(recorded, dict)  # Recorded entry shape.
+        and recorded.get("rows") == rows  # Row count equality.
+        and recorded.get("positives") == positives  # Positive count equality.
+    )  # Finish equality comparison.
+    # Store the observed counts and equality flag in the report.
+    loader_counts[str(key)] = {"rows": rows, "positives": positives, "equals_recorded": equals}  # One loader count entry.
+    # Return the observed counts for callers that need them.
+    return rows, positives  # Observed row/positive counts.
+
+
+# Check one scope's frozen feature lists against its expected feature count.
+def _preflight_feature_scope_ok(feature_lists, estimator_ids, expected_count):  # Return boolean feature-count equality.
+    # Require a mapping of estimator feature lists.
+    if not isinstance(feature_lists, dict):  # Feature-list mapping guard.
+        # Cannot establish feature counts without the mapping.
+        return False  # Invalid feature-list mapping.
+    # Require at least one estimator id for this scope.
+    checked = False  # Track whether any estimator was checked.
+    # Walk every frozen estimator id in this scope.
+    for estimator_id in estimator_ids:  # Cover all scope estimators.
+        # Read the feature names for this estimator.
+        features = feature_lists.get(estimator_id)  # Feature list or None.
+        # Require a concrete list/tuple of feature names.
+        if not isinstance(features, (list, tuple)):  # Missing feature-list guard.
+            # Missing estimator features fail the scope count check.
+            return False  # Missing estimator feature list.
+        # Require the exact expected frozen count.
+        if len(features) != expected_count:  # Count mismatch guard.
+            # Report mismatch as a boolean without crashing.
+            return False  # Wrong feature count.
+        # Mark this estimator as checked.
+        checked = True  # At least one estimator was validated.
+    # Require at least one checked estimator for a meaningful scope.
+    return checked  # All checked estimators matched.
+
+
+# Read only metadata arrays from the allowlisted reference npz without computing any metric.
+def _preflight_npz_info(repo_root, rel_path, val_events, val_labels):  # Return whitelisted npz metadata booleans/counts.
+    # Refuse every path except the single section 5 allowed validation reference.
+    assert_npz_allowed(rel_path)  # Frozen npz allowlist guard.
+    # Build default missing-file metadata using only whitelisted keys.
+    info = {"exists": False, "arrays_present": False, "rows": 0, "positives": 0, "steps_within_501_620": False, "alignment": False}  # Missing-file defaults.
+    # Resolve the allowlisted relative path under the caller root.
+    path = _resolve_provider_path(repo_root, rel_path)  # Reference archive path.
+    # Return missing defaults when the archive is absent.
+    if not path.is_file():  # Missing-file branch.
+        # Report absence without opening any file.
+        return info  # Missing npz metadata.
+    # Mark the archive as present before reading its arrays.
+    info["exists"] = True  # Reference archive exists.
+    # Isolate malformed archive errors so preflight still reports metadata only.
+    try:  # Reference-read metadata boundary.
+        # Open the npz read-only without pickle support and close it promptly.
+        with np.load(path, allow_pickle=False) as data:  # Section 5 read-only npz.
+            # Check every required array name is present.
+            arrays_present = all(name in data.files for name in _NPZ_REQUIRED_ARRAYS)  # Required array presence.
+            # Store boolean presence before reading arrays.
+            info["arrays_present"] = bool(arrays_present)  # Arrays present flag.
+            # Stop before reading arrays when any required name is missing.
+            if not arrays_present:  # Missing-array branch.
+                # Return partial metadata with false defaults for unavailable fields.
+                return info  # Missing-array metadata.
+            # Read the event sequence, step, and label arrays only; never compute a score metric.
+            event = np.asarray(data["event_sequence"])  # Reference event keys.
+            # Read validation step values for the 501-620 check.
+            step = np.asarray(data["step"])  # Reference step values.
+            # Read labels for row/positive counts and alignment.
+            label = np.asarray(data["label"])  # Reference labels.
+            # Report label row count.
+            info["rows"] = int(label.size)  # Reference row count.
+            # Report positive label count.
+            info["positives"] = int(np.count_nonzero(label == 1))  # Reference positives.
+            # Require one-dimensional non-empty steps entirely inside 501-620.
+            info["steps_within_501_620"] = bool(step.ndim == 1 and step.size > 0 and np.all((step >= _NPZ_FIRST_STEP) & (step <= _NPZ_LAST_STEP)))  # Frozen step-window flag.
+            # Compare reference events and labels exactly with the loaded Model A validation split.
+            info["alignment"] = bool(  # Alignment flag is a plain boolean.
+                event.ndim == 1  # Event shape.
+                and label.ndim == 1  # Label shape.
+                and val_events is not None  # Validation events available.
+                and val_labels is not None  # Validation labels available.
+                and np.array_equal(event, np.asarray(val_events))  # Event sequence alignment.
+                and np.array_equal(label, np.asarray(val_labels))  # Label alignment.
+            )  # Finish alignment comparison.
+    # Collapse malformed archive reads into partial metadata without crashing preflight.
+    except Exception:  # Malformed npz read boundary.
+        # Keep exists true and any metadata already populated.
+        return info  # Partial npz metadata.
+    # Return completed metadata for the reference archive.
+    return info  # Reference npz metadata.
+
+
+# Validate the preflight output key whitelist recursively and reject metric/status keys.
+def validate_preflight_output(payload):  # Raise ValueError on forbidden or unknown keys.
+    # Require a JSON-object top-level payload.
+    if not isinstance(payload, dict):  # Top-level shape guard.
+        # Reject non-mapping preflight payloads.
+        raise ValueError("preflight output must be a JSON object")  # Invalid payload type.
+    # Walk every nested mapping/sequence to forbid metric/status keys anywhere.
+    def _walk_keys(value):  # Raise ValueError if any forbidden key appears at any depth.
+        # Inspect mapping keys and values.
+        if isinstance(value, dict):  # Mapping branch.
+            # Walk every key/value pair.
+            for key, item in value.items():  # Cover all mapping entries.
+                # Require string keys for JSON output.
+                if not isinstance(key, str):  # Key type guard.
+                    # Reject non-string keys before JSON serialization.
+                    raise ValueError("preflight output keys must be strings")  # Invalid key type.
+                # Reject any forbidden metric/status key name.
+                if key in _PREFLIGHT_FORBIDDEN_KEYS:  # Forbidden key guard.
+                    # Report the forbidden key without echoing values.
+                    raise ValueError(f"forbidden preflight output key: {key}")  # Forbidden key.
+                # Recurse into the nested value.
+                _walk_keys(item)  # Nested key inspection.
+        # Inspect sequence items.
+        elif isinstance(value, (list, tuple)):  # Sequence branch.
+            # Walk every sequence item.
+            for item in value:  # Cover all nested items.
+                # Recurse into the nested item.
+                _walk_keys(item)  # Nested sequence key inspection.
+    # Reject forbidden keys at every depth first.
+    _walk_keys(payload)  # Forbidden key inspection.
+    # Reject any top-level key outside the frozen whitelist.
+    unknown_top = set(payload) - _PREFLIGHT_TOP_KEYS  # Unknown top-level keys.
+    # Raise when any top-level key is not whitelisted.
+    if unknown_top:  # Unknown top-level key branch.
+        # Report unknown keys in stable order.
+        raise ValueError("unknown preflight output key(s): " + ", ".join(sorted(unknown_top)))  # Unknown top-level keys.
+    # Validate the npz metadata nested key whitelist when present.
+    if "npz" in payload:  # Npz section branch.
+        # Require the npz section to be a mapping.
+        if not isinstance(payload["npz"], dict):  # Npz shape guard.
+            # Reject non-mapping npz metadata.
+            raise ValueError("preflight npz section must be an object")  # Invalid npz section type.
+        # Reject unknown npz nested keys.
+        unknown_npz = set(payload["npz"]) - _PREFLIGHT_NPZ_KEYS  # Unknown npz keys.
+        # Raise on unknown npz keys.
+        if unknown_npz:  # Unknown npz key branch.
+            # Report unknown npz keys.
+            raise ValueError("unknown preflight npz key(s): " + ", ".join(sorted(unknown_npz)))  # Unknown npz keys.
+    # Validate each loader-count entry nested key whitelist when present.
+    if "loader_counts" in payload:  # Loader-count section branch.
+        # Require a mapping of split keys to entries.
+        if not isinstance(payload["loader_counts"], dict):  # Loader counts shape guard.
+            # Reject non-mapping loader counts.
+            raise ValueError("preflight loader_counts section must be an object")  # Invalid loader section type.
+        # Walk every split entry.
+        for split_key, entry in payload["loader_counts"].items():  # Cover all loader count entries.
+            # Require each loader-count entry to be a mapping.
+            if not isinstance(entry, dict):  # Entry shape guard.
+                # Reject non-mapping entries.
+                raise ValueError(f"preflight loader count entry must be an object: {split_key}")  # Invalid loader entry.
+            # Reject unknown keys inside one loader entry.
+            unknown_entry = set(entry) - _PREFLIGHT_LOADER_KEYS  # Unknown loader-entry keys.
+            # Raise on unknown loader-entry keys.
+            if unknown_entry:  # Unknown entry key branch.
+                # Report unknown entry keys.
+                raise ValueError("unknown preflight loader count key(s): " + ", ".join(sorted(unknown_entry)))  # Unknown loader entry keys.
+    # Validate simple map sections are mappings when present.
+    for section in ("json_key_present", "json_exists", "feature_counts", "estimator_files_exist"):  # Simple map sections.
+        # Check only sections supplied by the caller.
+        if section in payload and not isinstance(payload[section], dict):  # Map shape guard.
+            # Reject non-mapping sections.
+            raise ValueError(f"preflight {section} section must be an object")  # Invalid map section type.
+    # Validate scalar field types when present.
+    if "X_nbytes" in payload and (isinstance(payload["X_nbytes"], bool) or not isinstance(payload["X_nbytes"], int) or payload["X_nbytes"] < 0):  # X_nbytes guard.
+        # Reject negative or non-integer byte counts.
+        raise ValueError("preflight X_nbytes must be a non-negative integer")  # Invalid X_nbytes.
+    # Validate the elapsed-seconds scalar.
+    if "seconds" in payload and (isinstance(payload["seconds"], bool) or not isinstance(payload["seconds"], (int, float)) or payload["seconds"] < 0):  # Seconds guard.
+        # Reject negative or non-numeric durations.
+        raise ValueError("preflight seconds must be a non-negative number")  # Invalid seconds.
+    # Validate boolean scalar flags.
+    for flag in ("raw_json_exists",):  # Boolean scalar fields.
+        # Check supplied flags only.
+        if flag in payload and not isinstance(payload[flag], bool):  # Boolean guard.
+            # Reject non-boolean flags.
+            raise ValueError(f"preflight {flag} must be a boolean")  # Invalid boolean flag.
+    # Return None when the payload passes all whitelist checks.
+    return None  # Valid preflight payload.
+
+
+# Collect a whitelisted preflight report without fitting, loading estimators, or writing files.
+def run_preflight(provider, repo_root):  # Return one JSON-serialisable preflight report dict.
+    # Start the elapsed timer at the very beginning of collection.
+    start = time.perf_counter()  # Monotonic start seconds.
+    # Resolve the caller repository root once.
+    root = Path(repo_root)  # Repository root for all paths.
+    # Collect JSON existence and required key-presence booleans.
+    json_specs = provider.json_specs()  # Relative path to required key paths.
+    # Initialise the two JSON maps in spec order.
+    json_exists = {}  # Relative path to file existence boolean.
+    # Initialise required-key presence map.
+    json_key_present = {}  # Relative path to all required keys present boolean.
+    # Walk every configured JSON path.
+    for rel_path, spec in json_specs.items():  # Cover all recorded JSON files.
+        # Normalise the relative path text for stable report keys.
+        key = str(rel_path).replace("\\", "/")  # POSIX-style relative path.
+        # Resolve the file under the repository root.
+        path = _resolve_provider_path(root, rel_path)  # Recorded JSON path.
+        # Record plain file existence boolean.
+        json_exists[key] = bool(path.is_file())  # JSON file exists.
+        # Record plain required-key presence boolean without raising.
+        json_key_present[key] = bool(_preflight_json_key_present(path, spec))  # JSON keys present.
+    # Read recorded split counts for equality flags.
+    recorded_counts = provider.recorded_counts()  # Recorded row/positive counts.
+    # Initialise loader count map.
+    loader_counts = {}  # Split key to observed counts and equality flag.
+    # Initialise total feature-matrix byte count.
+    x_nbytes = 0  # Sum of loaded X bytes across all splits.
+    # Load the Model A split through the provider to record loader counts and alignment data.
+    X_a_train, y_a_train, X_a_val, y_a_val, a_val_events, _a_windows = provider.model_a_split()  # Model A frozen split.
+    # Record Model A train counts.
+    _preflight_record_loader_count(loader_counts, recorded_counts, "model_a_train", y_a_train)  # Model A train count.
+    # Record Model A validation counts.
+    _preflight_record_loader_count(loader_counts, recorded_counts, "model_a_validation", y_a_val)  # Model A validation count.
+    # Add Model A feature-matrix bytes.
+    x_nbytes += _matrix_nbytes(X_a_train) + _matrix_nbytes(X_a_val)  # Model A X bytes.
+    # Keep validation event/label arrays for the reference alignment flag.
+    val_events = np.asarray(a_val_events)  # Model A validation event keys.
+    # Keep integer validation labels for alignment.
+    val_labels = np.asarray(y_a_val)  # Model A validation labels.
+    # Load the Model B train split through the provider.
+    X_b, y_b, _b_windows, _b_history = provider.model_b_train()  # Model B frozen train split.
+    # Record Model B train counts.
+    _preflight_record_loader_count(loader_counts, recorded_counts, "model_b_train", y_b)  # Model B train count.
+    # Add Model B feature-matrix bytes.
+    x_nbytes += _matrix_nbytes(X_b)  # Model B X bytes.
+    # Load each IEEE-CIS configuration split in frozen order without retaining earlier configs.
+    for config in _IEEE_CONFIGS:  # Cover all three IEEE configurations.
+        # Load one configuration split through the provider.
+        X_i_train, y_i_train, X_i_val, y_i_val, _i_events, _i_windows = provider.ieee_split(config)  # IEEE frozen split.
+        # Record IEEE train counts under the configuration key.
+        _preflight_record_loader_count(loader_counts, recorded_counts, f"ieee_{config}_train", y_i_train)  # IEEE train count.
+        # Record IEEE validation counts under the configuration key.
+        _preflight_record_loader_count(loader_counts, recorded_counts, f"ieee_{config}_validation", y_i_val)  # IEEE validation count.
+        # Add IEEE feature-matrix bytes.
+        x_nbytes += _matrix_nbytes(X_i_train) + _matrix_nbytes(X_i_val)  # IEEE X bytes.
+        # Drop local IEEE references before loading the next configuration.
+        del X_i_train, y_i_train, X_i_val, y_i_val, _i_events, _i_windows  # Release current config locals.
+    # Read all frozen feature lists from the provider.
+    feature_lists = provider.feature_lists()  # Estimator id to frozen feature list.
+    # Build feature-count booleans for all five dataset/configuration scopes.
+    feature_counts = {  # Scope to boolean feature-count equality.
+        "model_a": bool(_preflight_feature_scope_ok(feature_lists, ("model_a_logistic", "model_a_xgboost", "model_a_isolation_forest"), _PREFLIGHT_FEATURE_EXPECTATIONS["model_a"])),  # Model A count.
+        "model_b": bool(_preflight_feature_scope_ok(feature_lists, ("model_b_logistic", "model_b_xgboost", "model_b_isolation_forest"), _PREFLIGHT_FEATURE_EXPECTATIONS["model_b"])),  # Model B count.
+    }  # Finish Model A/B feature booleans.
+    # Add IEEE feature-count booleans per configuration.
+    for config in _IEEE_CONFIGS:  # Cover all IEEE configurations.
+        # Build the three estimator ids for this configuration.
+        estimator_ids = tuple(f"ieee_{config}_{estimator}" for estimator in ("logistic", "xgboost", "isolation_forest"))  # Frozen IEEE ids.
+        # Store the boolean feature-count check under the configuration scope key.
+        feature_counts[f"ieee_{config}"] = bool(_preflight_feature_scope_ok(feature_lists, estimator_ids, _PREFLIGHT_FEATURE_EXPECTATIONS[f"ieee_{config}"]))  # IEEE config count.
+    # Collect read-only metadata for the single allowed reference npz.
+    npz_info = _preflight_npz_info(root, provider.reference_npz(), val_events, val_labels)  # Npz metadata only.
+    # Check estimator file existence only, never loading saved estimators.
+    estimator_paths = provider.estimator_paths()  # Estimator id to relative path.
+    # Initialise estimator existence map in frozen estimator order.
+    estimator_files_exist = {}  # Estimator id to file-existence boolean.
+    # Walk every estimator path.
+    for estimator_id, rel_path in estimator_paths.items():  # Cover all frozen estimator files.
+        # Resolve the path under the repository root.
+        path = _resolve_provider_path(root, rel_path)  # Estimator file path.
+        # Record plain file-existence boolean without joblib.load.
+        estimator_files_exist[str(estimator_id)] = bool(path.is_file())  # Estimator exists.
+    # Record whether the aggregate raw JSON already exists without writing it.
+    raw_json_exists = bool((root / _RAW_JSON_REL).is_file())  # Preflight writes no raw JSON.
+    # Compute non-negative elapsed seconds as a plain float.
+    seconds = float(max(0.0, time.perf_counter() - start))  # Elapsed collection time.
+    # Assemble the whitelisted preflight report.
+    report = {  # Preflight report with whitelisted keys only.
+        "json_key_present": json_key_present,  # JSON key presence map.
+        "json_exists": json_exists,  # JSON existence map.
+        "loader_counts": loader_counts,  # Loader row/positive counts and equality flags.
+        "feature_counts": feature_counts,  # Feature-count booleans.
+        "npz": npz_info,  # Npz metadata without PR-AUC.
+        "estimator_files_exist": estimator_files_exist,  # Estimator existence map.
+        "X_nbytes": int(x_nbytes),  # Total loaded X bytes.
+        "seconds": seconds,  # Elapsed seconds.
+        "raw_json_exists": raw_json_exists,  # Existing raw JSON flag.
+    }  # Finish preflight report.
+    # Validate the report before returning so forbidden keys cannot escape.
+    validate_preflight_output(report)  # Whitelist self-check.
+    # Return the completed preflight report.
+    return report  # JSON-serialisable preflight report.
+
+
+# Capture git status and reject a dirty working tree except for README.md.
+def _assert_clean_tree_except_readme(root):  # Raise RuntimeError when any non-README path is dirty.
+    # Run git status porcelain in the supplied repository root.
+    completed = subprocess.run(["git", "status", "--porcelain"], cwd=str(root), capture_output=True, text=True, check=False)  # Git status command.
+    # Require a successful git status invocation.
+    if completed.returncode != 0:  # Git failure guard.
+        # Report the failed status command without continuing to a real run.
+        raise RuntimeError("git status failed: " + str(completed.stderr or "").strip())  # Git status failure.
+    # Read porcelain status lines.
+    status_text = completed.stdout or ""  # Porcelain output text.
+    # Collect every dirty line that is not README.md.
+    dirty_lines = []  # Non-README dirty status entries.
+    # Walk each non-empty status line.
+    for line in status_text.splitlines():  # Cover every dirty entry.
+        # Skip blank lines.
+        if not line.strip():  # Blank line guard.
+            # Ignore blank lines.
+            continue  # Next status line.
+        # Extract the path portion from the XY<space>path porcelain form.
+        path_text = line[3:].strip() if len(line) >= 4 else line.strip()  # Porcelain path text.
+        # Allow only README.md to remain dirty.
+        if path_text == "README.md":  # Permitted README-only change.
+            # Ignore README.md dirtiness.
+            continue  # Next status line.
+        # Record every other dirty path.
+        dirty_lines.append(line)  # Non-README dirty entry.
+    # Refuse the real run when any non-README path is dirty.
+    if dirty_lines:  # Dirty-tree guard.
+        # Report the dirty entries without running git or provider work.
+        raise RuntimeError("working tree must be clean except README.md: " + "; ".join(dirty_lines))  # Dirty tree refusal.
+
+
+# Read the current git HEAD commit in the supplied repository root.
+def _git_head(root):  # Return the trimmed HEAD commit string.
+    # Run git rev-parse HEAD in the supplied repository root.
+    completed = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(root), capture_output=True, text=True, check=False)  # Git HEAD command.
+    # Require a successful HEAD lookup.
+    if completed.returncode != 0:  # Git failure guard.
+        # Report the failed HEAD command without continuing.
+        raise RuntimeError("git rev-parse HEAD failed: " + str(completed.stderr or "").strip())  # HEAD lookup failure.
+    # Trim the commit hash text.
+    head = (completed.stdout or "").strip()  # Current git HEAD.
+    # Require a non-empty commit hash.
+    if not head:  # Empty HEAD guard.
+        # Refuse to record an empty HEAD.
+        raise RuntimeError("git rev-parse HEAD returned an empty commit")  # Missing HEAD.
+    # Return the trimmed commit hash.
+    return head  # Current HEAD string.
+
+
+# Record the current git HEAD in the aggregate raw JSON before running checks.
+def _record_git_head(root, head):  # Write only the allowed aggregate raw JSON path.
+    # Resolve the allowed raw JSON path under the caller root.
+    target = Path(root) / _RAW_JSON_REL  # Aggregate raw JSON path.
+    # Start from an existing aggregate object when present, otherwise a fresh dict.
+    raw = _load_or_init_raw(target) if target.exists() else {}  # Resume or fresh raw object.
+    # Store the frozen HEAD commit string.
+    raw["git_head"] = str(head)  # Git HEAD record.
+    # Persist through the single section 7 allowed writer.
+    write_raw_json(_RAW_JSON_REL, raw, root)  # Write pre-run HEAD record.
+
+
+# Run the guarded single real audit after git clean checks and HEAD recording.
+def _run_guarded_real_run():  # Return 0 after run_all completes.
+    # Read the repository root at call time so tests can patch REPO_ROOT.
+    root = Path(REPO_ROOT)  # Current repository root.
+    # Require a clean tree except README.md before any provider work.
+    _assert_clean_tree_except_readme(root)  # Clean-tree guard.
+    # Capture the current commit hash before running checks.
+    head = _git_head(root)  # Current git HEAD.
+    # Record the commit hash in raw JSON before run_all starts.
+    _record_git_head(root, head)  # Pre-run HEAD record.
+    # Build the real provider bound to the repository root.
+    provider = RealProvider(root)  # A3c-2 real provider.
+    # Run all checks through the existing resume-aware runner.
+    run_all(provider, root)  # Single real audit run.
+    # Return a successful CLI exit code.
+    return 0  # Guarded run completed.
+
+
+# Run the preflight mode and print exactly one JSON object without writing any file.
+def _run_preflight_cli():  # Return 0 after printing one whitelisted JSON line.
+    # Build the real provider bound to the repository root.
+    provider = RealProvider(REPO_ROOT)  # A3c-2 real provider.
+    # Collect the whitelisted preflight report.
+    report = run_preflight(provider, REPO_ROOT)  # Preflight collection only.
+    # Re-validate before printing so forbidden keys cannot reach stdout.
+    validate_preflight_output(report)  # Whitelist output check.
+    # Print exactly one JSON line to stdout.
+    print(json.dumps(report, allow_nan=False))  # Single preflight JSON line.
+    # Return a successful CLI exit code.
+    return 0  # Preflight completed.
+
+
 # Run the dry-run mode in a TemporaryDirectory and print a compact status summary.
 def _run_dry_run():  # Return 0 after printing the summary.
     # Create a temporary repository root for the toy provider.
@@ -1042,32 +1540,38 @@ def _run_dry_run():  # Return 0 after printing the summary.
     return 0  # Successful dry run.
 
 
-# Parse CLI arguments and dispatch to dry-run or the guarded real-run placeholder.
-def main(argv=None):  # Return main exit code or raise the A3c-2 placeholder error.
+# Parse CLI arguments and dispatch to preflight, dry-run, or the guarded real run.
+def main(argv=None):  # Return main exit code or raise for invalid guarded invocations.
     # Build the CLI parser.
-    parser = argparse.ArgumentParser(description="Trust audit runner (A3c-1 toy-only wiring)")  # CLI parser.
+    parser = argparse.ArgumentParser(description="Trust audit runner (A3c-2 provider and preflight)")  # CLI parser.
+    # Add the preflight metadata flag.
+    parser.add_argument("--preflight", action="store_true", help="print one whitelisted metadata JSON without fitting or writing files")  # Preflight flag.
     # Add the dry-run flag.
     parser.add_argument("--dry-run", action="store_true", help="build a toy provider in a temp repo_root and print a summary")  # Dry-run flag.
     # Add the run flag.
-    parser.add_argument("--run", action="store_true", help="run the real audit provider when A3c-2 arrives")  # Run flag.
+    parser.add_argument("--run", action="store_true", help="run the single real audit after clean-tree and confirmation guards")  # Run flag.
     # Add the required confirmation flag for --run.
     parser.add_argument("--confirm-single-run", action="store_true", help="confirm the single A3 run")  # Run confirmation flag.
     # Parse the supplied argv list.
     args = parser.parse_args(argv)  # Parsed CLI options.
-    # Handle explicit dry-run mode first.
+    # Handle explicit preflight mode first so it writes nothing.
+    if args.preflight:  # Preflight branch.
+        # Collect and print one whitelisted JSON object.
+        return _run_preflight_cli()  # Preflight exit code.
+    # Handle explicit dry-run mode next.
     if args.dry_run:  # Dry-run branch.
         # Run the toy dry run and return its exit code.
         return _run_dry_run()  # Toy dry-run result.
     # Handle explicit run mode.
     if args.run:  # Run branch.
-        # Require --confirm-single-run before any real run placeholder.
+        # Require --confirm-single-run before any git or provider work.
         if not args.confirm_single_run:  # Missing-confirmation branch.
             # Raise an explicit ValueError for the missing confirmation.
             raise ValueError("--run requires --confirm-single-run")  # Missing confirmation.
-        # Raise the exact A3c-2 placeholder error for a confirmed run.
-        raise NotImplementedError("real provider arrives in A3c-2")  # Real provider placeholder.
+        # Run the guarded single real audit.
+        return _run_guarded_real_run()  # Guarded run exit code.
     # Reject an invocation with neither mode.
-    parser.error("choose --dry-run or --run")  # No-mode usage error.
+    parser.error("choose --preflight, --dry-run, or --run")  # No-mode usage error.
 
 
 # Run the CLI only when this module is executed directly.
