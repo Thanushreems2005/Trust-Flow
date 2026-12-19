@@ -196,3 +196,25 @@ The raw JSON must contain aggregate values only: no row-level labels, scores, `e
 - **Implementation file layout.** Only the two run-output paths are fixed by this spec; audit module/test filenames are to be chosen during A2/A3 and must not create outputs under `data/`, `models/`, or `artifacts/`.
 
 **Reason.** The brief requires an open-items section and a stop after freezing; these are the unresolved implementation/execution dependencies left after read-only inspection, recorded without changing any frozen audit rule.
+
+## 11. Amendment 1 (dated 2026-12-19, before any run)
+
+**11.1 Audit 1a validation ROC-AUC.** For each seed-2026 shuffled run in Audit 1a, also record the validation ROC-AUC of the shuffled-label scores via `roc_auc_score`. The ROC-AUC is descriptive only and has no effect on any pass/fail status. Report any value outside `[0.4, 0.6]` as `"unexplained deviation"`.
+
+**Reason.** Recorded shuffled ROC-AUCs were below 0.5 (Model B XGBoost 10-seed mean `0.3652`, std `0.0314`) and the PR-AUC rule is one-sided.
+
+**11.2 Audit 3 control run.** Before the Audit 3 no-time check is judged, fit a fresh full 27-feature Model A XGBoost with identical code, seed, and settings on steps 1–500, and score steps 501–620. If `|control PR-AUC - reference PR-AUC| / reference PR-AUC > 0.05`, the no-time check is `INCONCLUSIVE`. The control is not a separate audit run and does not produce an audit status of its own.
+
+**Reason.** Otherwise retrain noise is confounded with feature removal.
+
+**11.3 Audit 2 prevalence reporting.** In addition to its existing outputs, A4 reports the validation and test fraud rates, their ratio, and the threshold-selection rule for each estimator, quoted from `docs/model-results.md` and `docs/ieee-cis-results.md`. The documented figures are: Model A validation steps 501–620, 86,155 rows and 1,286 positives (`1.4927%`), and test steps 621–743, 38,475 rows and 1,366 positives (`3.5504%`), ratio `~2.379`; Model B out-of-fold validation 110,016 rows and 458 positives (`0.4163%`), and test steps 1057–1560, 209,446 rows and 951 positives (`0.4541%`), ratio `~1.091`; IEEE-CIS validation prevalence `0.034635` and test prevalence `0.034897`, ratio `~1.008`. Threshold-selection rules are quoted per estimator: PaySim uses `precision >= 0.50 (max recall)` for all four frozen selections, with the maximum-F1 fallback recorded where 50% precision is unreachable; IEEE-CIS uses `validation precision at least 0.50 with maximum recall; when unreachable, the maximum-F1 fallback is recorded`, with the per-estimator rule recorded in the results table. This reporting is descriptive only and has no effect on any pass/fail status.
+
+**Reason.** The limits section says prevalence shift cannot be separated.
+
+**11.4 Audit 1c test-file inspection.** Before running the existing tests, A2 reads `tests/test_features_engine.py`, `tests/test_ieee_cis_features.py`, and `tests/test_streaming_equivalence.py` and confirms that none opens test-window data. If any of them does, that check is `INCONCLUSIVE` (not run) and is reported as such.
+
+**Reason.** A2 must not run an existing test that opens test-window data; if one does, the check is `INCONCLUSIVE` (not run) and reported.
+
+**11.5 No other changes.** This amendment changes no pass rule or threshold in sections 1–10, except for adding the `0.05` tolerance in 11.2.
+
+**Reason.** Sections 1–10 remain frozen; the only added tolerance is the `0.05` control tolerance in 11.2.
