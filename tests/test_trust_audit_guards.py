@@ -238,11 +238,15 @@ class HashGuardTests(unittest.TestCase):  # Group tempfile hashing and guard cas
             after = {"model": sha256_file(path)}  # Record the post-change hash.
             self.assertEqual(hash_guard(before, after), "FAIL")  # Require FAIL on any differing hash.
 
-    # A missing key in either mapping is inconclusive.
+    # A missing key in either mapping is inconclusive when no common hash changed.
     def test_missing_key_is_inconclusive(self):  # Missing-key guard case.
-        self.assertEqual(hash_guard({"a": "1", "b": "2"}, {"a": "1"}), "INCONCLUSIVE")  # After lacks b.
-        self.assertEqual(hash_guard({"a": "1"}, {"a": "1", "b": "2"}), "INCONCLUSIVE")  # After has an extra key.
-        self.assertEqual(hash_guard({"a": "1"}, {"b": "1"}), "INCONCLUSIVE")  # Key names differ.
+        self.assertEqual(hash_guard({"a": "1", "b": "2"}, {"a": "1"}), "INCONCLUSIVE")  # After lacks b, no common key changed.
+        self.assertEqual(hash_guard({"a": "1"}, {"a": "1", "b": "2"}), "INCONCLUSIVE")  # After has an extra key, no common key changed.
+        self.assertEqual(hash_guard({"a": "1"}, {"b": "1"}), "INCONCLUSIVE")  # Key names differ and no common key exists.
+
+    # A changed common key must fail even when another key is missing on one side.
+    def test_changed_common_key_fails_with_key_mismatch(self):  # FAIL-precedence guard case.
+        self.assertEqual(hash_guard({"a": 1, "b": 2}, {"a": 9}), "FAIL")  # Common key a changed despite missing b.
 
     # An empty before or after mapping is inconclusive.
     def test_empty_mapping_is_inconclusive(self):  # Empty-dict guard case.

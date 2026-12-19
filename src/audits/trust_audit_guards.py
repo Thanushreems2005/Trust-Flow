@@ -148,13 +148,13 @@ def hash_guard(before, after):  # Return PASS, FAIL, or INCONCLUSIVE.
     # An empty before or after mapping cannot establish hash preservation.
     if not before or not after:  # Empty-mapping check.
         return "INCONCLUSIVE"  # No hashes means no preservation evidence.
-    # A key missing on either side cannot establish full preservation.
+    # Any changed hash among common keys violates frozen-artifact preservation even if keys also differ.
+    for key in before:  # Walk every key in the pre-run mapping.
+        # Only common keys can establish a changed hash before completeness is checked.
+        if key in after and before[key] != after[key]:  # Common-key hash inequality check.
+            return "FAIL"  # Report the first changed common artifact as FAIL.
+    # A key missing on either side cannot establish full preservation when no common hash changed.
     if set(before.keys()) != set(after.keys()):  # Missing or extra key check.
         return "INCONCLUSIVE"  # Incomplete key coverage is inconclusive.
-    # Any changed hash among matching keys violates frozen-artifact preservation.
-    for key in before:  # Compare every key present on both sides.
-        # Section 6 fails the guard when any recorded hash differs.
-        if before[key] != after[key]:  # Hash inequality check.
-            return "FAIL"  # Report the first changed artifact as FAIL.
     # Every key matched and every hash was unchanged.
     return "PASS"  # All recorded hashes are preserved.
