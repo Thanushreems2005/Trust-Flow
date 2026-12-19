@@ -1,0 +1,1076 @@
+# Purpose: Implement the A3c-1 trust-audit runner with a documented provider interface, resume support, isolated checks, aggregate JSON writes, and a toy-only CLI dry run.
+# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path only; no real data or real provider is used here.
+# Outputs: Per-check aggregate results in docs/trust-audit-raw.json, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, and a printed dry-run summary; no other run output is written.
+# How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner -v
+# Used by: A3c-1 red/green verification and the later A3c-2 real provider wiring; this module never pushes or stages README.md.
+#
+# Provider interface (plain duck-typed class; no base class required):
+#   feature_lists() -> {estimator_id: [feature_name, ...]} for Audit 1b.
+#   estimator_paths() -> {estimator_id: path relative to repo_root or absolute toy path} for Audit 1b.
+#   hash_paths() -> {label: path relative to repo_root or absolute toy path} for pre/post SHA-256 hashing.
+#   model_a_split() -> (X_train, y_train, X_val, y_val, val_event_sequence, window_labels) with no test rows.
+#   model_b_train() -> (X, y, window_labels, history_excluded) with no test rows.
+#   ieee_split(config) -> (X_train, y_train, X_val, y_val, val_event_sequence, window_labels) with no test rows.
+#   build_estimator(model, config, estimator) -> callable(y_fit) returning a fresh diagnostic estimator.
+#   drift_spec_table() -> recorded-JSON path/key specification passed to load_drift_records.
+#   existing_tests() -> (commands, expected_counts) for Audit 1c subprocess checks.
+#   reference_npz() -> the single section 5 allowlisted validation-only reference .npz relative path.
+#   recorded_counts() -> {split_key: {"rows": int, "positives": int}} for section 12.1b count checks.
+#   recorded_history_excluded() -> recorded integer Model B excluded-history count.
+#   recorded_fraud_rates() -> recorded aggregate fraud-rate constants for the raw JSON record.
+#   recorded_references() -> recorded aggregate reference constants (for example model_a_pr_auc).
+# All provider split/window labels are checked by the existing helpers; any "test" label raises before fitting.
+
+# Use argparse for the small dry-run/run CLI.
+import argparse  # Standard-library command-line parser.
+# Use json to load an existing aggregate raw JSON for resume.
+import json  # Standard-library JSON decoder.
+# Use sys to build the toy existing-test command in the dry-run provider.
+import sys  # Standard-library interpreter path lookup.
+# Use tempfile to build the dry-run toy repository root under a disposable directory.
+import tempfile  # Standard-library temporary directory helper.
+# Use datetime and timezone for ISO run-log start and end timestamps.
+from datetime import datetime, timezone  # Standard-library ISO timestamp helpers.
+# Use Path for relative provider and output paths under repo_root.
+from pathlib import Path  # Standard-library path wrapper.
+# Use numpy for count checks and toy dry-run arrays.
+import numpy as np  # Standard repository numeric dependency.
+# Use pandas for the toy dry-run split frame.
+import pandas as pd  # Standard repository dataframe dependency.
+# Use joblib to save one toy dry-run estimator for Audit 1b.
+import joblib  # Repository estimator serialization dependency.
+# Use LogisticRegression to create the toy dry-run fitted estimator.
+from sklearn.linear_model import LogisticRegression  # Small toy fitted estimator.
+# Use XGBClassifier for the toy dry-run diagnostic fits.
+from xgboost import XGBClassifier  # Repository gradient-boosting dependency.
+# Import status aggregation from the frozen A2a core.
+from src.audits.trust_audit_core import aggregate_status  # Section 1 status aggregation.
+# Import Audit 2 recorded drift loading/classification and the single aggregate writer.
+from src.audits.trust_audit_drift import load_drift_records, run_audit2, write_raw_json  # Audit 2 and section 7 writer.
+# Import frozen path/output/hash guards from A2b.
+from src.audits.trust_audit_guards import assert_output_allowed, hash_guard, sha256_file  # Output and hash guards.
+# Import Audit 1b, 1c split/test, and recorded K3 helpers from A3b-2.
+from src.audits.trust_audit_leak import check_split_contract, recorded_k3_evidence, run_audit_1b, run_existing_tests  # Audit 1 helpers.
+# Import Audit 3 helpers from A3b-4.
+from src.audits.trust_audit_shortcut import audit3_model_a, audit3_model_b_exploratory, check_reference_alignment, reference_from_npz  # Audit 3 helpers.
+# Import Audit 1a shuffle helpers and the section 12.4 isolation wrapper from A3b-3.
+from src.audits.trust_audit_shuffle import run_isolated, shuffle_fit_check, shuffle_oof_check  # Shuffle checks and isolation.
+
+# Freeze the single allowed reference npz relative path for the dry-run toy provider.
+_ALLOWED_NPZ = "artifacts/policy_study/validation_scores_model_a_xgboost.npz"  # Section 5 allowed reference path.
+# Freeze the checked runner key order for full-run logs and resume behavior.
+_CHECK_KEYS = (  # Required aggregate raw JSON check keys in execution order.
+    "hash_before",  # Pre-run frozen-input SHA-256 hashes.
+    "audit2",  # Audit 2 recorded drift check.
+    "audit_1b",  # Audit 1b forbidden-name check.
+    "audit_1c",  # Audit 1c split/order/existing-test check.
+    "audit_1a",  # Audit 1a seed-2026 label-shuffle check.
+    "audit3_model_a",  # Required Audit 3 Model A shortcut check.
+    "audit3_model_b_exploratory",  # Exploratory Audit 3 Model B mirror.
+    "hash_after",  # Post-run frozen-input SHA-256 hashes.
+    "hash_guard",  # Before/after preservation status.
+)  # Finish the ordered check-key tuple.
+# Freeze the Audit 1a supervised estimator order with IEEE secondary_vendor last.
+_AUDIT1A_ORDER = (  # Ten supervised estimators in required report order.
+    "model_a_logistic",  # Model A logistic.
+    "model_a_xgboost",  # Model A XGBoost.
+    "model_b_logistic",  # Model B logistic.
+    "model_b_xgboost",  # Model B XGBoost.
+    "ieee_primary_logistic",  # IEEE-CIS primary logistic.
+    "ieee_primary_xgboost",  # IEEE-CIS primary XGBoost.
+    "ieee_sensitivity_c_logistic",  # IEEE-CIS sensitivity_c logistic.
+    "ieee_sensitivity_c_xgboost",  # IEEE-CIS sensitivity_c XGBoost.
+    "ieee_secondary_vendor_logistic",  # IEEE-CIS secondary_vendor logistic.
+    "ieee_secondary_vendor_xgboost",  # IEEE-CIS secondary_vendor XGBoost last.
+)  # Finish Audit 1a order.
+# Freeze the three IEEE configuration names for parsing estimator ids.
+_IEEE_CONFIGS = ("primary", "sensitivity_c", "secondary_vendor")  # Frozen IEEE configurations.
+# Freeze the three status strings in one place.
+_PASS = "PASS"  # All required checks passed.
+# Freeze the FAIL status spelling.
+_FAIL = "FAIL"  # At least one required check failed.
+# Freeze the INCONCLUSIVE status spelling.
+_INCONCLUSIVE = "INCONCLUSIVE"  # Missing/undefined/isolated execution failure.
+
+
+# Resolve a provider-supplied path under repo_root unless it is already absolute.
+def _resolve_provider_path(repo_root, value):  # Return a resolved Path for a provider path.
+    # Convert the supplied value to a Path.
+    path = Path(str(value))  # Provider path or relative path.
+    # Keep absolute paths unchanged for toy temporary files.
+    if path.is_absolute():  # Absolute-path branch.
+        # Return the absolute path as supplied by the provider.
+        return path  # Absolute toy or caller path.
+    # Normalize Windows separators before joining under repo_root.
+    relative = str(value).replace("\\", "/")  # POSIX-style relative path.
+    # Join the relative path under repo_root.
+    return Path(repo_root) / relative  # Relative path under caller root.
+
+
+# Return the current UTC time as an ISO string for run_log entries.
+def _iso_now():  # Return one ISO-8601 UTC timestamp.
+    # Use timezone-aware UTC to avoid host local-time ambiguity.
+    return datetime.now(timezone.utc).isoformat()  # ISO timestamp string.
+
+
+# Return a standard INCONCLUSIVE result dict for a check.
+def _inconclusive_result(reason):  # Return the minimal isolated-inconclusive shape.
+    # Include status and explicit reason.
+    return {"status": _INCONCLUSIVE, "reason": reason}  # Inconclusive result dict.
+
+
+# Normalize a run_isolated failure dict by adding an explicit reason when absent.
+def _normalise_result(result):  # Return a dict with status and reason where applicable.
+    # Wrap non-dict check results as INCONCLUSIVE.
+    if not isinstance(result, dict):  # Non-dict guard.
+        # Report the unexpected return type.
+        return _inconclusive_result(f"check returned {type(result).__name__}, not a dict")  # Non-dict result.
+    # Copy the result so caller objects are not mutated.
+    normalised = dict(result)  # Shallow copy for reporting fields.
+    # Add a reason for run_isolated exception dictionaries.
+    if normalised.get("status") == _INCONCLUSIVE and "error_class" in normalised and not normalised.get("reason"):  # Isolated error branch.
+        # Build a clear exception-class and message reason.
+        normalised["reason"] = f"{normalised.get('error_class')}: {normalised.get('error', '')}"  # Section 12.4 reason.
+    # Return the normalized dict.
+    return normalised  # Normalized check result.
+
+
+# Extract the status of one stored check result.
+def _result_status(result):  # Return PASS, FAIL, or INCONCLUSIVE.
+    # Only mappings can carry a status in this runner.
+    if not isinstance(result, dict):  # Non-dict guard.
+        # Missing result cannot establish PASS.
+        return _INCONCLUSIVE  # Safe fallback status.
+    # Prefer status and fall back to the overall alias.
+    value = result.get("status", result.get("overall"))  # Stored status or overall alias.
+    # Accept only the three frozen status strings.
+    if value in (_PASS, _FAIL, _INCONCLUSIVE):  # Known-status check.
+        # Return the recognized status.
+        return value  # Frozen status string.
+    # Unknown or missing status is INCONCLUSIVE.
+    return _INCONCLUSIVE  # Cannot establish PASS.
+
+
+# Compare a split label vector's rows and positives to the provider's recorded counts.
+def _count_mismatch_reason(recorded_counts, key, labels):  # Return None or a section 12.1b reason.
+    # Convert labels for row and positive counting.
+    try:  # Count-conversion boundary.
+        # Read labels as a flat integer array.
+        values = np.asarray(labels, dtype=int)  # Split labels.
+    # Treat malformed labels as a count-check failure.
+    except (TypeError, ValueError) as exc:  # Bad label input.
+        # Report the conversion failure.
+        return f"cannot count {key}: {type(exc).__name__}: {exc}"  # Count conversion reason.
+    # Count rows in the supplied split.
+    rows = int(values.size)  # Observed row count.
+    # Count positives in the supplied split.
+    positives = int(values.sum())  # Observed positive count.
+    # Read the recorded entry for this split key.
+    recorded = recorded_counts.get(key) if isinstance(recorded_counts, dict) else None  # Recorded count entry.
+    # Missing recorded counts cannot establish a match.
+    if not isinstance(recorded, dict) or "rows" not in recorded or "positives" not in recorded:  # Missing entry branch.
+        # Name the split key without fabricating counts.
+        return f"missing recorded counts for {key}"  # Missing-count reason.
+    # Compare recorded and observed rows without catching malformed recorded values silently.
+    try:  # Recorded-value conversion boundary.
+        # Read the recorded row count.
+        expected_rows = int(recorded["rows"])  # Recorded rows.
+        # Read the recorded positive count.
+        expected_positives = int(recorded["positives"])  # Recorded positives.
+    # Treat malformed recorded counts as a mismatch.
+    except (TypeError, ValueError) as exc:  # Bad recorded counts.
+        # Report the malformed recorded entry.
+        return f"malformed recorded counts for {key}: {type(exc).__name__}: {exc}"  # Malformed-record reason.
+    # Require exact row equality.
+    if rows != expected_rows:  # Row mismatch branch.
+        # Cite expected and observed rows exactly.
+        return f"row count mismatch for {key}: expected {expected_rows}, got {rows}"  # Row mismatch reason.
+    # Require exact positive equality.
+    if positives != expected_positives:  # Positive mismatch branch.
+        # Cite expected and observed positives exactly.
+        return f"positive count mismatch for {key}: expected {expected_positives}, got {positives}"  # Positive mismatch reason.
+    # Both counts matched.
+    return None  # Count check passed.
+
+
+# Compare Model B history_excluded to the provider's recorded value.
+def _history_mismatch_reason(recorded_value, actual_value):  # Return None or an explicit reason.
+    # Convert both values to integers for exact comparison.
+    try:  # Integer-conversion boundary.
+        # Read the recorded excluded-history count.
+        expected = int(recorded_value)  # Recorded history_excluded.
+        # Read the actual excluded-history count.
+        actual = int(actual_value)  # Reported history_excluded.
+    # Treat malformed values as an inconclusive mismatch.
+    except (TypeError, ValueError) as exc:  # Bad history value.
+        # Report the malformed history value.
+        return f"history_excluded is not an integer: {type(exc).__name__}: {exc}"  # Malformed history reason.
+    # Require exact equality with the recorded value.
+    if expected != actual:  # History mismatch branch.
+        # Cite expected and reported history_excluded values exactly.
+        return f"history_excluded mismatch: expected {expected}, got {actual}"  # History mismatch reason.
+    # Counts matched.
+    return None  # History check passed.
+
+
+# Return a concise INCONCLUSIVE row for a failed count check before any fit.
+def _inconclusive_row(reason, labels):  # Return a row-shaped INCONCLUSIVE result.
+    # Count labels safely for reporting shape.
+    try:  # Count boundary.
+        # Read labels as an integer array.
+        values = np.asarray(labels, dtype=int)  # Row labels.
+        # Count rows.
+        rows = int(values.size)  # Observed rows.
+        # Count positives.
+        positives = int(values.sum())  # Observed positives.
+    # Leave counts None when labels are malformed.
+    except (TypeError, ValueError):  # Malformed labels branch.
+        # No usable counts are reported.
+        rows = None  # Unknown rows.
+        # No usable positives are reported.
+        positives = None  # Unknown positives.
+    # Return status, reason, and observed counts only.
+    return {"status": _INCONCLUSIVE, "reason": reason, "rows": rows, "positives": positives}  # Inconclusive row.
+
+
+# Parse one supervised estimator id into model, configuration, and estimator tokens.
+def _parse_estimator_id(estimator_id):  # Return (model, config, estimator) or None.
+    # Model A estimator ids start with model_a_.
+    if estimator_id.startswith("model_a_"):  # Model A branch.
+        # Return model token, no configuration, and estimator suffix.
+        return "model_a", None, estimator_id[len("model_a_"):]  # Model A parse result.
+    # Model B estimator ids start with model_b_.
+    if estimator_id.startswith("model_b_"):  # Model B branch.
+        # Return model token, no configuration, and estimator suffix.
+        return "model_b", None, estimator_id[len("model_b_"):]  # Model B parse result.
+    # IEEE estimator ids start with ieee_.
+    if estimator_id.startswith("ieee_"):  # IEEE branch.
+        # Remove the ieee_ prefix.
+        rest = estimator_id[len("ieee_"):]  # Remaining configuration and estimator text.
+        # Walk the frozen configurations in a fixed order.
+        for config in _IEEE_CONFIGS:  # Find the configuration prefix.
+            # Check for config followed by an underscore.
+            prefix = config + "_"  # Configuration prefix.
+            # Return the parsed tokens when the prefix matches.
+            if rest.startswith(prefix):  # Prefix-match branch.
+                # Return IEEE model token, configuration, and estimator suffix.
+                return "ieee", config, rest[len(prefix):]  # IEEE parse result.
+    # Unknown ids are not part of the 1a scope.
+    return None  # Unrecognized or non-supervised id.
+
+
+# Flatten train/validation window labels into one iterable for assert_no_test_rows.
+def _flatten_window_labels(windows):  # Return a flat list of window label strings.
+    # Expand mapping values when the provider supplies train/validation lists.
+    if isinstance(windows, dict):  # Mapping branch.
+        # Prepare a flat list.
+        labels = []  # Accumulated labels.
+        # Walk every mapping value in insertion order.
+        for value in windows.values():  # Cover train and validation windows.
+            # Add every label from this window.
+            labels.extend(list(value))  # Extend flat labels.
+        # Return flattened labels.
+        return labels  # Flat label list.
+    # Otherwise materialize the supplied iterable.
+    return list(windows)  # Flat label list.
+
+
+# Compute SHA-256 hashes for every provider hash path.
+def _check_hashes(provider, repo_root):  # Return label-to-SHA-256 mapping.
+    # Read the provider hash path mapping.
+    paths = provider.hash_paths()  # Label to path mapping.
+    # Require a mapping so hashes can be keyed.
+    if not isinstance(paths, dict):  # Mapping guard.
+        # Report invalid hash_paths output.
+        raise TypeError("hash_paths() must return a dict")  # Invalid provider output.
+    # Prepare the hash mapping.
+    hashes = {}  # Label to lowercase SHA-256 hex.
+    # Hash every supplied path in insertion order.
+    for label, value in paths.items():  # Walk provider hash paths.
+        # Resolve the path under repo_root.
+        path = _resolve_provider_path(repo_root, value)  # Resolved hash target.
+        # Compute the SHA-256 digest with the frozen guard helper.
+        hashes[str(label)] = sha256_file(path)  # Recorded digest.
+    # Return the completed hash mapping.
+    return hashes  # Pre/post hash map.
+
+
+# Compare stored pre/post hashes with the frozen hash_guard helper.
+def _check_hash_guard(raw):  # Return hash-guard status and reason.
+    # Read the recorded pre-run hashes.
+    before = raw.get("hash_before")  # Pre-run hash map.
+    # Read the recorded post-run hashes.
+    after = raw.get("hash_after")  # Post-run hash map.
+    # Missing hash maps cannot establish preservation.
+    if not isinstance(before, dict) or not isinstance(after, dict):  # Missing-hash guard.
+        # Return INCONCLUSIVE with an explicit reason.
+        return {"status": _INCONCLUSIVE, "reason": "hash_before or hash_after is missing"}  # Missing hashes.
+    # Apply the frozen section 6 hash comparison.
+    status = hash_guard(before, after)  # PASS, FAIL, or INCONCLUSIVE.
+    # Build a reason only for non-PASS outcomes.
+    if status == _PASS:  # PASS branch.
+        # No reason is needed for PASS.
+        reason = None  # Clean pass.
+    # A FAIL means a common hash changed.
+    elif status == _FAIL:  # FAIL branch.
+        # State that a frozen artifact hash changed.
+        reason = "frozen artifact hash changed between hash_before and hash_after"  # Hash-change reason.
+    # Remaining outcomes are missing/extra key coverage.
+    else:  # INCONCLUSIVE branch.
+        # State that hash key coverage was incomplete.
+        reason = "hash maps are empty or have different key sets"  # Incomplete coverage reason.
+    # Return the hash-guard result.
+    return {"status": status, "reason": reason}  # Hash-guard result dict.
+
+
+# Run Audit 2 from recorded JSON through the provider's drift spec table.
+def _check_audit2(provider, repo_root):  # Return Audit 2 report with status.
+    # Read the provider's recorded drift spec table.
+    spec_table = provider.drift_spec_table()  # Path/key spec for recorded JSON.
+    # Load recorded aggregate drift records read-only from the temporary root.
+    records = load_drift_records(repo_root, spec_table)  # Recorded drift records.
+    # Apply the frozen section 3 drift rules.
+    result = run_audit2(records)  # Per-estimator rows plus overall status.
+    # Copy the result so adding a status alias does not mutate caller state.
+    report = dict(result)  # Audit 2 report.
+    # Expose the overall status under the common status key.
+    report["status"] = report.get("overall")  # Status alias.
+    # Return the Audit 2 report.
+    return report  # Audit 2 result.
+
+
+# Resolve provider estimator paths for Audit 1b without changing the provider mapping.
+def _resolved_estimator_paths(provider, repo_root):  # Return estimator id to resolved path.
+    # Read the provider estimator path mapping.
+    paths = provider.estimator_paths()  # Estimator id to path.
+    # Leave non-mapping values unchanged so run_audit_1b can report them.
+    if not isinstance(paths, dict):  # Non-mapping guard.
+        # Return the original value for run_audit_1b's own error handling.
+        return paths  # Invalid mapping reported by run_audit_1b.
+    # Prepare resolved paths.
+    resolved = {}  # Estimator id to usable path.
+    # Resolve every mapping value that is a path.
+    for estimator_id, value in paths.items():  # Walk provider estimator paths.
+        # Leave None or wrapper dicts to run_audit_1b's validation.
+        if value is None or isinstance(value, dict):  # Non-path branch.
+            # Preserve value unchanged.
+            resolved[estimator_id] = value  # Pass through for reporting.
+        # Resolve string and Path values under repo_root.
+        else:  # Path branch.
+            # Resolve the path under repo_root.
+            resolved[estimator_id] = str(_resolve_provider_path(repo_root, value))  # Resolved path string.
+    # Return the resolved mapping.
+    return resolved  # Audit 1b estimator paths.
+
+
+# Run Audit 1b forbidden-name checks through the provider.
+def _check_audit1b(provider, repo_root):  # Return Audit 1b report.
+    # Read the provider feature lists.
+    feature_lists = provider.feature_lists()  # Estimator id to feature names.
+    # Resolve provider estimator paths.
+    estimator_paths = _resolved_estimator_paths(provider, repo_root)  # Estimator id to path.
+    # Run the existing Audit 1b helper.
+    return run_audit_1b(feature_lists, estimator_paths)  # Audit 1b result.
+
+
+# Run Audit 1c split checks, provider-supplied existing tests, and recorded K3 evidence.
+def _check_audit1c(provider, repo_root):  # Return Audit 1c report.
+    # Run the frozen split-contract checks without reading data rows.
+    split_result = check_split_contract()  # Split/order contract result.
+    # Read the provider existing-test commands and expected counts.
+    commands, expected_counts = provider.existing_tests()  # Toy or real test commands.
+    # Run the existing-test commands through the frozen helper.
+    tests_result = run_existing_tests(commands, expected_counts)  # Subprocess test result.
+    # Read the descriptive recorded K3 evidence without rerunning the replay.
+    k3_result = recorded_k3_evidence()  # Recorded descriptive evidence.
+    # Aggregate split-contract and existing-test statuses via section 1.
+    status = aggregate_status([split_result.get("status"), tests_result.get("status")])  # Audit 1c status.
+    # Collect non-empty reasons for reporting.
+    reasons = []  # Combined non-PASS reasons.
+    # Include the split-contract reason when present.
+    if split_result.get("reason"):  # Split-contract failure reason.
+        # Label the split-contract reason.
+        reasons.append(f"split_contract: {split_result['reason']}")  # Split reason.
+    # Include the existing-test reason when present.
+    if tests_result.get("reason"):  # Existing-test failure reason.
+        # Label the existing-test reason.
+        reasons.append(f"existing_tests: {tests_result['reason']}")  # Existing-test reason.
+    # Return the full Audit 1c result.
+    return {  # Audit 1c report.
+        "status": status,  # Aggregate 1c status.
+        "reason": "; ".join(reasons) if reasons else None,  # Combined reason or None.
+        "split_contract": split_result,  # Split-contract details.
+        "existing_tests": tests_result,  # Existing-test details.
+        "recorded_k3_evidence": k3_result,  # Recorded K3 evidence.
+    }  # Finish Audit 1c report.
+
+
+# Get a cached split or re-raise the cached ordinary exception inside the per-estimator isolation.
+def _cached_split(cache, key, loader):  # Return the cached split or raise its cached exception.
+    # Load the split only on the first request for this key.
+    if key not in cache:  # Cache-miss branch.
+        # Catch ordinary exceptions so only estimators sharing this split fail.
+        try:  # Per-split error capture.
+            # Load the split from the provider.
+            cache[key] = loader()  # Successful split tuple.
+        # Cache ordinary exceptions for each estimator using this split.
+        except Exception as exc:  # Ordinary split-load failure.
+            # Store the exception object so the per-estimator isolation records it.
+            cache[key] = exc  # Cached split error.
+    # Read the cached value.
+    value = cache[key]  # Split tuple or exception.
+    # Re-raise cached exceptions inside the per-estimator check.
+    if isinstance(value, Exception):  # Error cache branch.
+        # Raise the original exception for run_isolated to record.
+        raise value  # Per-estimator isolation will convert to INCONCLUSIVE.
+    # Return the successful split.
+    return value  # Split tuple.
+
+
+# Return the split key and loader for one parsed estimator model/config pair.
+def _split_loader(provider, model, config):  # Return (cache_key, loader callable).
+    # Model A uses the Model A split method.
+    if model == "model_a":  # Model A branch.
+        # Use a stable cache key and the provider model_a_split method.
+        return ("model_a",), provider.model_a_split  # Model A split.
+    # Model B uses the Model B train split method.
+    if model == "model_b":  # Model B branch.
+        # Use a stable cache key and the provider model_b_train method.
+        return ("model_b",), provider.model_b_train  # Model B split.
+    # IEEE configurations call ieee_split with the configuration token.
+    return ("ieee", config), (lambda: provider.ieee_split(config))  # IEEE configuration split.
+
+
+# Run one Audit 1a estimator check with count validation before any fit.
+def _run_one_1a(provider, estimator_id, model, config, estimator, cache, recorded_counts):  # Return one 1a row.
+    # Resolve the cache key and split loader for this estimator.
+    key, loader = _split_loader(provider, model, config)  # Split cache key and loader.
+    # Load or reuse the provider split.
+    split = _cached_split(cache, key, loader)  # Provider split tuple.
+    # Model B uses the expanding-fold OOF shuffle check.
+    if model == "model_b":  # Model B branch.
+        # Unpack the four Model B train items.
+        X, y, windows, history_excluded = split  # Model B split items.
+        # Compare reported history_excluded with the provider recorded value.
+        history_reason = _history_mismatch_reason(provider.recorded_history_excluded(), history_excluded)  # History check.
+        # Stop before fitting when history_excluded differs.
+        if history_reason:  # History mismatch branch.
+            # Return an INCONCLUSIVE row without calling the builder.
+            return _inconclusive_row(history_reason, y)  # No-fit history mismatch row.
+        # Compare Model B rows and positives with recorded counts.
+        count_reason = _count_mismatch_reason(recorded_counts, "model_b_train", y)  # Count check.
+        # Stop before fitting when counts differ.
+        if count_reason:  # Count mismatch branch.
+            # Return an INCONCLUSIVE row without calling the builder.
+            return _inconclusive_row(count_reason, y)  # No-fit count mismatch row.
+        # Build a fresh Model B toy estimator callable from the provider.
+        builder = provider.build_estimator(model, config, estimator)  # Estimator factory.
+        # Run the frozen seed-2026 Model B OOF shuffle check.
+        return shuffle_oof_check(builder, X, y, window_labels=windows)  # Model B 1a row.
+    # Model A and IEEE use the validation holdout shuffle check.
+    X_train, y_train, X_val, y_val, val_events, windows = split  # Holdout split items.
+    # Choose count keys for Model A or the IEEE configuration.
+    prefix = "model_a" if model == "model_a" else f"ieee_{config}"  # Split count key prefix.
+    # Compare train rows and positives with recorded counts.
+    train_reason = _count_mismatch_reason(recorded_counts, f"{prefix}_train", y_train)  # Train count check.
+    # Compare validation rows and positives with recorded counts.
+    val_reason = _count_mismatch_reason(recorded_counts, f"{prefix}_validation", y_val)  # Validation count check.
+    # Stop before fitting on either count mismatch.
+    if train_reason or val_reason:  # Count mismatch branch.
+        # Prefer the train reason when both mismatch.
+        reason = train_reason or val_reason  # First mismatch reason.
+        # Return an INCONCLUSIVE row without calling the builder.
+        return _inconclusive_row(reason, y_val)  # No-fit count mismatch row.
+    # Flatten train/validation window labels for the frozen no-test guard.
+    label_sequence = _flatten_window_labels(windows)  # All split window labels.
+    # Build a fresh holdout estimator callable from the provider.
+    builder = provider.build_estimator(model, config, estimator)  # Estimator factory.
+    # Run the frozen seed-2026 holdout label-shuffle check.
+    return shuffle_fit_check(builder, X_train, y_train, X_val, y_val, window_labels=label_sequence)  # Holdout 1a row.
+
+
+# Run Audit 1a for every provider-supervised estimator with secondary_vendor last.
+def _check_audit1a(provider):  # Return Audit 1a report.
+    # Read provider estimator paths to determine which supervised estimators exist.
+    paths = provider.estimator_paths()  # Estimator id to path.
+    # Require a mapping so supervised ids can be filtered.
+    if not isinstance(paths, dict):  # Mapping guard.
+        # Report invalid estimator_paths output.
+        raise TypeError("estimator_paths() must return a dict")  # Invalid provider output.
+    # Keep only supervised ids in the frozen required order.
+    ordered_ids = [estimator_id for estimator_id in _AUDIT1A_ORDER if estimator_id in paths]  # Ordered supervised ids.
+    # Read recorded counts once for all estimators.
+    recorded_counts = provider.recorded_counts()  # Provider recorded counts.
+    # Prepare a per-check split cache.
+    cache = {}  # Split key to split tuple or exception.
+    # Prepare report rows and statuses in estimator order.
+    rows = {}  # Estimator id to 1a row.
+    # Collect each row status for section 1 aggregation.
+    statuses = []  # Row statuses in order.
+    # Walk every supervised estimator id.
+    for estimator_id in ordered_ids:  # Run one isolated check per estimator.
+        # Parse the estimator id into model, configuration, and estimator tokens.
+        parsed = _parse_estimator_id(estimator_id)  # Parsed id tokens or None.
+        # Skip unrecognized ids that are not in the frozen supervised list.
+        if parsed is None:  # Unrecognized id branch.
+            # Move to the next estimator.
+            continue  # Not part of Audit 1a scope.
+        # Unpack parsed tokens.
+        model, config, estimator = parsed  # Parsed model/configuration/estimator.
+        # Isolate this estimator's check so ordinary failures become its INCONCLUSIVE row.
+        result = run_isolated(_run_one_1a, provider, estimator_id, model, config, estimator, cache, recorded_counts)  # Isolated 1a row.
+        # Normalize isolated failures with an explicit reason.
+        result = _normalise_result(result)  # Normalized 1a row.
+        # Store the row under its estimator id.
+        rows[estimator_id] = result  # Record row.
+        # Collect its status for aggregate_status.
+        statuses.append(_result_status(result))  # Collect row status.
+    # Aggregate every 1a row status via section 1.
+    overall = aggregate_status(statuses)  # Audit 1a overall status.
+    # Return the per-estimator rows plus status aliases.
+    return {"estimators": rows, "overall": overall, "status": overall}  # Audit 1a report.
+
+
+# Return only aggregate reference fields, stripping row-level arrays before JSON writing.
+def _reference_summary(ref):  # Return an array-free reference summary.
+    # Keep only aggregate scalar fields required for reporting.
+    keys = ("status", "reason", "pr_auc", "rows", "positives")  # Allowed reference summary keys.
+    # Build the summary from present keys only.
+    return {key: ref.get(key) for key in keys if key in ref}  # Array-free reference summary.
+
+
+# Validate a Model A split's counts before any reference read or fit.
+def _model_a_split_for_audit3(provider):  # Return (split, reason).
+    # Load the Model A split from the provider.
+    split = provider.model_a_split()  # Model A split tuple.
+    # Unpack the six Model A split items.
+    X_train, y_train, X_val, y_val, val_events, windows = split  # Split items.
+    # Read recorded split counts.
+    recorded_counts = provider.recorded_counts()  # Recorded counts.
+    # Check Model A train counts.
+    train_reason = _count_mismatch_reason(recorded_counts, "model_a_train", y_train)  # Train count check.
+    # Check Model A validation counts.
+    val_reason = _count_mismatch_reason(recorded_counts, "model_a_validation", y_val)  # Validation count check.
+    # Return the first mismatch reason or None.
+    return split, train_reason or val_reason  # Split and count reason.
+
+
+# Run the required Audit 3 Model A check with count validation, reference alignment, and isolation.
+def _check_audit3_model_a(provider, repo_root):  # Return Audit 3 Model A report.
+    # Load the Model A split and validate counts before any reference read or fit.
+    split, count_reason = _model_a_split_for_audit3(provider)  # Model A split and count check.
+    # Unpack the six Model A split items.
+    X_train, y_train, X_val, y_val, val_events, windows = split  # Split items.
+    # Return NO-FIT INCONCLUSIVE on a count mismatch.
+    if count_reason:  # Count mismatch branch.
+        # Build the inconclusive result without loading the reference or fitting.
+        return _inconclusive_row(count_reason, y_val)  # No-fit count mismatch result.
+    # Read the single allowlisted reference npz path from the provider.
+    reference_path = provider.reference_npz()  # Allowlisted reference path.
+    # Load and score the validation-only reference archive read-only.
+    reference = reference_from_npz(repo_root, reference_path)  # Reference metrics or INCONCLUSIVE.
+    # Build an array-free reference summary for JSON output.
+    summary = _reference_summary(reference)  # Array-free reference fields.
+    # Stop before any fit when the reference archive is not usable.
+    if reference.get("status") != _PASS:  # Reference failure branch.
+        # Return an INCONCLUSIVE result with the array-free reference summary.
+        return {"status": _INCONCLUSIVE, "reason": "reference load failed: " + str(reference.get("reason")), "reference": summary}  # Reference failure result.
+    # Read provider recorded references for the descriptive cross-check.
+    recorded_references = provider.recorded_references()  # Recorded reference constants.
+    # Use the recorded Model A PR-AUC when supplied, otherwise the loaded reference value.
+    recorded_pr = recorded_references.get("model_a_pr_auc", reference.get("pr_auc"))  # Cross-check operand.
+    # Align the reference event sequence and labels with the validation split.
+    alignment = check_reference_alignment(reference, val_events, y_val, recorded_pr)  # Alignment result.
+    # Stop before any fit when alignment fails.
+    if alignment.get("status") != _PASS:  # Alignment failure branch.
+        # Return an INCONCLUSIVE result with the alignment reason and array-free summary.
+        return {"status": _INCONCLUSIVE, "reason": "reference alignment failed: " + str(alignment.get("reason")), "reference": summary, "alignment": alignment}  # Alignment failure result.
+    # Build the required Model A XGBoost factory from the provider.
+    builder = provider.build_estimator("model_a", None, "xgboost")  # Required Model A XGBoost factory.
+    # Run the frozen section 4 and 11.2 Model A shortcut checks.
+    result = audit3_model_a(builder, X_train, y_train, X_val, y_val, reference.get("pr_auc"))  # Required Audit 3 Model A result.
+    # Copy the result so reporting fields can be attached safely.
+    report = dict(result)  # Copy of required Audit 3 result.
+    # Attach the array-free reference summary.
+    report["reference"] = summary  # Reference summary.
+    # Attach the alignment cross-check result.
+    report["alignment"] = alignment  # Alignment result.
+    # Return the completed required Audit 3 report.
+    return report  # Required Audit 3 Model A result.
+
+
+# Validate a Model B split's history_excluded and counts before any reference read or fit.
+def _model_b_split_for_audit3(provider):  # Return (split, reason).
+    # Load the Model B split from the provider.
+    split = provider.model_b_train()  # Model B train tuple.
+    # Unpack the four Model B train items.
+    X, y, windows, history_excluded = split  # Model B split items.
+    # Compare reported history_excluded with the provider recorded value.
+    history_reason = _history_mismatch_reason(provider.recorded_history_excluded(), history_excluded)  # History check.
+    # Compare Model B rows and positives with recorded counts.
+    count_reason = _count_mismatch_reason(provider.recorded_counts(), "model_b_train", y)  # Count check.
+    # Return the first mismatch reason or None.
+    return split, history_reason or count_reason  # Split and validation reason.
+
+
+# Run the exploratory Audit 3 Model B mirror with count validation and reference loading.
+def _check_audit3_model_b(provider, repo_root):  # Return exploratory Audit 3 Model B report.
+    # Load the Model B split and validate history_excluded/counts before any read or fit.
+    split, mismatch_reason = _model_b_split_for_audit3(provider)  # Model B split and validation reason.
+    # Unpack the four Model B train items.
+    X, y, windows, history_excluded = split  # Model B split items.
+    # Return NO-FIT INCONCLUSIVE on any split validation mismatch.
+    if mismatch_reason:  # Mismatch branch.
+        # Mark the inconclusive result as exploratory as well.
+        result = _inconclusive_row(mismatch_reason, y)  # No-fit mismatch result.
+        # Add the explicit exploratory flag.
+        result["exploratory"] = True  # Exploratory marker.
+        # Return the no-fit result without loading the reference or fitting.
+        return result  # Model B mismatch result.
+    # Read the single allowlisted reference npz path from the provider.
+    reference_path = provider.reference_npz()  # Allowlisted reference path.
+    # Load and score the validation-only reference archive read-only.
+    reference = reference_from_npz(repo_root, reference_path)  # Reference metrics or INCONCLUSIVE.
+    # Build an array-free reference summary for JSON output.
+    summary = _reference_summary(reference)  # Array-free reference fields.
+    # Stop before any fit when the reference archive is not usable.
+    if reference.get("status") != _PASS:  # Reference failure branch.
+        # Return an exploratory INCONCLUSIVE result with the array-free summary.
+        return {"status": _INCONCLUSIVE, "exploratory": True, "reason": "reference load failed: " + str(reference.get("reason")), "reference": summary}  # Reference failure result.
+    # Read provider recorded references as a fallback/source operand.
+    recorded_references = provider.recorded_references()  # Recorded reference constants.
+    # Prefer the loaded reference PR-AUC and fall back to the recorded reference value.
+    reference_pr = reference.get("pr_auc", recorded_references.get("model_a_pr_auc"))  # Exploratory operand.
+    # Build the exploratory Model B XGBoost factory from the provider.
+    builder = provider.build_estimator("model_b", None, "xgboost")  # Exploratory Model B XGBoost factory.
+    # Run the frozen exploratory Model B OOF mirror without shuffling.
+    result = audit3_model_b_exploratory(builder, X, y, reference_pr)  # Exploratory Model B result.
+    # Copy the result so reporting fields can be attached safely.
+    report = dict(result)  # Copy of exploratory result.
+    # Mark the report explicitly exploratory.
+    report["exploratory"] = True  # Exploratory marker.
+    # Attach the array-free reference summary.
+    report["reference"] = summary  # Reference summary.
+    # Return the completed exploratory Model B report.
+    return report  # Exploratory Audit 3 Model B result.
+
+
+# Execute one not-yet-recorded check, update raw JSON, and append a run-log entry.
+def _run_check(raw, key, fn, repo_root, raw_rel_path):  # Return True when the check ran.
+    # Skip every key already recorded so recorded results are never recomputed.
+    if key in raw and raw[key] is not None:  # Already-recorded branch.
+        # Report that the check was skipped.
+        return False  # Resume skip.
+    # Record the ISO start timestamp before invoking the isolated check.
+    start = _iso_now()  # Check start time.
+    # Run the check inside the frozen section 12.4 isolation wrapper.
+    result = run_isolated(fn)  # Ordinary exceptions become INCONCLUSIVE.
+    # Normalize isolated failures to include an explicit reason.
+    result = _normalise_result(result)  # Normalized check result.
+    # Record the ISO end timestamp after the check returns.
+    end = _iso_now()  # Check end time.
+    # Store the check result under its key.
+    raw[key] = result  # Aggregate check result.
+    # Ensure a run_log list exists.
+    if not isinstance(raw.get("run_log"), list):  # Malformed run log guard.
+        # Replace a malformed run log with a fresh list.
+        raw["run_log"] = []  # Fresh run log.
+    # Append the check key and ISO start/end timestamps.
+    raw["run_log"].append({"key": key, "start": start, "end": end})  # One run-log entry.
+    # Persist the aggregate raw JSON after this check completes.
+    write_raw_json(raw_rel_path, raw, repo_root)  # Only allowed aggregate output write.
+    # Report that the check ran.
+    return True  # Check executed.
+
+
+# Compute per-audit aggregate statuses from recorded check results.
+def _audit_statuses(raw):  # Return per-audit status mapping.
+    # Audit 1 aggregates its three required component checks.
+    audit1 = aggregate_status([_result_status(raw.get("audit_1a")), _result_status(raw.get("audit_1b")), _result_status(raw.get("audit_1c"))])  # Audit 1 status.
+    # Audit 2 reports its own recorded overall status.
+    audit2 = _result_status(raw.get("audit2"))  # Audit 2 status.
+    # Required Audit 3 uses only the required Model A check status.
+    audit3 = aggregate_status([_result_status(raw.get("audit3_model_a"))])  # Required Audit 3 status.
+    # Exploratory Model B keeps its own separate status.
+    exploratory = _result_status(raw.get("audit3_model_b_exploratory"))  # Exploratory-only status.
+    # Return all statuses in a stable mapping.
+    return {  # Per-audit status mapping.
+        "audit1": audit1,  # Audit 1 aggregate status.
+        "audit2": audit2,  # Audit 2 overall status.
+        "audit3": audit3,  # Required Audit 3 aggregate status.
+        "audit3_exploratory": exploratory,  # Exploratory Model B status.
+    }  # Finish status mapping.
+
+
+# Load an existing aggregate raw JSON when present, otherwise start a fresh dict.
+def _load_or_init_raw(path):  # Return the raw JSON dict.
+    # Start from a fresh dict when no aggregate file exists.
+    if not path.exists():  # Missing-file branch.
+        # Return an empty aggregate record.
+        return {}  # Fresh raw JSON object.
+    # Read the existing UTF-8 JSON file.
+    loaded = json.loads(path.read_text(encoding="utf-8"))  # Existing aggregate object.
+    # Require a JSON object so check keys can be addressed.
+    if not isinstance(loaded, dict):  # Non-object guard.
+        # Refuse to overwrite a non-object aggregate file silently.
+        raise ValueError("existing trust-audit raw JSON must be an object")  # Invalid existing file.
+    # Return the existing aggregate object.
+    return loaded  # Resume object.
+
+
+# Run all trust-audit checks in the required order with resume and per-check persistence.
+def run_all(provider, repo_root, raw_rel_path="docs/trust-audit-raw.json"):  # Return the aggregate raw JSON dict.
+    # Refuse any non-permitted output path before reading or writing anything.
+    assert_output_allowed(raw_rel_path)  # Section 7 output guard.
+    # Resolve the output path under repo_root.
+    root = Path(repo_root)  # Caller repository root.
+    # Build the aggregate raw JSON path under repo_root.
+    target = _resolve_provider_path(root, raw_rel_path)  # Aggregate output path.
+    # Load an existing aggregate record for resume or start fresh.
+    raw = _load_or_init_raw(target)  # Aggregate record.
+    # Ensure the run_log list exists even after hand-edited or partial loads.
+    if not isinstance(raw.get("run_log"), list):  # Malformed run-log guard.
+        # Initialise a fresh run log.
+        raw["run_log"] = []  # Fresh run log.
+    # Record provider fraud-rate constants once without treating them as checks.
+    if "recorded_fraud_rates" not in raw:  # Missing-rate branch.
+        # Isolate provider metadata errors without crashing the run.
+        try:  # Metadata boundary.
+            # Store the provider's recorded fraud rates.
+            raw["recorded_fraud_rates"] = provider.recorded_fraud_rates()  # Recorded rates.
+        # Store an explicit error marker if the provider metadata is unavailable.
+        except Exception as exc:  # Metadata failure branch.
+            # Record the exception class and message as metadata only.
+            raw["recorded_fraud_rates"] = {"error": f"{type(exc).__name__}: {exc}"}  # Metadata error.
+    # Record provider reference constants once without treating them as checks.
+    if "recorded_references" not in raw:  # Missing-reference branch.
+        # Isolate provider metadata errors without crashing the run.
+        try:  # Metadata boundary.
+            # Store the provider's recorded references.
+            raw["recorded_references"] = provider.recorded_references()  # Recorded references.
+        # Store an explicit error marker if the provider metadata is unavailable.
+        except Exception as exc:  # Metadata failure branch.
+            # Record the exception class and message as metadata only.
+            raw["recorded_references"] = {"error": f"{type(exc).__name__}: {exc}"}  # Metadata error.
+    # Build the ordered check list with repo_root closed over.
+    checks = (  # Ordered runner checks.
+        ("hash_before", lambda: _check_hashes(provider, root)),  # Pre-run hashes first.
+        ("audit2", lambda: _check_audit2(provider, root)),  # Audit 2 next.
+        ("audit_1b", lambda: _check_audit1b(provider, root)),  # Audit 1b next.
+        ("audit_1c", lambda: _check_audit1c(provider, root)),  # Audit 1c next.
+        ("audit_1a", lambda: _check_audit1a(provider)),  # Audit 1a next.
+        ("audit3_model_a", lambda: _check_audit3_model_a(provider, root)),  # Required Audit 3.
+        ("audit3_model_b_exploratory", lambda: _check_audit3_model_b(provider, root)),  # Exploratory mirror.
+        ("hash_after", lambda: _check_hashes(provider, root)),  # Post-run hashes.
+        ("hash_guard", lambda: _check_hash_guard(raw)),  # Hash preservation status last.
+    )  # Finish ordered check tuple.
+    # Execute every not-yet-recorded check in order.
+    for key, fn in checks:  # Walk the required order.
+        # Run or skip this check and persist after each execution.
+        _run_check(raw, key, fn, root, raw_rel_path)  # Isolated check with persistence.
+    # Compute per-audit statuses from recorded check results.
+    raw["audit_status"] = _audit_statuses(raw)  # Per-audit status mapping.
+    # Persist the final status mapping through the single allowed writer.
+    write_raw_json(raw_rel_path, raw, root)  # Only allowed aggregate output write.
+    # Return the completed aggregate raw JSON object.
+    return raw  # Aggregate raw JSON dict.
+
+
+# Build a fresh toy five-tree XGBoost classifier for the dry-run provider only.
+def _dry_run_xgb(y_fit):  # Return one fresh toy XGBoost classifier.
+    # Read labels as integers for a simple toy positive weight.
+    values = np.asarray(y_fit, dtype=int)  # Toy fit labels.
+    # Count positives safely.
+    positives = int(values.sum())  # Toy positives.
+    # Count negatives safely.
+    negatives = int(len(values) - positives)  # Toy negatives.
+    # Compute the toy positive weight.
+    scale = (negatives / positives) if positives else 1.0  # Toy scale_pos_weight.
+    # Return a deterministic five-tree toy classifier.
+    return XGBClassifier(  # Toy XGBoost classifier.
+        n_estimators=5,  # Required small toy tree count.
+        max_depth=2,  # Shallow toy trees.
+        learning_rate=0.1,  # Fixed toy learning rate.
+        subsample=1.0,  # Deterministic row sampling.
+        colsample_bytree=1.0,  # Deterministic column sampling.
+        min_child_weight=1,  # Fixed toy leaf weight.
+        reg_lambda=1.0,  # Fixed toy L2 penalty.
+        scale_pos_weight=float(scale),  # Label-derived toy weight.
+        objective="binary:logistic",  # Binary probability objective.
+        eval_metric="aucpr",  # Recorded ranking metric.
+        tree_method="hist",  # Deterministic histogram trees.
+        random_state=0,  # Frozen estimator seed.
+        n_jobs=1,  # Single-thread determinism.
+    )  # Finish toy classifier.
+
+
+# Build a minimal self-contained toy provider for CLI --dry-run in a TemporaryDirectory only.
+class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
+    # Create all toy files under the supplied temporary repo_root.
+    def __init__(self, repo_root):  # Store the temporary root and build toy fixtures.
+        # Keep the temporary repository root.
+        self.repo_root = Path(repo_root)  # Temporary dry-run root.
+        # Use a fixed generator for deterministic toy data.
+        rng = np.random.default_rng(23)  # Fixed dry-run generator.
+        # Build a small balanced signal-driven toy frame.
+        frame = pd.DataFrame(  # Toy dry-run feature frame.
+            {  # Toy columns.
+                "hour_of_day": rng.integers(0, 24, 100).astype(float),  # Toy hour column.
+                "day_of_week": rng.integers(0, 7, 100).astype(float),  # Toy day column.
+                "signal": rng.normal(size=100),  # Informative non-time signal.
+                "noise": rng.normal(size=100),  # Noise column.
+            }  # Finish toy columns.
+        )  # Finish toy frame.
+        # Balance labels by the median signal.
+        labels = (frame["signal"].to_numpy() > np.median(frame["signal"])).astype(int)  # Balanced toy labels.
+        # Keep the toy Model A train frame.
+        self.X_train = frame.iloc[:60].reset_index(drop=True)  # Model A train frame.
+        # Keep the toy Model A train labels.
+        self.y_train = labels[:60].copy()  # Model A train labels.
+        # Keep the toy Model A validation frame.
+        self.X_val = frame.iloc[60:].reset_index(drop=True)  # Model A validation frame.
+        # Keep the toy Model A validation labels.
+        self.y_val = labels[60:].copy()  # Model A validation labels.
+        # Store the toy validation event sequence.
+        self.val_events = np.arange(100, 140, dtype=int)  # Validation event sequence.
+        # Store toy train/validation window labels.
+        self.windows = {"train": ["train"] * 60, "validation": ["validation"] * 40}  # Window labels.
+        # Store the toy Model B frame.
+        self.X_model_b = frame.copy()  # Model B frame.
+        # Store the toy Model B labels.
+        self.y_model_b = labels.copy()  # Model B labels.
+        # Store the toy Model B window labels.
+        self.model_b_windows = ["train"] * 100  # Model B window labels.
+        # Store recorded split counts.
+        self.counts = {  # Recorded dry-run split counts.
+            "model_a_train": {"rows": 60, "positives": int(self.y_train.sum())},  # Model A train counts.
+            "model_a_validation": {"rows": 40, "positives": int(self.y_val.sum())},  # Model A validation counts.
+            "model_b_train": {"rows": 100, "positives": int(self.y_model_b.sum())},  # Model B train counts.
+        }  # Finish count map.
+        # Write the allowlisted toy reference archive.
+        self._write_reference()  # Reference npz fixture.
+        # Write a toy recorded drift JSON.
+        self._write_drift()  # Drift JSON fixture.
+        # Write one toy fitted estimator for Audit 1b.
+        self._write_estimator()  # Estimator fixture.
+        # Write one toy hash target.
+        self._write_hash_target()  # Hash fixture.
+
+    # Write the allowlisted toy reference npz under the temporary root.
+    def _write_reference(self):  # Create the dry-run reference npz.
+        # Resolve the allowed reference path.
+        target = self.repo_root / _ALLOWED_NPZ  # Allowed reference path.
+        # Create parent directories.
+        target.parent.mkdir(parents=True, exist_ok=True)  # Ensure artifacts/policy_study exists in temp.
+        # Save validation-only arrays.
+        np.savez(target, event_sequence=self.val_events, step=np.arange(501, 541, dtype=int), label=self.y_val, score=self.X_val["signal"].to_numpy(dtype=float))  # Save toy reference.
+
+    # Write one toy recorded drift JSON under the temporary root.
+    def _write_drift(self):  # Create the dry-run drift JSON.
+        # Resolve the toy drift JSON path.
+        target = self.repo_root / "toy/drift_results.json"  # Toy drift JSON path.
+        # Create the toy directory.
+        target.parent.mkdir(parents=True, exist_ok=True)  # Ensure toy directory exists.
+        # Build identical validation/test metrics so drift passes.
+        payload = {  # Toy drift payload.
+            "validation_positives": 20,  # Toy validation positives.
+            "test_positives": 20,  # Toy test positives.
+            "estimators": {  # Toy estimator block.
+                "logistic": {  # Toy estimator record.
+                    "validation_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Toy validation metrics.
+                    "test_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Toy test metrics.
+                    "threshold": 0.5,  # Toy threshold.
+                    "threshold_rule": "toy fixed threshold",  # Toy threshold rule.
+                },  # Finish toy record.
+            },  # Finish estimator block.
+        }  # Finish toy payload.
+        # Save the toy JSON.
+        target.write_text(json.dumps(payload), encoding="utf-8")  # Write toy drift JSON.
+
+    # Write one toy fitted estimator with 27 clean feature names for Audit 1b.
+    def _write_estimator(self):  # Create the dry-run toy estimator file.
+        # Use clean toy feature names matching the Model A count.
+        self.feature_names = [f"feature_{index}" for index in range(27)]  # 27 clean names.
+        # Build a tiny design frame with the exact column names.
+        toy_x = pd.DataFrame(np.arange(27 * 8, dtype=float).reshape(8, 27), columns=self.feature_names)  # Toy design frame.
+        # Balance toy labels for two-class fitting.
+        toy_y = np.array([0, 1, 0, 1, 0, 1, 0, 1], dtype=int)  # Toy labels.
+        # Fit a toy logistic estimator so feature_names_in_ exists.
+        fitted = LogisticRegression(max_iter=100, solver="liblinear", random_state=0).fit(toy_x, toy_y)  # Toy fitted estimator.
+        # Resolve the toy estimator path.
+        self.estimator_rel = "toy/estimators/model_a_xgboost.joblib"  # Toy estimator relative path.
+        # Build the target path under the temporary root.
+        target = self.repo_root / self.estimator_rel  # Toy estimator target.
+        # Create the toy estimator directory.
+        target.parent.mkdir(parents=True, exist_ok=True)  # Ensure toy directory exists.
+        # Save the toy fitted estimator.
+        joblib.dump(fitted, target)  # Save toy estimator.
+
+    # Write one toy hash target under the temporary root.
+    def _write_hash_target(self):  # Create the dry-run hash target.
+        # Resolve the toy hash target path.
+        target = self.repo_root / "toy/hash_target.bin"  # Toy hash target.
+        # Create the toy directory.
+        target.parent.mkdir(parents=True, exist_ok=True)  # Ensure toy directory exists.
+        # Write fixed toy bytes.
+        target.write_bytes(b"dry-run-toy-target")  # Save toy bytes.
+
+    # Return toy feature lists for Audit 1b.
+    def feature_lists(self):  # Provider contract: feature names.
+        # Return one clean 27-name list for Model A XGBoost.
+        return {"model_a_xgboost": list(self.feature_names)}  # Toy feature lists.
+
+    # Return toy estimator paths for Audit 1b.
+    def estimator_paths(self):  # Provider contract: estimator paths.
+        # Return one relative toy estimator path.
+        return {"model_a_xgboost": self.estimator_rel}  # Toy estimator path.
+
+    # Return toy hash target paths.
+    def hash_paths(self):  # Provider contract: hash paths.
+        # Return one toy hash target.
+        return {"toy_artifact": "toy/hash_target.bin"}  # Toy hash target.
+
+    # Return the toy Model A split.
+    def model_a_split(self):  # Provider contract: Model A split.
+        # Return the six required split items.
+        return (self.X_train, self.y_train, self.X_val, self.y_val, self.val_events, self.windows)  # Toy Model A split.
+
+    # Return the toy Model B train items.
+    def model_b_train(self):  # Provider contract: Model B train split.
+        # Return the four required Model B items.
+        return (self.X_model_b, self.y_model_b, self.model_b_windows, 0)  # Toy Model B split.
+
+    # Return the toy IEEE split for any configuration.
+    def ieee_split(self, config):  # Provider contract: IEEE configuration split.
+        # Reuse the toy Model A split.
+        return self.model_a_split()  # Toy IEEE split.
+
+    # Build a fresh toy estimator callable for the dry-run provider.
+    def build_estimator(self, model, config, estimator):  # Provider contract: estimator factory.
+        # Return the toy XGBoost closure for xgboost requests.
+        if estimator == "xgboost":  # Toy XGBoost branch.
+            # Return the toy XGBoost callable.
+            return _dry_run_xgb  # Callable(y) -> fresh estimator.
+        # Return a toy logistic closure for logistic requests.
+        if estimator == "logistic":  # Toy logistic branch.
+            # Return a fresh toy logistic callable.
+            return lambda y_fit: LogisticRegression(max_iter=200, solver="liblinear", random_state=0)  # Callable(y) -> fresh estimator.
+        # Reject unsupported estimator names.
+        raise ValueError(f"unsupported toy estimator: {estimator}")  # Unsupported request.
+
+    # Return the toy drift spec table for Audit 2.
+    def drift_spec_table(self):  # Provider contract: recorded drift spec.
+        # Return one toy estimator spec.
+        return {  # Toy drift spec table.
+            "model_a_logistic": {  # Toy estimator spec.
+                "dataset": "Model A",  # Toy dataset label.
+                "configuration": "model_a",  # Toy configuration label.
+                "estimator": "logistic",  # Toy estimator label.
+                "validation": {  # Validation side.
+                    "path": "toy/drift_results.json",  # Toy JSON path.
+                    "keys": {  # Validation field paths.
+                        "tp": ("estimators", "logistic", "validation_metrics", "tp"),  # Validation TP.
+                        "fp": ("estimators", "logistic", "validation_metrics", "fp"),  # Validation FP.
+                        "rows": ("estimators", "logistic", "validation_metrics", "rows"),  # Validation rows.
+                        "positives": ("validation_positives",),  # Validation positives.
+                        "threshold": ("estimators", "logistic", "threshold"),  # Threshold.
+                        "threshold_rule": ("estimators", "logistic", "threshold_rule"),  # Threshold rule.
+                    },  # Finish validation keys.
+                },  # Finish validation side.
+                "test": {  # Test side read only from recorded JSON.
+                    "path": "toy/drift_results.json",  # Toy JSON path.
+                    "keys": {  # Test field paths.
+                        "tp": ("estimators", "logistic", "test_metrics", "tp"),  # Test TP.
+                        "fp": ("estimators", "logistic", "test_metrics", "fp"),  # Test FP.
+                        "rows": ("estimators", "logistic", "test_metrics", "rows"),  # Test rows.
+                        "positives": ("test_positives",),  # Test positives.
+                        "threshold": ("estimators", "logistic", "threshold"),  # Threshold.
+                        "threshold_rule": ("estimators", "logistic", "threshold_rule"),  # Threshold rule.
+                    },  # Finish test keys.
+                },  # Finish test side.
+            },  # Finish toy estimator spec.
+        }  # Finish toy drift spec table.
+
+    # Return one toy unittest-shaped command and expected count.
+    def existing_tests(self):  # Provider contract: existing test commands.
+        # Build a toy command that prints one test count and OK.
+        command = [sys.executable, "-c", "print('Ran 1 test in 0.001s'); print('OK')"]  # Toy command.
+        # Return the command list and matching expected count.
+        return [command], [1]  # One toy command expecting one test.
+
+    # Return the single allowlisted reference npz path.
+    def reference_npz(self):  # Provider contract: reference npz path.
+        # Return the section 5 allowlisted path.
+        return _ALLOWED_NPZ  # Allowed reference path.
+
+    # Return recorded split counts.
+    def recorded_counts(self):  # Provider contract: recorded counts.
+        # Return the prepared count mapping.
+        return self.counts  # Recorded counts.
+
+    # Return recorded Model B excluded-history count.
+    def recorded_history_excluded(self):  # Provider contract: history_excluded.
+        # Return zero for the toy Model B frame.
+        return 0  # Recorded history count.
+
+    # Return recorded toy fraud rates.
+    def recorded_fraud_rates(self):  # Provider contract: recorded rates.
+        # Return aggregate toy rates.
+        return {"model_a_validation": float(self.y_val.mean())}  # Toy recorded rate.
+
+    # Return recorded toy reference constants.
+    def recorded_references(self):  # Provider contract: recorded references.
+        # Return the frozen recorded Model A PR-AUC cross-check value.
+        return {"model_a_pr_auc": 0.5433}  # Toy recorded reference.
+
+
+# Run the dry-run mode in a TemporaryDirectory and print a compact status summary.
+def _run_dry_run():  # Return 0 after printing the summary.
+    # Create a temporary repository root for the toy provider.
+    with tempfile.TemporaryDirectory() as tmp:  # Disposable dry-run root.
+        # Build the self-contained dry-run toy provider.
+        provider = _DryRunProvider(tmp)  # Toy provider for dry run.
+        # Run all checks in the temporary root.
+        raw = run_all(provider, tmp)  # Full toy dry run.
+        # Print a summary line for the operator.
+        print("trust audit dry-run summary:")  # Summary header.
+        # Print each per-audit status.
+        for audit_name, status in raw["audit_status"].items():  # Walk per-audit statuses.
+            # Print one audit status line.
+            print(f"  {audit_name}: {status}")  # Audit status line.
+    # Return zero for a completed dry run.
+    return 0  # Successful dry run.
+
+
+# Parse CLI arguments and dispatch to dry-run or the guarded real-run placeholder.
+def main(argv=None):  # Return main exit code or raise the A3c-2 placeholder error.
+    # Build the CLI parser.
+    parser = argparse.ArgumentParser(description="Trust audit runner (A3c-1 toy-only wiring)")  # CLI parser.
+    # Add the dry-run flag.
+    parser.add_argument("--dry-run", action="store_true", help="build a toy provider in a temp repo_root and print a summary")  # Dry-run flag.
+    # Add the run flag.
+    parser.add_argument("--run", action="store_true", help="run the real audit provider when A3c-2 arrives")  # Run flag.
+    # Add the required confirmation flag for --run.
+    parser.add_argument("--confirm-single-run", action="store_true", help="confirm the single A3 run")  # Run confirmation flag.
+    # Parse the supplied argv list.
+    args = parser.parse_args(argv)  # Parsed CLI options.
+    # Handle explicit dry-run mode first.
+    if args.dry_run:  # Dry-run branch.
+        # Run the toy dry run and return its exit code.
+        return _run_dry_run()  # Toy dry-run result.
+    # Handle explicit run mode.
+    if args.run:  # Run branch.
+        # Require --confirm-single-run before any real run placeholder.
+        if not args.confirm_single_run:  # Missing-confirmation branch.
+            # Raise an explicit ValueError for the missing confirmation.
+            raise ValueError("--run requires --confirm-single-run")  # Missing confirmation.
+        # Raise the exact A3c-2 placeholder error for a confirmed run.
+        raise NotImplementedError("real provider arrives in A3c-2")  # Real provider placeholder.
+    # Reject an invocation with neither mode.
+    parser.error("choose --dry-run or --run")  # No-mode usage error.
+
+
+# Run the CLI only when this module is executed directly.
+if __name__ == "__main__":  # Direct-execution guard.
+    # Start the CLI entry point.
+    main()  # CLI invocation.
