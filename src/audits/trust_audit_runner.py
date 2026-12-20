@@ -1,6 +1,6 @@
-# Purpose: Implement the A3c-3a trust-audit runner with provider wiring, resume support, isolated checks, aggregate JSON writes, toy dry run, whitelisted preflight metadata, guarded single-run CLI checks, per-estimator Audit 1a persistence, A6 v2 multi-seed/diagnostic reporting, and status-free progress lines.
-# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path or A6 v2 raw path; the real provider is used only by --preflight or guarded --run, never by tests here.
-# Outputs: Per-check aggregate results in a permitted docs raw JSON path, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, a printed dry-run summary, or one whitelisted preflight JSON line; preflight writes no file.
+# Purpose: Implement the A3c-3a trust-audit runner with provider wiring, resume support, isolated checks, aggregate JSON writes, toy dry run, whitelisted preflight metadata, guarded single-run CLI checks, per-estimator Audit 1a persistence, A6 v2 multi-seed/diagnostic reporting, A7b guarded one-shot null run, and status-free progress lines.
+# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path, A6 v2 raw path, or A7b null raw path; the real provider is used only by --preflight or guarded --run/--null, never by toy tests here.
+# Outputs: Per-check aggregate results in a permitted docs raw JSON path, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, a printed dry-run summary, one whitelisted preflight JSON line, or the A7b null raw aggregate; preflight writes no file.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner tests.test_trust_audit_provider -v
 # Used by: A3c-2 red/green verification and the later single real audit run; this module never pushes or stages README.md.
 #
@@ -52,8 +52,8 @@ from xgboost import XGBClassifier  # Repository gradient-boosting dependency.
 from src.audits.trust_audit_core import aggregate_status, positives_per_account  # Section 1 status aggregation and v2 diagnostic.
 # Import Audit 2 recorded drift loading/classification and the single aggregate writer.
 from src.audits.trust_audit_drift import load_drift_records, run_audit2, write_raw_json  # Audit 2 and section 7 writer.
-# Import frozen path/output/hash guards from A2b.
-from src.audits.trust_audit_guards import assert_npz_allowed, assert_output_allowed, hash_guard, sha256_file  # Output, npz, and hash guards.
+# Import frozen path/output/hash/no-test guards from A2b.
+from src.audits.trust_audit_guards import assert_no_test_rows, assert_npz_allowed, assert_output_allowed, hash_guard, sha256_file  # Output, no-test, npz, and hash guards.
 # Import the A3c-2 real provider for CLI preflight and guarded single-run modes.
 from src.audits.trust_audit_provider import RealProvider  # Frozen-input provider implementation.
 # Import Audit 1b, 1c split/test, and recorded K3 helpers from A3b-2.
@@ -62,6 +62,8 @@ from src.audits.trust_audit_leak import check_split_contract, recorded_k3_eviden
 from src.audits.trust_audit_shortcut import audit3_model_a, audit3_model_b_exploratory, check_reference_alignment, reference_from_npz  # Audit 3 helpers.
 # Import Audit 1a shuffle helpers, the A6 v2 multi-seed helper, and the section 12.4 isolation wrapper.
 from src.audits.trust_audit_shuffle import multiseed_oof_check, run_isolated, shuffle_fit_check  # Holdout, multi-seed OOF, and isolation.
+# Import the A7b Model B OOF null-scorer helper for the guarded one-shot null run.
+from src.audits.trust_audit_nullscorer import null_oof_distribution  # A7b null-scorer helper.
 # Import the frozen time-ordered fold helper to align the Model B account diagnostic with scored rows.
 from src.models.model_utils import time_ordered_folds  # Frozen TimeSeriesSplit fold protocol.
 
@@ -73,6 +75,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]  # Repository root containing sr
 _RAW_JSON_REL = "docs/trust-audit-raw.json"  # Section 7 aggregate raw output path.
 # Freeze the A6 v2 declared raw JSON relative path selected by the CLI --v2 flag.
 _V2_RAW_JSON_REL = "docs/trust-audit-v2-raw.json"  # A6 v2 aggregate raw output path.
+# Freeze the A7b declared raw JSON relative path selected by the CLI --null flag.
+_NULL_RAW_JSON_REL = "docs/trust-audit-null-raw.json"  # A7b null-scorer aggregate raw output path.
 # Freeze the top-level preflight output whitelist.
 _PREFLIGHT_TOP_KEYS = frozenset({  # Allowed top-level preflight report keys.
     "json_key_present",  # JSON required-key presence booleans.
@@ -1514,13 +1518,13 @@ def _assert_clean_tree_except_readme(root):  # Raise RuntimeError when any non-R
         if not line.strip():  # Blank line guard.
             # Ignore blank lines.
             continue  # Next status line.
-        # Allow exactly modified README.md and untracked/modified v1 or A6 v2 aggregate raw JSON.
+        # Allow exactly modified README.md and untracked/modified v1, v2, or A7b raw/null docs outputs.
         if line == " M README.md":  # Permitted README-only modification.
             # Ignore the exact README.md dirty line.
             continue  # Next status line.
-        # Allow the v1 or v2 aggregate raw JSON in either untracked or modified state.
-        if line in ("?? docs/trust-audit-raw.json", " M docs/trust-audit-raw.json", "?? docs/trust-audit-v2-raw.json", " M docs/trust-audit-v2-raw.json"):  # Permitted raw output states.
-            # Ignore pre-run aggregate raw JSON dirtiness.
+        # Allow v1, v2, and A7b aggregate/documentation outputs in untracked or modified state.
+        if line in ("?? docs/trust-audit-raw.json", " M docs/trust-audit-raw.json", "?? docs/trust-audit-v2-raw.json", " M docs/trust-audit-v2-raw.json", "?? docs/trust-audit-null-raw.json", " M docs/trust-audit-null-raw.json", "?? docs/trust-audit-null.md", " M docs/trust-audit-null.md"):  # Permitted output states.
+            # Ignore pre-run aggregate raw JSON or null-document dirtiness.
             continue  # Next status line.
         # Record every other dirty path.
         dirty_lines.append(line)  # Non-whitelisted dirty entry.
@@ -1558,6 +1562,64 @@ def _record_git_head(root, head, raw_rel_path=_RAW_JSON_REL):  # Write only a pe
     raw["git_head"] = str(head)  # Git HEAD record.
     # Persist through the permitted output writer so the v1 or v2 path is validated.
     write_raw_json(raw_rel_path, raw, root)  # Write pre-run HEAD record to the selected raw path.
+
+
+# Run the guarded A7b one-shot null scorer on the same Model B OOF input as Audit 1a.
+def _check_null(provider):  # Return the extended null distribution or an INCONCLUSIVE mismatch row.
+    # Load and validate the Model B split through the same helper used by the Model B OOF checks.
+    split, mismatch_reason = _model_b_split_for_audit3(provider)  # Model B split and validation reason.
+    # Stop without scoring when recorded history or count fields do not match.
+    if mismatch_reason:  # Mismatch branch.
+        # Return an INCONCLUSIVE record without invoking the null scorer.
+        return {"status": _INCONCLUSIVE, "reason": mismatch_reason}  # No-score mismatch record.
+    # Unpack the four Model B train items exactly as Audit 1a does.
+    X, y, windows, history_excluded = split  # Model B split items.
+    # Refuse any test-window label before null scoring.
+    assert_no_test_rows(windows)  # Section 5 no-test guard.
+    # Run the single 200-draw null distribution on the unchanged Model B input.
+    return null_oof_distribution(X, y)  # Extended A7b null result.
+
+
+# Run the guarded one-shot A7b null aggregate and write the permitted null raw JSON.
+def _run_null_once(provider, repo_root, raw_rel_path=_NULL_RAW_JSON_REL):  # Return the written raw aggregate dict.
+    # Refuse any non-permitted output path before reading or writing anything.
+    assert_output_allowed(raw_rel_path)  # Permitted output guard.
+    # Resolve the caller repository root once.
+    root = Path(repo_root)  # Repository root for output resolution.
+    # Build the aggregate target path under the caller root.
+    target = _resolve_provider_path(root, raw_rel_path)  # Null raw output path.
+    # Load an existing raw record so a pre-recorded git_head is preserved.
+    raw = _load_or_init_raw(target)  # Resume or fresh raw object.
+    # Record frozen-file and model SHA-256 hashes before null scoring.
+    raw["hash_before"] = _check_hashes(provider, root)  # Pre-run hashes.
+    # Run the A7b null check exactly once.
+    raw["null"] = _check_null(provider)  # Extended null result.
+    # Record frozen-file and model SHA-256 hashes after null scoring.
+    raw["hash_after"] = _check_hashes(provider, root)  # Post-run hashes.
+    # Compare before/after hashes through the frozen hash guard.
+    raw["hash_guard"] = _check_hash_guard(raw)  # Hash preservation status.
+    # Persist the aggregate raw JSON through the single allowed writer.
+    write_raw_json(raw_rel_path, raw, root)  # Only allowed aggregate output write.
+    # Return the completed null raw aggregate object.
+    return raw  # Null raw aggregate dict.
+
+
+# Run the guarded one-shot null scorer after clean-tree, HEAD, and provider wiring.
+def _run_guarded_null_run():  # Return 0 after writing the null raw aggregate.
+    # Read the repository root at call time so tests can patch REPO_ROOT.
+    root = Path(REPO_ROOT)  # Current repository root.
+    # Require a clean tree except permitted outputs before any provider work.
+    _assert_clean_tree_except_readme(root)  # Clean-tree guard.
+    # Capture the current commit hash before running null scoring.
+    head = _git_head(root)  # Current git HEAD.
+    # Record the commit hash in the null raw JSON path before the one-shot run.
+    _record_git_head(root, head, raw_rel_path=_NULL_RAW_JSON_REL)  # Pre-run HEAD record.
+    # Build the real provider bound to the repository root.
+    provider = RealProvider(root)  # A3c-2 real provider.
+    # Run the one-shot null aggregate on the permitted null raw path.
+    _run_null_once(provider, root, raw_rel_path=_NULL_RAW_JSON_REL)  # Single real null run.
+    # Return a successful CLI exit code.
+    return 0  # Guarded null run completed.
 
 
 # Run the guarded single real audit after git clean checks and HEAD recording.
@@ -1630,6 +1692,8 @@ def main(argv=None):  # Return main exit code or raise for invalid guarded invoc
     parser.add_argument("--confirm-single-run", action="store_true", help="confirm the single A3 run")  # Run confirmation flag.
     # Add the A6 v2 raw-output selection flag for --run.
     parser.add_argument("--v2", action="store_true", help="record the run in docs/trust-audit-v2-raw.json")  # A6 v2 output flag.
+    # Add the A7b one-shot null-scorer flag.
+    parser.add_argument("--null", action="store_true", help="run the one-shot Model B OOF null scorer after confirmation and clean-tree guards")  # A7b null-scorer flag.
     # Parse the supplied argv list.
     args = parser.parse_args(argv)  # Parsed CLI options.
     # Handle explicit preflight mode first so it writes nothing.
@@ -1640,6 +1704,18 @@ def main(argv=None):  # Return main exit code or raise for invalid guarded invoc
     if args.dry_run:  # Dry-run branch.
         # Run the toy dry run and return its exit code.
         return _run_dry_run()  # Toy dry-run result.
+    # Handle explicit null-scorer mode with its own confirmation guard.
+    if args.null:  # Null-scorer branch.
+        # Require --confirm-single-run before any git or provider work.
+        if not args.confirm_single_run:  # Missing-confirmation branch.
+            # Raise an explicit ValueError for the missing confirmation.
+            raise ValueError("--null requires --confirm-single-run")  # Missing confirmation.
+        # Reject ambiguous combinations with the other real-run flags.
+        if args.run or args.v2:  # Conflicting-mode branch.
+            # Raise an explicit ValueError for the conflicting flags.
+            raise ValueError("--null cannot be combined with --run or --v2")  # Conflicting flags.
+        # Run the guarded one-shot null-scorer path.
+        return _run_guarded_null_run()  # Guarded null run exit code.
     # Handle explicit run mode.
     if args.run:  # Run branch.
         # Require --confirm-single-run before any git or provider work.

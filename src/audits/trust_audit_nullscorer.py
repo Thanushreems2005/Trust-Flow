@@ -1,8 +1,8 @@
-# Purpose: Implement the A7a Model B OOF null-scorer helper using frozen time-ordered folds, train-fold standardization, random N(0,1) feature weights, and the pre-registered q95 rule.
-# Inputs: In-memory toy or caller-supplied feature matrices and binary labels plus the frozen seed sequence 2026-2225 only; no file, data, model, artifact, or score I/O occurs here.
-# Outputs: 200 per-seed PR-AUC and ROC-AUC values, q05/q50/q95/mean PR-AUC summaries, the scored-row rate and rate*1.5 limit, and the pre-registered rule outcome text.
-# How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_nullscorer -v
-# Used by: A7a red/green verification and a later declared null-distribution run; this module never fits a model and never uses training labels for scoring.
+# Purpose: Implement the A7a/A7b Model B OOF null-scorer helper using frozen time-ordered folds, train-fold standardization, random N(0,1) feature weights, the pre-registered q95 rule, and descriptive percentile fields.
+# Inputs: In-memory toy or caller-supplied feature matrices and binary labels plus the frozen seed sequence 2026-2225 and frozen v2 reference values only; no file, data, model, artifact, or score I/O occurs here.
+# Outputs: 200 per-seed PR-AUC and ROC-AUC values, q05/q50/q75/q95/mean PR-AUC summaries, descriptive percentile ranks for M and the ten v2 shuffled-label values, null ROC-AUC quantiles/rank, the scored-row rate and rate*1.5 limit, and the pre-registered rule outcome text.
+# How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_nullscorer tests.test_trust_audit_null_run -v
+# Used by: A7a/A7b red/green verification and the declared null-distribution run; this module never fits a model and never uses training labels for scoring.
 
 # Use math for finite checks so undefined inputs and metrics follow the declared guards.
 import math  # Standard-library numeric predicate helper.
@@ -25,6 +25,21 @@ NULL_RULE_ABOVE = "above null; investigate features"  # A7a >q95 rule text.
 VALIDATION_RATE_FACTOR = 1.5  # Frozen one-sided PR-AUC limit multiplier.
 # Freeze the section 1 INCONCLUSIVE status used for invalid rule inputs.
 INCONCLUSIVE = "INCONCLUSIVE"  # Non-finite rule inputs cannot be classified.
+# Freeze the ten v2 shuffled-label Model B logistic PR-AUCs in seed order from the frozen v2 results.
+V2_SHUFFLED_LOGISTIC_PR_AUCS = (  # Frozen v2 seeds 2026-2035 PR-AUC values.
+    0.012073010704094625,  # v2 seed 2026 logistic PR-AUC.
+    0.004135647151026816,  # v2 seed 2027 logistic PR-AUC.
+    0.00994723838327449,  # v2 seed 2028 logistic PR-AUC.
+    0.004377315510309007,  # v2 seed 2029 logistic PR-AUC.
+    0.006352575176804875,  # v2 seed 2030 logistic PR-AUC.
+    0.010473536107126773,  # v2 seed 2031 logistic PR-AUC.
+    0.00556442902357863,  # v2 seed 2032 logistic PR-AUC.
+    0.0038425827850403155,  # v2 seed 2033 logistic PR-AUC.
+    0.013578234654624582,  # v2 seed 2034 logistic PR-AUC.
+    0.018982284603889087,  # v2 seed 2035 logistic PR-AUC.
+)  # Finish the frozen v2 shuffled-label logistic PR-AUC tuple.
+# Freeze the v2 seed-2026 Model B logistic ROC-AUC reference used for descriptive percentile ranking.
+V2_LOGISTIC_ROC_AUC = 0.6146656501698647  # Frozen v2 seed-2026 logistic ROC-AUC reference.
 
 
 # Apply the A7a pre-registered q95 rule to a q95 value and the frozen median M.
@@ -171,6 +186,38 @@ def _ranking_metrics(labels, scores):  # Return (pr_auc, roc_auc) plain finite f
     return pr_auc, roc_auc  # Per-draw metric pair.
 
 
+# Compute the descriptive percentile rank of a finite reference in a non-empty draw array.
+def _percentile_rank(values, reference):  # Return the fraction of draws less than or equal to reference.
+    # Convert the supplied draws to a float array for comparison.
+    array = np.asarray(values, dtype=float)  # Numeric draw array.
+    # Require at least one draw before computing an empirical CDF fraction.
+    if array.size == 0:  # Empty-draw guard.
+        # Refuse an undefined percentile rank.
+        raise ValueError("percentile rank requires at least one draw")  # Invalid draw array.
+    # Refuse non-finite draws so the comparison is well defined.
+    if not np.isfinite(array).all():  # Finite-draw guard.
+        # Report the non-finite draw failure.
+        raise ValueError("percentile rank draws must be finite")  # Invalid draw array.
+    # Reject boolean references before numeric conversion.
+    if isinstance(reference, bool):  # Boolean reference guard.
+        # Booleans are not reference values for descriptive rank fields.
+        raise ValueError("percentile rank reference must be numeric")  # Invalid reference.
+    # Convert the reference to a plain float for comparison.
+    try:  # Numeric-conversion boundary.
+        # Convert the reference value without mutating the caller object.
+        reference_value = float(reference)  # Plain float reference.
+    # Convert malformed references into a clear ValueError.
+    except (TypeError, ValueError) as exc:  # Non-numeric reference branch.
+        # Report the malformed reference input.
+        raise ValueError("percentile rank reference must be numeric") from exc  # Invalid reference.
+    # Require a finite reference before the empirical comparison.
+    if not math.isfinite(reference_value):  # Finite-reference guard.
+        # Refuse undefined percentile ranks for non-finite references.
+        raise ValueError("percentile rank reference must be finite")  # Invalid reference.
+    # Return the inclusive empirical CDF fraction in [0, 1].
+    return float(np.mean(array <= reference_value))  # Inclusive percentile rank fraction.
+
+
 # Run the 200-draw Model B OOF null-scorer distribution without fitting any model.
 def null_oof_distribution(X, y, seeds=DEFAULT_NULL_SEEDS):  # Return per-seed metrics, summaries, limit, and rule outcome.
     # Validate features and labels and convert them to clean arrays.
@@ -227,25 +274,47 @@ def null_oof_distribution(X, y, seeds=DEFAULT_NULL_SEEDS):  # Return per-seed me
         roc_aucs.append(roc_auc)  # Record ROC-AUC.
     # Convert PR-AUC draws to an array for deterministic quantiles.
     pr_array = np.asarray(pr_aucs, dtype=float)  # PR-AUC array.
-    # Compute the 5th, 50th, and 95th percentiles of the PR-AUC null draws.
-    q05, q50, q95 = [float(value) for value in np.quantile(pr_array, [0.05, 0.50, 0.95])]  # PR-AUC quantiles.
+    # Convert ROC-AUC draws to an array for descriptive quantiles and rank.
+    roc_array = np.asarray(roc_aucs, dtype=float)  # ROC-AUC array.
+    # Compute the 5th, 50th, 75th, and 95th percentiles of the PR-AUC null draws.
+    q05, q50, q75, q95 = [float(value) for value in np.quantile(pr_array, [0.05, 0.50, 0.75, 0.95])]  # PR-AUC quantiles.
     # Compute the arithmetic mean of the PR-AUC null draws.
     mean_pr_auc = float(np.mean(pr_array))  # Mean PR-AUC.
+    # Compute descriptive PR-AUC percentile ranks for M and each frozen v2 shuffled-label value.
+    median_M_percentile = _percentile_rank(pr_array, PRE_REGISTERED_MEDIAN)  # Percentile rank of M.
+    # Compute one percentile rank per frozen v2 shuffled-label logistic PR-AUC.
+    v2_shuffled_percentiles = [_percentile_rank(pr_array, value) for value in V2_SHUFFLED_LOGISTIC_PR_AUCS]  # Ten v2 ranks.
+    # Compute descriptive ROC-AUC quantiles without changing the PR-AUC rule.
+    roc_q05, roc_q50, roc_q95 = [float(value) for value in np.quantile(roc_array, [0.05, 0.50, 0.95])]  # ROC-AUC quantiles.
+    # Compute the descriptive percentile rank of the frozen v2 logistic ROC-AUC reference.
+    roc_reference_percentile = _percentile_rank(roc_array, V2_LOGISTIC_ROC_AUC)  # ROC reference rank.
     # Compute the scored-row fraud rate.
     rate = positives / scored_rows  # Scored-row positive rate.
     # Compute the frozen rate*1.5 PR-AUC limit.
     limit = VALIDATION_RATE_FACTOR * rate  # Frozen 1.5x rate limit.
     # Apply the pre-registered q95 rule using the frozen v2 median M.
     rule_outcome = interpret_null(q95)  # Pre-registered outcome text.
-    # Return per-seed metrics, summaries, limit, coverage, and rule outcome.
-    return {  # A7a null-scorer result dictionary.
+    # Return per-seed metrics, summaries, descriptive fields, limit, coverage, and rule outcome.
+    return {  # A7a/A7b null-scorer result dictionary.
         "seeds": seed_list,  # Ordered draw seeds.
         "pr_aucs": [float(value) for value in pr_aucs],  # 200 per-seed PR-AUC values.
         "roc_aucs": [float(value) for value in roc_aucs],  # 200 per-seed ROC-AUC values.
         "q05": q05,  # 5th percentile PR-AUC.
         "q50": q50,  # Median PR-AUC.
+        "q75": q75,  # 75th percentile PR-AUC.
         "q95": q95,  # 95th percentile PR-AUC.
         "mean": mean_pr_auc,  # Mean PR-AUC across draws.
+        "median_M": float(PRE_REGISTERED_MEDIAN),  # Frozen v2 shuffled-label logistic median M.
+        "median_M_percentile": median_M_percentile,  # Inclusive percentile rank of M in null PR-AUCs.
+        "v2_shuffled_logistic_pr_aucs": [float(value) for value in V2_SHUFFLED_LOGISTIC_PR_AUCS],  # Ten frozen v2 PR-AUC values.
+        "v2_shuffled_logistic_percentiles": v2_shuffled_percentiles,  # Ten inclusive percentile ranks in null PR-AUCs.
+        "roc_q05": roc_q05,  # 5th percentile null ROC-AUC.
+        "roc_q50": roc_q50,  # Median null ROC-AUC.
+        "roc_q95": roc_q95,  # 95th percentile null ROC-AUC.
+        "roc_reference": float(V2_LOGISTIC_ROC_AUC),  # Frozen v2 seed-2026 logistic ROC-AUC reference.
+        "roc_reference_percentile": roc_reference_percentile,  # Inclusive percentile rank of the ROC reference.
+        "rule_reproduces_text": NULL_RULE_REPRODUCES,  # Exact pre-registered M <= q95 outcome text.
+        "rule_above_text": NULL_RULE_ABOVE,  # Exact pre-registered M > q95 outcome text.
         "rate": float(rate),  # Scored-row positive rate.
         "limit": float(limit),  # 1.5x scored-row rate limit.
         "rows": scored_rows,  # Number of OOF-scored rows.
