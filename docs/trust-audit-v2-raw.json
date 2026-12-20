@@ -1,0 +1,1380 @@
+{
+  "git_head": "b870f61b842b95ffaee8ed28901fec040847255e",
+  "run_log": [
+    {
+      "key": "hash_before",
+      "start": "2026-12-20T05:45:33.286005+00:00",
+      "end": "2026-12-20T05:45:34.691222+00:00"
+    },
+    {
+      "key": "audit2",
+      "start": "2026-12-20T05:45:34.692699+00:00",
+      "end": "2026-12-20T05:45:34.703274+00:00"
+    },
+    {
+      "key": "audit_1b",
+      "start": "2026-12-20T05:45:34.706042+00:00",
+      "end": "2026-12-20T05:45:36.947546+00:00"
+    },
+    {
+      "key": "audit_1c",
+      "start": "2026-12-20T05:45:36.949975+00:00",
+      "end": "2026-12-20T05:45:40.629393+00:00"
+    },
+    {
+      "key": "audit_1a",
+      "start": "2026-12-20T05:45:40.631859+00:00",
+      "end": "2026-12-20T06:02:14.053836+00:00"
+    },
+    {
+      "key": "audit3_model_a",
+      "start": "2026-12-20T06:02:14.067963+00:00",
+      "end": "2026-12-20T06:07:16.438541+00:00"
+    },
+    {
+      "key": "audit3_model_b_exploratory",
+      "start": "2026-12-20T06:07:16.443126+00:00",
+      "end": "2026-12-20T06:07:45.506070+00:00"
+    },
+    {
+      "key": "hash_after",
+      "start": "2026-12-20T06:07:45.515448+00:00",
+      "end": "2026-12-20T06:07:48.063346+00:00"
+    },
+    {
+      "key": "hash_guard",
+      "start": "2026-12-20T06:07:48.074333+00:00",
+      "end": "2026-12-20T06:07:48.074686+00:00"
+    }
+  ],
+  "recorded_fraud_rates": {
+    "model_a_validation": 0.014926585804654401,
+    "model_b_oof": 0.004163030831879,
+    "ieee_validation": 0.034634727368978296
+  },
+  "recorded_references": {
+    "model_a_pr_auc": 0.5433,
+    "model_b_pr_auc": 0.16230866641023795
+  },
+  "hash_before": {
+    "estimator_model_a_logistic": "2a37f17569fda4e1ef998f793fbe881f6e26aeb25adefb6cb5d5600707292ee3",
+    "estimator_model_a_xgboost": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+    "estimator_model_a_isolation_forest": "b4828b55d55baaccd163dac235d9415aa9f6cb0367b3f88eb99455a15b250b13",
+    "estimator_model_b_logistic": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+    "estimator_model_b_xgboost": "023ec2fe7b8f2934bf441b317388132d419adcf595579f3a50216a929f0c6422",
+    "estimator_model_b_isolation_forest": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+    "estimator_ieee_primary_logistic": "aabbf561b10d288af0a41f5da4d7cc028dfc40c67288460a1106dd9f74e011d8",
+    "estimator_ieee_primary_xgboost": "d3351cf5ac90a8295dfa438f36277769cd0568f8f7d1f965cd4315dc2ba2ba03",
+    "estimator_ieee_primary_isolation_forest": "fb9f05117167dec2fa06e275f1efad70abe374fd7d471fd3acf8de16ad8f6dbe",
+    "estimator_ieee_sensitivity_c_logistic": "8627c7606c8c516c80c37fa9843aac657ed4fbd966ceb3f53fc4f9b592fc32ef",
+    "estimator_ieee_sensitivity_c_xgboost": "621f44e5dac53d7cb7f380c64f535bad3ba3a213ef9c8848ed41ca8a7426c78a",
+    "estimator_ieee_sensitivity_c_isolation_forest": "e338f7941edb65637edd322c57a69e21e20f23e2574aecf8d3b29a3858f51a6c",
+    "estimator_ieee_secondary_vendor_logistic": "671211bd9f38b99d01c3f791508b696091ce8df15ae56e4816e8d25333ea4dc4",
+    "estimator_ieee_secondary_vendor_xgboost": "2487cc59dffba42ce4807c2a052138a4042a7bbfca0dfc62fd4ac07597b3affe",
+    "estimator_ieee_secondary_vendor_isolation_forest": "8f8aa8b7928abce6ab7e818f13d17a87e12fb1924edecc8f952efef127d63879",
+    "json_0_dev_selection.json": "36be9731b9d2ca244f029da3cab1e6f4df44a982e9d98e30dc1a1942713dfe6f",
+    "json_1_if_dev_selection.json": "01e067a694a8187be214c63deadf94081478a940c68d91c44c029512624af197",
+    "json_2_dev_selection.json": "3a552110db1ad9e7a545d62be9b697dabbd8095330971ea54aa624f602bda81b",
+    "json_3_if_dev_selection.json": "0f40f20a24f856d33e6ac830fcee304a5bde5a9f5d3b27c5ea4bd23fa172a99d",
+    "json_4_final_results.json": "f92ff30886517873eecbd7d81f6ada1141215841997680c98e985e66ddf87c82",
+    "json_5_if_final_results.json": "66f9e62826ec0f77ced1b03f2e82d0eb3a21316a1537caa641e8558487d8eb9e",
+    "json_6_final_results.json": "dcc3e9594a575bf26cab5da7748a6b8354ad47b836bfd9a5c4939271ce3b6076",
+    "json_7_if_final_results.json": "ea0fccc98303af3876256ab30e3278ba16d718bb4ba77cd33f12d2cd9aab23df",
+    "json_8_dev_results.json": "b4e67e2b6d4de89ade278ee369e8e1b854bdaead3059183cb9407bb3e07988b6",
+    "json_9_frozen_logistic.json": "2388214227fd0dcabdf468a530ab61cef7490729c160d4e41cd696261917e891",
+    "json_10_frozen_xgboost.json": "9faf9353416830c259166375aa8d6556d4bd7e11ee54fa6a616af505f3209e43",
+    "json_11_frozen_isolation_forest.json": "fda79a78903f88d455b378420317315ec5f057c6d58b87935665d6679bc08fa1",
+    "json_12_frozen_logistic.json": "3b95d884bc3ff02b4b36366d310df21739d622ca315626eac3b05121907920b4",
+    "json_13_frozen_xgboost.json": "5a30913b8131d725d02841c133503ac4eff64dfddd279a55f0b48cc001e561d3",
+    "json_14_frozen_isolation_forest.json": "743b216990d31aad4f097dc4a18e85d4c7c98ea7cc5c30b98fc6beebb39c3053",
+    "json_15_frozen_logistic.json": "6b5d52b7e5ad7a69a8386f9c7000226f57ecdaeff8d44ebbb05d321a586c7a07",
+    "json_16_frozen_xgboost.json": "83b59ca8dc172c6e202d017174e8bb07c283b60ba585a184d86dd1481eabd6c2",
+    "json_17_frozen_isolation_forest.json": "2c2087612be61395a530813a9a00df342f2c2a6ab82a70a40c37ccbb3888781e",
+    "json_18_final_metrics.json": "49d64957e6fe238c74ad4680aafbfba45e4266f9ec76ed0f9288c30fa9bbefe2",
+    "json_19_final_metrics.json": "5b3df8fe17cabb6f2057db70ac1d36b3bedcac0ddb839506006fbbb41439d0d2",
+    "json_20_final_metrics.json": "ee6732191c420ae0485ecaeb87c88231500868474ea89e52606f14dbd91ed699",
+    "reference_npz": "c4c2565bb89ed3f77e45836c1ca9b0cd704bd501cae7cf8d5c5df3f76ce520d6"
+  },
+  "audit2": {
+    "estimators": {
+      "model_a_logistic": {
+        "estimator_id": "model_a_logistic",
+        "dataset": "Model A",
+        "configuration": "model_a",
+        "estimator": "logistic",
+        "val_tp": 112,
+        "val_fp": 112,
+        "val_rows": 86155,
+        "val_positives": 1286,
+        "test_tp": 180,
+        "test_fp": 123,
+        "test_rows": 38475,
+        "test_positives": 1366,
+        "threshold": 0.9814263007119391,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.014926585804654401,
+        "test_prevalence": 0.035503573749187785,
+        "prevalence_ratio": 2.3785461869061226,
+        "precision_difference": 0.09405940594059403,
+        "alert_rate_ratio": 3.0289804372041216,
+        "status": "FAIL",
+        "reason": null
+      },
+      "model_a_xgboost": {
+        "estimator_id": "model_a_xgboost",
+        "dataset": "Model A",
+        "configuration": "model_a",
+        "estimator": "xgboost",
+        "val_tp": 609,
+        "val_fp": 609,
+        "val_rows": 86155,
+        "val_positives": 1286,
+        "test_tp": 630,
+        "test_fp": 465,
+        "test_rows": 38475,
+        "test_positives": 1366,
+        "threshold": 0.9763670563697815,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.014926585804654401,
+        "test_prevalence": 0.035503573749187785,
+        "prevalence_ratio": 2.3785461869061226,
+        "precision_difference": 0.07534246575342463,
+        "alert_rate_ratio": 2.01311548347241,
+        "status": "FAIL",
+        "reason": null
+      },
+      "model_a_isolation_forest": {
+        "estimator_id": "model_a_isolation_forest",
+        "dataset": "Model A",
+        "configuration": "model_a",
+        "estimator": "isolation_forest",
+        "val_tp": 1,
+        "val_fp": 1,
+        "val_rows": 86155,
+        "val_positives": 1286,
+        "test_tp": 0,
+        "test_fp": 0,
+        "test_rows": 38475,
+        "test_positives": 1366,
+        "threshold": 0.6962875131860445,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.014926585804654401,
+        "test_prevalence": 0.035503573749187785,
+        "prevalence_ratio": 2.3785461869061226,
+        "precision_difference": null,
+        "alert_rate_ratio": 0.0,
+        "status": "FAIL",
+        "reason": null
+      },
+      "model_b_logistic": {
+        "estimator_id": "model_b_logistic",
+        "dataset": "Model B",
+        "configuration": "model_b",
+        "estimator": "logistic",
+        "val_tp": 150,
+        "val_fp": 150,
+        "val_rows": 110016,
+        "val_positives": 458,
+        "test_tp": 194,
+        "test_fp": 44,
+        "test_rows": 209446,
+        "test_positives": 951,
+        "threshold": 0.9896317955829664,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.004163030831879,
+        "test_prevalence": 0.004540549831460137,
+        "prevalence_ratio": 1.0906836905194726,
+        "precision_difference": 0.31512605042016806,
+        "alert_rate_ratio": 0.41671533474021943,
+        "status": "FAIL",
+        "reason": null
+      },
+      "model_b_xgboost": {
+        "estimator_id": "model_b_xgboost",
+        "dataset": "Model B",
+        "configuration": "model_b",
+        "estimator": "xgboost",
+        "val_tp": 60,
+        "val_fp": 60,
+        "val_rows": 110016,
+        "val_positives": 458,
+        "test_tp": 9,
+        "test_fp": 1,
+        "test_rows": 209446,
+        "test_positives": 951,
+        "threshold": 0.730015754699707,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.004163030831879,
+        "test_prevalence": 0.004540549831460137,
+        "prevalence_ratio": 1.0906836905194726,
+        "precision_difference": 0.4,
+        "alert_rate_ratio": 0.0437726191954012,
+        "status": "FAIL",
+        "reason": null
+      },
+      "model_b_isolation_forest": {
+        "estimator_id": "model_b_isolation_forest",
+        "dataset": "Model B",
+        "configuration": "model_b",
+        "estimator": "isolation_forest",
+        "val_tp": 25,
+        "val_fp": 25,
+        "val_rows": 146690,
+        "val_positives": 609,
+        "test_tp": 36,
+        "test_fp": 38,
+        "test_rows": 209446,
+        "test_positives": 951,
+        "threshold": 0.6517072360032469,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.004151612243506715,
+        "test_prevalence": 0.004540549831460137,
+        "prevalence_ratio": 1.0936835053807679,
+        "precision_difference": 0.013513513513513487,
+        "alert_rate_ratio": 1.036549755068132,
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_primary_logistic": {
+        "estimator_id": "ieee_primary_logistic",
+        "dataset": "IEEE-CIS",
+        "configuration": "primary",
+        "estimator": "logistic",
+        "val_tp": 699,
+        "val_fp": 2766,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 774,
+        "test_fp": 2987,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.14890769243893884,
+        "threshold_rule": "max F1 (50% precision unreachable)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.004064729031493186,
+        "alert_rate_ratio": 1.0671363579567341,
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_primary_xgboost": {
+        "estimator_id": "ieee_primary_xgboost",
+        "dataset": "IEEE-CIS",
+        "configuration": "primary",
+        "estimator": "xgboost",
+        "val_tp": 82,
+        "val_fp": 82,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 69,
+        "test_fp": 644,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.4955020546913147,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.4032258064516129,
+        "alert_rate_ratio": 4.274304955007132,
+        "status": "FAIL",
+        "reason": null
+      },
+      "ieee_primary_isolation_forest": {
+        "estimator_id": "ieee_primary_isolation_forest",
+        "dataset": "IEEE-CIS",
+        "configuration": "primary",
+        "estimator": "isolation_forest",
+        "val_tp": 9,
+        "val_fp": 9,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 7,
+        "test_fp": 926,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.5483837569272637,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.492497320471597,
+        "alert_rate_ratio": 50.959946219070545,
+        "status": "FAIL",
+        "reason": null
+      },
+      "ieee_sensitivity_c_logistic": {
+        "estimator_id": "ieee_sensitivity_c_logistic",
+        "dataset": "IEEE-CIS",
+        "configuration": "sensitivity_c",
+        "estimator": "logistic",
+        "val_tp": 715,
+        "val_fp": 3043,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 785,
+        "test_fp": 3198,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.14610442913081578,
+        "threshold_rule": "max F1 (50% precision unreachable)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.006826845386132152,
+        "alert_rate_ratio": 1.0420135177801593,
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_sensitivity_c_xgboost": {
+        "estimator_id": "ieee_sensitivity_c_xgboost",
+        "dataset": "IEEE-CIS",
+        "configuration": "sensitivity_c",
+        "estimator": "xgboost",
+        "val_tp": 116,
+        "val_fp": 116,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 113,
+        "test_fp": 612,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.3849925100803375,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.34413793103448276,
+        "alert_rate_ratio": 3.072344024461649,
+        "status": "FAIL",
+        "reason": null
+      },
+      "ieee_sensitivity_c_isolation_forest": {
+        "estimator_id": "ieee_sensitivity_c_isolation_forest",
+        "dataset": "IEEE-CIS",
+        "configuration": "sensitivity_c",
+        "estimator": "isolation_forest",
+        "val_tp": 1391,
+        "val_fp": 14974,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 1600,
+        "test_fp": 17942,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.36687340157744136,
+        "threshold_rule": "max F1 (50% precision unreachable)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.003123536314320205,
+        "alert_rate_ratio": 1.174012772155787,
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_secondary_vendor_logistic": {
+        "estimator_id": "ieee_secondary_vendor_logistic",
+        "dataset": "IEEE-CIS",
+        "configuration": "secondary_vendor",
+        "estimator": "logistic",
+        "val_tp": 804,
+        "val_fp": 804,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 886,
+        "test_fp": 2379,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.24256174232524763,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.22863705972434917,
+        "alert_rate_ratio": 1.9962593512173696,
+        "status": "FAIL",
+        "reason": null
+      },
+      "ieee_secondary_vendor_xgboost": {
+        "estimator_id": "ieee_secondary_vendor_xgboost",
+        "dataset": "IEEE-CIS",
+        "configuration": "secondary_vendor",
+        "estimator": "xgboost",
+        "val_tp": 1324,
+        "val_fp": 1324,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 1405,
+        "test_fp": 1856,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.13079169392585754,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.0691505673106409,
+        "alert_rate_ratio": 1.2107448777969105,
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_secondary_vendor_isolation_forest": {
+        "estimator_id": "ieee_secondary_vendor_isolation_forest",
+        "dataset": "IEEE-CIS",
+        "configuration": "secondary_vendor",
+        "estimator": "isolation_forest",
+        "val_tp": 35,
+        "val_fp": 35,
+        "val_rows": 75560,
+        "val_positives": 2617,
+        "test_tp": 64,
+        "test_fp": 1504,
+        "test_rows": 76855,
+        "test_positives": 2682,
+        "threshold": 0.4086965370281843,
+        "threshold_rule": "precision>=0.50 (max recall)",
+        "validation_prevalence": 0.034634727368978296,
+        "test_prevalence": 0.03489688374211177,
+        "prevalence_ratio": 1.0075691767497001,
+        "precision_difference": 0.45918367346938777,
+        "alert_rate_ratio": 22.022561967341097,
+        "status": "FAIL",
+        "reason": null
+      }
+    },
+    "overall": "FAIL",
+    "status": "FAIL"
+  },
+  "audit_1b": {
+    "estimators": {
+      "model_a_logistic": {
+        "estimator_id": "model_a_logistic",
+        "kind": "model_ab",
+        "expected_count": 27,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 27,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 27,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "model_a_xgboost": {
+        "estimator_id": "model_a_xgboost",
+        "kind": "model_ab",
+        "expected_count": 27,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 27,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 27,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "model_a_isolation_forest": {
+        "estimator_id": "model_a_isolation_forest",
+        "kind": "model_ab",
+        "expected_count": 27,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 27,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 27,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "model_b_logistic": {
+        "estimator_id": "model_b_logistic",
+        "kind": "model_ab",
+        "expected_count": 35,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 35,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 35,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "model_b_xgboost": {
+        "estimator_id": "model_b_xgboost",
+        "kind": "model_ab",
+        "expected_count": 35,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 35,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 35,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "model_b_isolation_forest": {
+        "estimator_id": "model_b_isolation_forest",
+        "kind": "model_ab",
+        "expected_count": 35,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 35,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 35,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_primary_logistic": {
+        "estimator_id": "ieee_primary_logistic",
+        "kind": "ieee_cis",
+        "expected_count": 66,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_primary_xgboost": {
+        "estimator_id": "ieee_primary_xgboost",
+        "kind": "ieee_cis",
+        "expected_count": 66,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_primary_isolation_forest": {
+        "estimator_id": "ieee_primary_isolation_forest",
+        "kind": "ieee_cis",
+        "expected_count": 66,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_sensitivity_c_logistic": {
+        "estimator_id": "ieee_sensitivity_c_logistic",
+        "kind": "ieee_cis",
+        "expected_count": 66,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_sensitivity_c_xgboost": {
+        "estimator_id": "ieee_sensitivity_c_xgboost",
+        "kind": "ieee_cis",
+        "expected_count": 66,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_sensitivity_c_isolation_forest": {
+        "estimator_id": "ieee_sensitivity_c_isolation_forest",
+        "kind": "ieee_cis",
+        "expected_count": 66,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 66,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_secondary_vendor_logistic": {
+        "estimator_id": "ieee_secondary_vendor_logistic",
+        "kind": "ieee_cis",
+        "expected_count": 441,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 441,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 441,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_secondary_vendor_xgboost": {
+        "estimator_id": "ieee_secondary_vendor_xgboost",
+        "kind": "ieee_cis",
+        "expected_count": 441,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 441,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 441,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      },
+      "ieee_secondary_vendor_isolation_forest": {
+        "estimator_id": "ieee_secondary_vendor_isolation_forest",
+        "kind": "ieee_cis",
+        "expected_count": 441,
+        "feature_list": {
+          "status": "PASS",
+          "hits": [],
+          "count": 441,
+          "reason": null
+        },
+        "estimator": {
+          "status": "PASS",
+          "hits": [],
+          "count": 441,
+          "reason": null
+        },
+        "hits": [],
+        "status": "PASS",
+        "reason": null
+      }
+    },
+    "overall": "PASS",
+    "status": "PASS"
+  },
+  "audit_1c": {
+    "status": "PASS",
+    "reason": null,
+    "split_contract": {
+      "checks": {
+        "ieee_train_start": true,
+        "ieee_train_end": true,
+        "ieee_validation_end": true,
+        "ieee_constants": true,
+        "hour_3081": true,
+        "hour_3736": true,
+        "model_a_windows_constants": true,
+        "model_a_train_edges": true,
+        "model_a_validation_edges": true,
+        "model_a_test_edges": true,
+        "model_a_unassigned_edges": true,
+        "model_b_edges": true
+      },
+      "status": "PASS",
+      "reason": null
+    },
+    "existing_tests": {
+      "commands": [
+        {
+          "command": [
+            "C:\\Users\\thanu\\OneDrive\\Desktop\\placements\\TrustFlow\\.venv\\Scripts\\python.exe",
+            "-m",
+            "unittest",
+            "tests.test_features_engine.FeatureEngineTests.test_t1_append_future_does_not_change_earlier_rows",
+            "tests.test_features_engine.FeatureEngineTests.test_t2_batch_equals_stream",
+            "tests.test_features_engine.FeatureEngineTests.test_t3_hand_computed_fixture",
+            "tests.test_features_engine.FeatureEngineTests.test_t4_no_label_or_audit_columns",
+            "tests.test_features_engine.FeatureEngineTests.test_t5_same_step_order",
+            "-v"
+          ],
+          "expected_tests": 5,
+          "ran_tests": 5,
+          "returncode": 0,
+          "output": "test_t1_append_future_does_not_change_earlier_rows (tests.test_features_engine.FeatureEngineTests.test_t1_append_future_does_not_change_earlier_rows) ... ok\ntest_t2_batch_equals_stream (tests.test_features_engine.FeatureEngineTests.test_t2_batch_equals_stream) ... ok\ntest_t3_hand_computed_fixture (tests.test_features_engine.FeatureEngineTests.test_t3_hand_computed_fixture) ... ok\ntest_t4_no_label_or_audit_columns (tests.test_features_engine.FeatureEngineTests.test_t4_no_label_or_audit_columns) ... ok\ntest_t5_same_step_order (tests.test_features_engine.FeatureEngineTests.test_t5_same_step_order) ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 0.220s\n\nOK\n",
+          "status": "PASS",
+          "reason": null
+        },
+        {
+          "command": [
+            "C:\\Users\\thanu\\OneDrive\\Desktop\\placements\\TrustFlow\\.venv\\Scripts\\python.exe",
+            "-m",
+            "unittest",
+            "tests.test_ieee_cis_features.StateEngineTests.test_t1_append_future",
+            "tests.test_ieee_cis_features.StateEngineTests.test_t2_same_step_shuffle",
+            "tests.test_ieee_cis_features.StateEngineTests.test_t6_unsorted_input_raises",
+            "tests.test_ieee_cis_features.EventOrderTests.test_assign_event_order_is_order_stable",
+            "-v"
+          ],
+          "expected_tests": 4,
+          "ran_tests": 4,
+          "returncode": 0,
+          "output": "test_t1_append_future (tests.test_ieee_cis_features.StateEngineTests.test_t1_append_future) ... ok\ntest_t2_same_step_shuffle (tests.test_ieee_cis_features.StateEngineTests.test_t2_same_step_shuffle) ... ok\ntest_t6_unsorted_input_raises (tests.test_ieee_cis_features.StateEngineTests.test_t6_unsorted_input_raises) ... ok\ntest_assign_event_order_is_order_stable (tests.test_ieee_cis_features.EventOrderTests.test_assign_event_order_is_order_stable) ... ok\n\n----------------------------------------------------------------------\nRan 4 tests in 0.028s\n\nOK\n",
+          "status": "PASS",
+          "reason": null
+        },
+        {
+          "command": [
+            "C:\\Users\\thanu\\OneDrive\\Desktop\\placements\\TrustFlow\\.venv\\Scripts\\python.exe",
+            "-m",
+            "unittest",
+            "tests.test_streaming_equivalence",
+            "-v"
+          ],
+          "expected_tests": 5,
+          "ran_tests": 5,
+          "returncode": 0,
+          "output": "test_compare_helper_passes_identical_and_fails_mutations (tests.test_streaming_equivalence.StreamingEquivalenceTests.test_compare_helper_passes_identical_and_fails_mutations) ... ok\ntest_equivalence_feature_reader_excludes_label_columns (tests.test_streaming_equivalence.StreamingEquivalenceTests.test_equivalence_feature_reader_excludes_label_columns) ... ok\ntest_fake_broker_lower_commit_after_seek_and_header_semantic (tests.test_streaming_equivalence.StreamingEquivalenceTests.test_fake_broker_lower_commit_after_seek_and_header_semantic) ... ok\ntest_score_adapter_selects_features_in_recorded_order (tests.test_streaming_equivalence.StreamingEquivalenceTests.test_score_adapter_selects_features_in_recorded_order) ... ok\ntest_stream_flag_rule_matches_batch_rule_at_threshold (tests.test_streaming_equivalence.StreamingEquivalenceTests.test_stream_flag_rule_matches_batch_rule_at_threshold) ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 0.066s\n\nOK\n",
+          "status": "PASS",
+          "reason": null
+        }
+      ],
+      "status": "PASS",
+      "overall": "PASS",
+      "reason": null
+    },
+    "recorded_k3_evidence": {
+      "source": "docs/kafka-equivalence-results.md",
+      "citations": {
+        "coverage": "docs/kafka-equivalence-results.md:13-18",
+        "feature_diffs": "docs/kafka-equivalence-results.md:22-94",
+        "nan_flag_checks": "docs/kafka-equivalence-results.md:98-105",
+        "sha256": "docs/kafka-equivalence-results.md:122-123",
+        "limits": "docs/kafka-equivalence-results.md:127-130"
+      },
+      "steps": "1-200",
+      "all_feature_max_abs_diff": 0.0,
+      "model_a_feature_max_abs_diff": 0.0,
+      "model_b_feature_max_abs_diff": 0.0,
+      "nan_mismatches": 0,
+      "flag_mismatches": 0,
+      "per_event_flag_mismatches": 0,
+      "sha256_before_after": {
+        "models/model_a/final_xgboost.joblib": "CDD16FEDEF2E7B9E076F8DD43949B35060650598877A5B0A6163B22490973C09",
+        "models/model_b/final_logistic.joblib": "617E70BFEFC00608F0CEEF8362CBD78B7842EBE22077D65C82AE2623D59175F2"
+      },
+      "sha256_unchanged": true,
+      "descriptive_only": true,
+      "fake_broker_only": true,
+      "real_kafka_broker": false,
+      "replay_rerun": false
+    }
+  },
+  "audit_1a_parts": {
+    "model_a_logistic": {
+      "pr_auc": 0.015302744819425182,
+      "roc_auc": 0.4832509775792596,
+      "limit": 0.0223898787069816,
+      "rate": 0.014926585804654401,
+      "positives": 1286,
+      "rows": 86155,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "model_a_xgboost": {
+      "pr_auc": 0.017136098259083583,
+      "roc_auc": 0.47947363008476684,
+      "limit": 0.0223898787069816,
+      "rate": 0.014926585804654401,
+      "positives": 1286,
+      "rows": 86155,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "model_b_logistic": {
+      "pr_auc": 0.012073010704094625,
+      "roc_auc": 0.6146656501698647,
+      "limit": 0.006244546247818499,
+      "rate": 0.004163030831879,
+      "positives": 458,
+      "rows": 110016,
+      "status": "FAIL",
+      "roc_flag": "unexplained deviation",
+      "seed": 2026,
+      "folds": 3,
+      "scored_rows": 110016,
+      "seeds": [
+        2026,
+        2027,
+        2028,
+        2029,
+        2030,
+        2031,
+        2032,
+        2033,
+        2034,
+        2035
+      ],
+      "pr_aucs": [
+        0.012073010704094625,
+        0.004135647151026816,
+        0.00994723838327449,
+        0.004377315510309007,
+        0.006352575176804875,
+        0.010473536107126773,
+        0.00556442902357863,
+        0.0038425827850403155,
+        0.013578234654624582,
+        0.018982284603889087
+      ],
+      "median_pr_auc": 0.008149906780039682,
+      "above_limit": 6,
+      "fraction_above_limit": 0.6,
+      "rule_outcome": "persistent, investigate features",
+      "positives_per_account": {
+        "rows": 110016,
+        "positives": 458,
+        "distinct_accounts": 1981,
+        "distinct_positive_accounts": 61,
+        "max_positives_per_positive_account": 16,
+        "min_positives_per_positive_account": 2,
+        "mean_positives_per_positive_account": 7.508196721311475,
+        "median_positives_per_positive_account": 8.0
+      }
+    },
+    "model_b_xgboost": {
+      "pr_auc": 0.003098088890536941,
+      "roc_auc": 0.37753614344450837,
+      "limit": 0.006244546247818499,
+      "rate": 0.004163030831879,
+      "positives": 458,
+      "rows": 110016,
+      "status": "PASS",
+      "roc_flag": "unexplained deviation",
+      "seed": 2026,
+      "folds": 3,
+      "scored_rows": 110016,
+      "seeds": [
+        2026,
+        2027,
+        2028,
+        2029,
+        2030,
+        2031,
+        2032,
+        2033,
+        2034,
+        2035
+      ],
+      "pr_aucs": [
+        0.003098088890536941,
+        0.003121922591743405,
+        0.0030407695938541655,
+        0.0029224096397684487,
+        0.0033343398069758884,
+        0.002629759015504499,
+        0.0029945851567849463,
+        0.0028592550403817637,
+        0.0029400385616905637,
+        0.0037818026306941197
+      ],
+      "median_pr_auc": 0.0030176773753195557,
+      "above_limit": 0,
+      "fraction_above_limit": 0.0,
+      "rule_outcome": "variance, leakage not supported",
+      "positives_per_account": {
+        "rows": 110016,
+        "positives": 458,
+        "distinct_accounts": 1981,
+        "distinct_positive_accounts": 61,
+        "max_positives_per_positive_account": 16,
+        "min_positives_per_positive_account": 2,
+        "mean_positives_per_positive_account": 7.508196721311475,
+        "median_positives_per_positive_account": 8.0
+      }
+    },
+    "ieee_primary_logistic": {
+      "pr_auc": 0.04269258830967828,
+      "roc_auc": 0.542300097168642,
+      "limit": 0.051952091053467445,
+      "rate": 0.034634727368978296,
+      "positives": 2617,
+      "rows": 75560,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "ieee_primary_xgboost": {
+      "pr_auc": 0.03946384712357094,
+      "roc_auc": 0.5029299472746951,
+      "limit": 0.051952091053467445,
+      "rate": 0.034634727368978296,
+      "positives": 2617,
+      "rows": 75560,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "ieee_sensitivity_c_logistic": {
+      "pr_auc": 0.04581183789194111,
+      "roc_auc": 0.5548262958408106,
+      "limit": 0.051952091053467445,
+      "rate": 0.034634727368978296,
+      "positives": 2617,
+      "rows": 75560,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "ieee_sensitivity_c_xgboost": {
+      "pr_auc": 0.04285739593152115,
+      "roc_auc": 0.5237130210145032,
+      "limit": 0.051952091053467445,
+      "rate": 0.034634727368978296,
+      "positives": 2617,
+      "rows": 75560,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "ieee_secondary_vendor_logistic": {
+      "pr_auc": 0.04992617982596412,
+      "roc_auc": 0.49251084505549114,
+      "limit": 0.051952091053467445,
+      "rate": 0.034634727368978296,
+      "positives": 2617,
+      "rows": 75560,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    },
+    "ieee_secondary_vendor_xgboost": {
+      "pr_auc": 0.03479503225625534,
+      "roc_auc": 0.44270673898036006,
+      "limit": 0.051952091053467445,
+      "rate": 0.034634727368978296,
+      "positives": 2617,
+      "rows": 75560,
+      "status": "PASS",
+      "roc_flag": null,
+      "seed": 2026
+    }
+  },
+  "audit_1a": {
+    "estimators": {
+      "model_a_logistic": {
+        "pr_auc": 0.015302744819425182,
+        "roc_auc": 0.4832509775792596,
+        "limit": 0.0223898787069816,
+        "rate": 0.014926585804654401,
+        "positives": 1286,
+        "rows": 86155,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "model_a_xgboost": {
+        "pr_auc": 0.017136098259083583,
+        "roc_auc": 0.47947363008476684,
+        "limit": 0.0223898787069816,
+        "rate": 0.014926585804654401,
+        "positives": 1286,
+        "rows": 86155,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "model_b_logistic": {
+        "pr_auc": 0.012073010704094625,
+        "roc_auc": 0.6146656501698647,
+        "limit": 0.006244546247818499,
+        "rate": 0.004163030831879,
+        "positives": 458,
+        "rows": 110016,
+        "status": "FAIL",
+        "roc_flag": "unexplained deviation",
+        "seed": 2026,
+        "folds": 3,
+        "scored_rows": 110016,
+        "seeds": [
+          2026,
+          2027,
+          2028,
+          2029,
+          2030,
+          2031,
+          2032,
+          2033,
+          2034,
+          2035
+        ],
+        "pr_aucs": [
+          0.012073010704094625,
+          0.004135647151026816,
+          0.00994723838327449,
+          0.004377315510309007,
+          0.006352575176804875,
+          0.010473536107126773,
+          0.00556442902357863,
+          0.0038425827850403155,
+          0.013578234654624582,
+          0.018982284603889087
+        ],
+        "median_pr_auc": 0.008149906780039682,
+        "above_limit": 6,
+        "fraction_above_limit": 0.6,
+        "rule_outcome": "persistent, investigate features",
+        "positives_per_account": {
+          "rows": 110016,
+          "positives": 458,
+          "distinct_accounts": 1981,
+          "distinct_positive_accounts": 61,
+          "max_positives_per_positive_account": 16,
+          "min_positives_per_positive_account": 2,
+          "mean_positives_per_positive_account": 7.508196721311475,
+          "median_positives_per_positive_account": 8.0
+        }
+      },
+      "model_b_xgboost": {
+        "pr_auc": 0.003098088890536941,
+        "roc_auc": 0.37753614344450837,
+        "limit": 0.006244546247818499,
+        "rate": 0.004163030831879,
+        "positives": 458,
+        "rows": 110016,
+        "status": "PASS",
+        "roc_flag": "unexplained deviation",
+        "seed": 2026,
+        "folds": 3,
+        "scored_rows": 110016,
+        "seeds": [
+          2026,
+          2027,
+          2028,
+          2029,
+          2030,
+          2031,
+          2032,
+          2033,
+          2034,
+          2035
+        ],
+        "pr_aucs": [
+          0.003098088890536941,
+          0.003121922591743405,
+          0.0030407695938541655,
+          0.0029224096397684487,
+          0.0033343398069758884,
+          0.002629759015504499,
+          0.0029945851567849463,
+          0.0028592550403817637,
+          0.0029400385616905637,
+          0.0037818026306941197
+        ],
+        "median_pr_auc": 0.0030176773753195557,
+        "above_limit": 0,
+        "fraction_above_limit": 0.0,
+        "rule_outcome": "variance, leakage not supported",
+        "positives_per_account": {
+          "rows": 110016,
+          "positives": 458,
+          "distinct_accounts": 1981,
+          "distinct_positive_accounts": 61,
+          "max_positives_per_positive_account": 16,
+          "min_positives_per_positive_account": 2,
+          "mean_positives_per_positive_account": 7.508196721311475,
+          "median_positives_per_positive_account": 8.0
+        }
+      },
+      "ieee_primary_logistic": {
+        "pr_auc": 0.04269258830967828,
+        "roc_auc": 0.542300097168642,
+        "limit": 0.051952091053467445,
+        "rate": 0.034634727368978296,
+        "positives": 2617,
+        "rows": 75560,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "ieee_primary_xgboost": {
+        "pr_auc": 0.03946384712357094,
+        "roc_auc": 0.5029299472746951,
+        "limit": 0.051952091053467445,
+        "rate": 0.034634727368978296,
+        "positives": 2617,
+        "rows": 75560,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "ieee_sensitivity_c_logistic": {
+        "pr_auc": 0.04581183789194111,
+        "roc_auc": 0.5548262958408106,
+        "limit": 0.051952091053467445,
+        "rate": 0.034634727368978296,
+        "positives": 2617,
+        "rows": 75560,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "ieee_sensitivity_c_xgboost": {
+        "pr_auc": 0.04285739593152115,
+        "roc_auc": 0.5237130210145032,
+        "limit": 0.051952091053467445,
+        "rate": 0.034634727368978296,
+        "positives": 2617,
+        "rows": 75560,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "ieee_secondary_vendor_logistic": {
+        "pr_auc": 0.04992617982596412,
+        "roc_auc": 0.49251084505549114,
+        "limit": 0.051952091053467445,
+        "rate": 0.034634727368978296,
+        "positives": 2617,
+        "rows": 75560,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      },
+      "ieee_secondary_vendor_xgboost": {
+        "pr_auc": 0.03479503225625534,
+        "roc_auc": 0.44270673898036006,
+        "limit": 0.051952091053467445,
+        "rate": 0.034634727368978296,
+        "positives": 2617,
+        "rows": 75560,
+        "status": "PASS",
+        "roc_flag": null,
+        "seed": 2026
+      }
+    },
+    "overall": "FAIL",
+    "status": "FAIL"
+  },
+  "audit3_model_a": {
+    "status": "FAIL",
+    "reason": "time_only PR-AUC exceeds 2x validation fraud rate",
+    "reasons": [
+      "time_only PR-AUC exceeds 2x validation fraud rate"
+    ],
+    "reference_pr_auc": 0.5433295244093281,
+    "control_pr_auc": 0.5433295244093281,
+    "no_time_pr_auc": 0.4440462478052223,
+    "time_only_pr_auc": 0.19052208617994412,
+    "relative_drop": 0.1827312379389654,
+    "control_gap": 0.0,
+    "no_time_status": "PASS",
+    "time_only_status": "FAIL",
+    "val_rows": 86155,
+    "val_positives": 1286,
+    "fits": {
+      "control": {
+        "pr_auc": 0.5433295244093281
+      },
+      "no_time": {
+        "pr_auc": 0.4440462478052223
+      },
+      "time_only": {
+        "pr_auc": 0.19052208617994412
+      }
+    },
+    "reference": {
+      "status": "PASS",
+      "reason": null,
+      "pr_auc": 0.5433295244093281,
+      "rows": 86155,
+      "positives": 1286
+    },
+    "alignment": {
+      "status": "PASS",
+      "reason": null,
+      "cross_check": 2.952440932812994e-05,
+      "pr_auc": 0.5433295244093281,
+      "rows": 86155,
+      "positives": 1286
+    }
+  },
+  "audit3_model_b_exploratory": {
+    "status": "PASS",
+    "exploratory": true,
+    "reason": null,
+    "reasons": [],
+    "reference_pr_auc": 0.16230866641023795,
+    "no_time_pr_auc": 0.1913532956889903,
+    "time_only_pr_auc": 0.0037886712157362513,
+    "relative_drop": -0.17894687893831585,
+    "no_time_status": "PASS",
+    "time_only_status": "PASS",
+    "scored_rows": 110016,
+    "positives": 458,
+    "rate": 0.004163030831879,
+    "limit": 0.008326061663758,
+    "folds": 3,
+    "fits": {
+      "no_time": {
+        "pr_auc": 0.1913532956889903,
+        "rows": 110016,
+        "positives": 458,
+        "folds": 3
+      },
+      "time_only": {
+        "pr_auc": 0.0037886712157362513,
+        "rows": 110016,
+        "positives": 458,
+        "folds": 3
+      }
+    },
+    "reference": {
+      "status": "PASS",
+      "reason": null,
+      "pr_auc": 0.5433295244093281,
+      "rows": 86155,
+      "positives": 1286
+    }
+  },
+  "hash_after": {
+    "estimator_model_a_logistic": "2a37f17569fda4e1ef998f793fbe881f6e26aeb25adefb6cb5d5600707292ee3",
+    "estimator_model_a_xgboost": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+    "estimator_model_a_isolation_forest": "b4828b55d55baaccd163dac235d9415aa9f6cb0367b3f88eb99455a15b250b13",
+    "estimator_model_b_logistic": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+    "estimator_model_b_xgboost": "023ec2fe7b8f2934bf441b317388132d419adcf595579f3a50216a929f0c6422",
+    "estimator_model_b_isolation_forest": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+    "estimator_ieee_primary_logistic": "aabbf561b10d288af0a41f5da4d7cc028dfc40c67288460a1106dd9f74e011d8",
+    "estimator_ieee_primary_xgboost": "d3351cf5ac90a8295dfa438f36277769cd0568f8f7d1f965cd4315dc2ba2ba03",
+    "estimator_ieee_primary_isolation_forest": "fb9f05117167dec2fa06e275f1efad70abe374fd7d471fd3acf8de16ad8f6dbe",
+    "estimator_ieee_sensitivity_c_logistic": "8627c7606c8c516c80c37fa9843aac657ed4fbd966ceb3f53fc4f9b592fc32ef",
+    "estimator_ieee_sensitivity_c_xgboost": "621f44e5dac53d7cb7f380c64f535bad3ba3a213ef9c8848ed41ca8a7426c78a",
+    "estimator_ieee_sensitivity_c_isolation_forest": "e338f7941edb65637edd322c57a69e21e20f23e2574aecf8d3b29a3858f51a6c",
+    "estimator_ieee_secondary_vendor_logistic": "671211bd9f38b99d01c3f791508b696091ce8df15ae56e4816e8d25333ea4dc4",
+    "estimator_ieee_secondary_vendor_xgboost": "2487cc59dffba42ce4807c2a052138a4042a7bbfca0dfc62fd4ac07597b3affe",
+    "estimator_ieee_secondary_vendor_isolation_forest": "8f8aa8b7928abce6ab7e818f13d17a87e12fb1924edecc8f952efef127d63879",
+    "json_0_dev_selection.json": "36be9731b9d2ca244f029da3cab1e6f4df44a982e9d98e30dc1a1942713dfe6f",
+    "json_1_if_dev_selection.json": "01e067a694a8187be214c63deadf94081478a940c68d91c44c029512624af197",
+    "json_2_dev_selection.json": "3a552110db1ad9e7a545d62be9b697dabbd8095330971ea54aa624f602bda81b",
+    "json_3_if_dev_selection.json": "0f40f20a24f856d33e6ac830fcee304a5bde5a9f5d3b27c5ea4bd23fa172a99d",
+    "json_4_final_results.json": "f92ff30886517873eecbd7d81f6ada1141215841997680c98e985e66ddf87c82",
+    "json_5_if_final_results.json": "66f9e62826ec0f77ced1b03f2e82d0eb3a21316a1537caa641e8558487d8eb9e",
+    "json_6_final_results.json": "dcc3e9594a575bf26cab5da7748a6b8354ad47b836bfd9a5c4939271ce3b6076",
+    "json_7_if_final_results.json": "ea0fccc98303af3876256ab30e3278ba16d718bb4ba77cd33f12d2cd9aab23df",
+    "json_8_dev_results.json": "b4e67e2b6d4de89ade278ee369e8e1b854bdaead3059183cb9407bb3e07988b6",
+    "json_9_frozen_logistic.json": "2388214227fd0dcabdf468a530ab61cef7490729c160d4e41cd696261917e891",
+    "json_10_frozen_xgboost.json": "9faf9353416830c259166375aa8d6556d4bd7e11ee54fa6a616af505f3209e43",
+    "json_11_frozen_isolation_forest.json": "fda79a78903f88d455b378420317315ec5f057c6d58b87935665d6679bc08fa1",
+    "json_12_frozen_logistic.json": "3b95d884bc3ff02b4b36366d310df21739d622ca315626eac3b05121907920b4",
+    "json_13_frozen_xgboost.json": "5a30913b8131d725d02841c133503ac4eff64dfddd279a55f0b48cc001e561d3",
+    "json_14_frozen_isolation_forest.json": "743b216990d31aad4f097dc4a18e85d4c7c98ea7cc5c30b98fc6beebb39c3053",
+    "json_15_frozen_logistic.json": "6b5d52b7e5ad7a69a8386f9c7000226f57ecdaeff8d44ebbb05d321a586c7a07",
+    "json_16_frozen_xgboost.json": "83b59ca8dc172c6e202d017174e8bb07c283b60ba585a184d86dd1481eabd6c2",
+    "json_17_frozen_isolation_forest.json": "2c2087612be61395a530813a9a00df342f2c2a6ab82a70a40c37ccbb3888781e",
+    "json_18_final_metrics.json": "49d64957e6fe238c74ad4680aafbfba45e4266f9ec76ed0f9288c30fa9bbefe2",
+    "json_19_final_metrics.json": "5b3df8fe17cabb6f2057db70ac1d36b3bedcac0ddb839506006fbbb41439d0d2",
+    "json_20_final_metrics.json": "ee6732191c420ae0485ecaeb87c88231500868474ea89e52606f14dbd91ed699",
+    "reference_npz": "c4c2565bb89ed3f77e45836c1ca9b0cd704bd501cae7cf8d5c5df3f76ce520d6"
+  },
+  "hash_guard": {
+    "status": "PASS",
+    "reason": null
+  },
+  "audit_status": {
+    "audit1": "FAIL",
+    "audit2": "FAIL",
+    "audit3": "FAIL",
+    "audit3_exploratory": "PASS"
+  }
+}
