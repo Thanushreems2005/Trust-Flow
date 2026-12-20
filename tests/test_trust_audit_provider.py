@@ -1,4 +1,4 @@
-# Purpose: Specify the A3c-2 toy contracts for RealProvider, runner preflight output, and guarded --run before implementation.
+# Purpose: Specify the A3c-2 toy contracts for RealProvider, runner preflight output, and guarded --run, plus A6 v2 Model B reference and account diagnostic coverage.
 # Inputs: Temporary toy Model A/Model B fixtures reused from A3a toy builders, toy JSON configs, toy npz arrays, and mocked loader/factory/subprocess calls only; no real data, models/, artifacts/, or real audit run.
 # Outputs: Unittest pass/fail outcomes for provider loading, IEEE call guards and cache release, factory wiring, preflight whitelist/count handling, and CLI run guards.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_provider -v
@@ -101,6 +101,14 @@ def _build_toy_repo(root):  # Create all toy inputs under TemporaryDirectory.
     _place_ab_fixture(root, _make_model_a, "data/features/model_a", "data/raw/PS_20174392719_1491204439457_log.csv")  # Model A toy inputs.
     # Place the Model B fixture at the frozen relative paths.
     _place_ab_fixture(root, _make_model_b, "data/features/model_b", "data/synthetic_ato/synthetic_ato_transactions.csv")  # Model B toy inputs.
+    # Add deterministic nameOrig account ids to the toy Model B raw CSV for diagnostics.
+    model_b_raw = root / "data/synthetic_ato/synthetic_ato_transactions.csv"  # Relocated toy Model B raw CSV.
+    # Read the toy raw rows without touching any real data.
+    model_b_frame = pd.read_csv(model_b_raw)  # Toy raw table.
+    # Assign cycling toy account ids in row order.
+    model_b_frame["nameOrig"] = [f"acct_{index % 3}" for index in range(len(model_b_frame))]  # Toy account ids.
+    # Write the extended toy raw table back for provider tests.
+    model_b_frame.to_csv(model_b_raw, index=False)  # Save extended toy raw CSV.
     # Write Model A dev_selection with toy features and selected params.
     _write_json(root / "models/model_a/dev_selection.json", {"features": list(_TOY_FEATURES), "logistic": {"params": {"C": 0.01}}, "xgboost": {"params": {"n_estimators": 5, "max_depth": 2}}})  # Model A frozen config.
     # Write Model B dev_selection with toy features and selected params.
@@ -286,6 +294,21 @@ class RealProviderTests(unittest.TestCase):  # Provider toy tests.
             # Require float32 features.
             self.assertEqual(str(X.to_numpy().dtype), "float32")  # Feature dtype.
 
+    # Verify model_b_accounts returns only Model B train-window account ids aligned by event order.
+    def test_model_b_accounts_returns_train_rows_only(self):  # A6 v2 account diagnostic provider test.
+        # Create a disposable temporary repository.
+        with tempfile.TemporaryDirectory() as tmp:  # Isolated toy root.
+            # Build toy fixtures and JSON configs.
+            root = _build_toy_repo(tmp)  # Toy repository.
+            # Build the provider under test without loading any real files.
+            provider = provider_module.RealProvider(root)  # Provider instance.
+            # Read the toy Model B train account ids.
+            accounts = provider.model_b_accounts()  # Accounts for train rows only.
+            # Require train events 2, 3, 4 accounts in event order and no history/test accounts.
+            self.assertEqual(accounts.tolist(), ["acct_2", "acct_0", "acct_1"])  # Train-only account list.
+            # Read again to verify cache behavior returns the same account ids.
+            self.assertEqual(provider.model_b_accounts().tolist(), accounts.tolist())  # Cached account list.
+
     # Verify IEEE split uses the frozen loader arguments and caches only the latest configuration.
     def test_ieee_split_uses_required_kwargs_and_frees_previous_config(self):  # IEEE provider and cache test.
         # Create a disposable temporary repository.
@@ -432,8 +455,10 @@ class RealProviderTests(unittest.TestCase):  # Provider toy tests.
             self.assertEqual(provider.recorded_history_excluded(), 319680)  # Model B history excluded.
             # Require recorded reference path.
             self.assertEqual(provider.reference_npz(), _ALLOWED_NPZ)  # Reference npz path.
-            # Require recorded references include the cross-check value.
+            # Require recorded references include the Model A cross-check value.
             self.assertEqual(provider.recorded_references()["model_a_pr_auc"], 0.5433)  # Recorded PR-AUC.
+            # Require recorded references include the Model B exploratory reference value.
+            self.assertEqual(provider.recorded_references()["model_b_pr_auc"], 0.16230866641023795)  # A6 v2 recorded reference.
             # Require recorded fraud rates to be aggregate-only floats.
             rates = provider.recorded_fraud_rates()  # Recorded fraud rates.
             # Require expected keys and numeric values.

@@ -1,4 +1,4 @@
-# Purpose: Specify the A3b-3 toy contracts for Audit 1a label-shuffle fits, Model B OOF checks, isolation, and no-test guard before implementation.
+# Purpose: Specify the A3b-3 toy contracts for Audit 1a label-shuffle fits, Model B OOF checks, A6 v2 multi-seed OOF aggregation, isolation, and no-test guards before implementation.
 # Inputs: In-memory toy arrays, toy XGBoost classifiers with n_estimators=5, fake builders with fixed scores, and toy window-label lists only; no real data, models, artifacts, or score files are opened.
 # Outputs: Unittest pass/fail outcomes for shuffle_fit_check, shuffle_oof_check, and run_isolated.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_shuffle -v
@@ -12,8 +12,9 @@ import numpy as np  # Standard repository numeric dependency.
 from sklearn.metrics import average_precision_score, roc_auc_score  # Standard ranking metrics.
 # Use a small toy XGBoost classifier for the seeded determinism test.
 from xgboost import XGBClassifier  # Repository gradient-boosting dependency.
-# Import the A3b-3 helpers under test; this missing module is the intended RED state before implementation.
+# Import the A3b-3 helpers under test plus the A6 v2 multi-seed helper; missing symbols are intended RED states before implementation.
 from src.audits.trust_audit_shuffle import (  # Load the new shuffle module only.
+    multiseed_oof_check,  # Test the A6 v2 Model B multi-seed OOF summary.
     run_isolated,  # Test section 12.4 exception isolation.
     shuffle_fit_check,  # Test section 2 Audit 1a holdout shuffle check.
     shuffle_oof_check,  # Test section 2 Audit 1a Model B OOF check.
@@ -22,8 +23,8 @@ from src.audits.trust_audit_shuffle import (  # Load the new shuffle module only
 from src.audits.trust_audit_guards import shuffled_labels  # Reuse the frozen seed-2026 shuffle.
 # Import the frozen time-ordered fold helper used by the Model B OOF routine.
 from src.models.model_utils import time_ordered_folds  # Reuse the recorded expanding-fold protocol.
-# Import the frozen shuffle status rule to compare the expected toy status.
-from src.audits.trust_audit_core import shuffle_status  # Reuse the section 2 pass rule.
+# Import the frozen shuffle status and interpretation rules to compare expected toy outcomes.
+from src.audits.trust_audit_core import interpret_multiseed, shuffle_status  # Reuse the section 2 and A6 v2 rules.
 
 
 # Build a 40-row validation label vector with 8 positives (rate 0.2, limit 0.3).
@@ -336,6 +337,132 @@ class ShuffleOofCheckTests(unittest.TestCase):  # OOF shuffle tests.
         self.assertEqual(result["seed"], 2026)  # Frozen seed check.
         # Require the caller's labels to remain unchanged.
         np.testing.assert_array_equal(y, y_before)  # No label mutation.
+
+
+# Hold the A6 v2 Model B multi-seed OOF tests on toy fixtures.
+class MultiseedOofCheckTests(unittest.TestCase):  # Multi-seed OOF contract tests.
+    # Verify default seeds 2026-2035 reuse the frozen folds and report aggregate statistics.
+    def test_default_seeds_report_ten_pr_aucs_median_fraction_and_rule(self):  # Multi-seed shape test.
+        # Build 40 toy labels with a positive every fourth row.
+        y = np.array([1 if index % 4 == 0 else 0 for index in range(40)], dtype=int)  # Toy OOF labels.
+        # Draw deterministic toy row scores stored in the first feature column.
+        row_scores = np.random.default_rng(4).random(40)  # Deterministic toy scores.
+        # Build the two-column toy feature matrix.
+        X = np.column_stack([row_scores, np.zeros(40, dtype=float)])  # First column supplies toy scores.
+        # Prepare a shared fit log for the fold builders.
+        fit_log = []  # Fold-level observed training inputs.
+
+        # Return a fresh toy fold builder that logs each fold's inputs.
+        def build(y_fold):  # OOF builder closure.
+            # Return a toy estimator that predicts from the first feature column.
+            return _ColumnScoreBuilder(fit_log)  # Logging toy fold estimator.
+
+        # Run the default multi-seed OOF check.
+        result = multiseed_oof_check(build, X, y)  # Runner under test.
+        # Require the frozen ten-seed sequence in order.
+        self.assertEqual(result["seeds"], list(range(2026, 2036)))  # Seeds 2026-2035 inclusive.
+        # Require one PR-AUC per seed.
+        self.assertEqual(len(result["pr_aucs"]), 10)  # Ten per-seed metrics.
+        # Compute the frozen folds once for expected values.
+        expected_folds = time_ordered_folds(40)  # Frozen three expanding folds.
+        # Collect the scored row indices across folds.
+        scored_indices = np.concatenate([valid_index for _, valid_index in expected_folds])  # Scored rows.
+        # Compute the expected frozen PR-AUC on the unchanged scored labels.
+        expected_pr = average_precision_score(y[scored_indices], row_scores[scored_indices])  # Expected toy PR-AUC.
+        # Require every seed's PR-AUC to match the same column-score builder output.
+        for value in result["pr_aucs"]:  # Cover all ten seeds.
+            # Compare the reported metric with the expected frozen value.
+            self.assertAlmostEqual(value, expected_pr)  # Same toy fold scores for every seed.
+        # Require the median to be the middle value of the ten PR-AUCs.
+        self.assertAlmostEqual(result["median_pr_auc"], float(np.median(result["pr_aucs"])))  # Median check.
+        # Require the scored-row rate to use only scored rows.
+        self.assertAlmostEqual(result["rate"], int(y[scored_indices].sum()) / len(scored_indices))  # Scored-row rate.
+        # Require the limit to be 1.5 times the scored-row fraud rate.
+        self.assertAlmostEqual(result["limit"], 1.5 * int(y[scored_indices].sum()) / len(scored_indices))  # Frozen limit.
+        # Count expected seeds above the limit from the reported metric values.
+        expected_above = sum(1 for value in result["pr_aucs"] if value > result["limit"])  # Strictly above limit.
+        # Require the above-limit count to agree with the per-seed PR-AUCs.
+        self.assertEqual(result["above_limit"], expected_above)  # Count check.
+        # Require the fraction to be the above-limit count divided by ten.
+        self.assertAlmostEqual(result["fraction_above_limit"], expected_above / 10)  # Fraction check.
+        # Require the frozen interpretation rule outcome for that fraction.
+        expected_rule = interpret_multiseed(expected_above / 10)  # Rule outcome check.
+        # Compare the reported outcome with the frozen rule.
+        self.assertEqual(result["rule_outcome"], expected_rule)  # Rule outcome match.
+        # Require the seed-2026 row fields to remain available for existing reporting.
+        self.assertEqual(result["seed"], 2026)  # First seed retained.
+        # Require one toy fit per seed per fold.
+        self.assertEqual(len(fit_log), 30)  # Ten seeds times three folds.
+        # Require the first fold of seed 2026 to use the seed-2026 shuffle.
+        first_train = expected_folds[0][0]  # First fold training rows.
+        # Compare fitted labels for seed 2026.
+        np.testing.assert_array_equal(fit_log[0][1], shuffled_labels(y[first_train], 2026))  # Seed-2026 fold shuffle.
+        # Require the first fold of the next seed to use a fresh seed-2027 shuffle.
+        np.testing.assert_array_equal(fit_log[3][1], shuffled_labels(y[first_train], 2027))  # Seed-2027 fold shuffle.
+
+    # Verify five high and five low seeds yield a 0.50 fraction and the persistent rule outcome.
+    def test_five_of_ten_seeds_above_limit_is_persistent(self):  # Multi-seed interpretation integration test.
+        # Build 40 toy labels with a positive every fourth row.
+        y = np.array([1 if index % 4 == 0 else 0 for index in range(40)], dtype=int)  # Toy OOF labels.
+        # Build placeholder features; the fixed-score builder ignores them.
+        X = np.zeros((40, 2), dtype=float)  # Placeholder toy features.
+        # Compute the frozen fold validation indices for score alignment.
+        expected_folds = time_ordered_folds(40)  # Frozen three expanding folds.
+        # Track how many fold builders have been created.
+        call_log = []  # Builder call counter list.
+
+        # Return a fixed-score estimator that alternates high and low seeds.
+        def build(y_fold):  # OOF builder closure.
+            # Determine which seed and fold this builder call represents.
+            call_index = len(call_log)  # Current call index.
+            # Record the call so the next builder advances.
+            call_log.append(call_index)  # Advance builder counter.
+            # Map the call to its seed index and fold index.
+            seed_index, fold_index = divmod(call_index, 3)  # Calls are ordered seed-major.
+            # Read the validation rows scored by this fold.
+            valid_index = expected_folds[fold_index][1]  # Fold validation rows.
+            # Score perfectly for the first five seeds and reverse-score the last five.
+            scores = y[valid_index].astype(float) if seed_index < 5 else 1.0 - y[valid_index].astype(float)  # Controlled toy rankings.
+            # Return a fixed-score estimator for these validation rows.
+            return _FixedScoreBuilder(scores)  # Fold estimator under control.
+
+        # Run the multi-seed check with the controlled builder.
+        result = multiseed_oof_check(build, X, y)  # Runner under test.
+        # Require the first five PR-AUCs to equal 1.0.
+        for value in result["pr_aucs"][:5]:  # High seeds.
+            # Compare perfect ranking metric.
+            self.assertAlmostEqual(value, 1.0)  # Perfect high seed.
+        # Require the last five PR-AUCs to stay below the limit.
+        for value in result["pr_aucs"][5:]:  # Low seeds.
+            # Compare each reverse ranking to the limit.
+            self.assertLess(value, result["limit"])  # Low seed below limit.
+        # Require exactly five seeds above the limit.
+        self.assertEqual(result["above_limit"], 5)  # Half the seeds exceed the limit.
+        # Require a 0.50 fraction above the limit.
+        self.assertAlmostEqual(result["fraction_above_limit"], 0.5)  # Fraction check.
+        # Require the persistent interpretation rule outcome.
+        self.assertEqual(result["rule_outcome"], "persistent, investigate features")  # >= 0.50 rule.
+
+    # Verify a test-window label raises before any multi-seed builder call.
+    def test_test_window_label_raises_before_builder_call(self):  # Multi-seed no-test guard test.
+        # Build toy labels and features.
+        y = np.array([1 if index % 4 == 0 else 0 for index in range(40)], dtype=int)  # Toy labels.
+        # Track any builder call to prove the guard fires first.
+        calls = []  # Builder call log.
+
+        # Builder that records forbidden calls if ever reached.
+        def build(y_fold):  # OOF builder closure.
+            # Record the attempted fit.
+            calls.append(y_fold)  # Forbidden call marker.
+            # Return a toy estimator if reached.
+            return _ColumnScoreBuilder([])  # Toy estimator.
+
+        # Require a test-window label to raise ValueError.
+        with self.assertRaises(ValueError):  # Section 5 guard.
+            # Pass a forbidden test window label.
+            multiseed_oof_check(build, np.zeros((40, 1)), y, window_labels=("test",))  # Must refuse.
+        # Require no builder call after the guard fires.
+        self.assertEqual(calls, [])  # No fold fit attempted.
 
 
 # Hold the section 12.4 exception-isolation tests.

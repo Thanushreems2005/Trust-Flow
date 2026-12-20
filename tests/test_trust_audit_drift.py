@@ -1,4 +1,4 @@
-# Purpose: Specify the A3b-1 toy contracts for Audit 2 drift record loading, status calculation, and aggregate JSON writing before implementation.
+# Purpose: Specify the A3b-1 toy contracts for Audit 2 drift record loading, status calculation, aggregate JSON writing, and A6 v2 optional prevalence and Model B positives-key fixes.
 # Inputs: Toy JSON files under a temporary repo_root mirroring the recorded model/JSON key layout; no real data, model, artifact, or .npz file is opened.
 # Outputs: Unittest pass/fail outcomes for load_drift_records, run_audit2, and write_raw_json.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_drift -v
@@ -139,6 +139,17 @@ class RealSpecTests(unittest.TestCase):  # Group spec-table cases.
                 # Reject parent traversal.
                 self.assertNotIn("..", Path(rel_path).parts, estimator_id)  # Traversal is forbidden.
 
+    # Supervised validation positives must come from per-estimator validation_metrics for both models.
+    def test_supervised_validation_positives_use_estimator_metrics(self):  # A6 v2 key-path case.
+        # Walk both supervised models and both supervised estimators.
+        for model in ("model_a", "model_b"):  # Both Model A and Model B.
+            # Cover logistic and XGBoost records.
+            for estimator in ("logistic", "xgboost"):  # Both supervised estimators.
+                # Read the positive-count key path from the real spec table.
+                keys = DRIFT_SPEC[f"{model}_{estimator}"]["validation"]["keys"]["positives"]  # Declared path.
+                # Require the recorded estimator validation_metrics positives path.
+                self.assertEqual(keys, ("estimators", estimator, "validation_metrics", "positives"))  # A6 v2 fix.
+
 
 # Hold the load_drift_records tests.
 class LoadDriftRecordsTests(unittest.TestCase):  # Group JSON-loading cases.
@@ -210,6 +221,36 @@ class LoadDriftRecordsTests(unittest.TestCase):  # Group JSON-loading cases.
             # Require the absolute path to raise before reading.
             with self.assertRaises(ValueError):  # Absolute paths are forbidden.
                 load_drift_records(root, bad_spec)  # The guard must reject the path.
+
+    # A Model B final_results layout without top-level validation_positives must load estimator positives.
+    def test_model_b_recorded_layout_loads_validation_positives(self):  # A6 v2 Model B layout case.
+        # Create an isolated toy repo.
+        with tempfile.TemporaryDirectory() as root:  # Use a temporary repo_root.
+            # Build the Model B recorded final_results path under the toy root.
+            target = Path(root) / "models/model_b/final_results.json"  # Recorded Model B results file.
+            # Create parent directories for the toy model record.
+            target.parent.mkdir(parents=True, exist_ok=True)  # Mirror real directory layout.
+            # Write the Model B-shaped payload without any top-level validation_positives key.
+            target.write_text(json.dumps({  # Toy Model B final_results object.
+                "estimators": {  # Recorded per-estimator block.
+                    "logistic": {  # Toy logistic estimator record.
+                        "validation_metrics": {"tp": 15, "fp": 10, "rows": 40, "positives": 20},  # Nested validation positives.
+                        "test_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Test counts.
+                        "threshold": 0.5,  # Toy threshold.
+                        "threshold_rule": "toy fixed threshold",  # Toy threshold rule.
+                    },  # Finish logistic record.
+                },  # Finish estimator block.
+                "test_positives": 20,  # Recorded top-level test positives.
+            }), encoding="utf-8")  # Save toy recorded Model B JSON.
+            # Load the two supervised Model B records through their real spec entries.
+            toy_spec = {key: DRIFT_SPEC[key] for key in ("model_b_logistic", "model_b_xgboost")}  # Model B-only spec subset.
+            records = load_drift_records(root, toy_spec)  # Read only the shared toy Model B file.
+            # Require the nested validation positives to be loaded for logistic.
+            self.assertEqual(records["model_b_logistic"]["val_positives"], 20)  # A6 v2 nested positives.
+            # Require the top-level test positives to remain loaded.
+            self.assertEqual(records["model_b_logistic"]["test_positives"], 20)  # Recorded test positives.
+            # Require the absent XGBoost estimator record to stay None rather than inventing a count.
+            self.assertIsNone(records["model_b_xgboost"]["val_positives"])  # Absent estimator remains None.
 
 
 # Hold the run_audit2 tests.
@@ -308,8 +349,8 @@ class RunAudit2Tests(unittest.TestCase):  # Group drift-status cases.
             # Require a reason naming the missing field.
             self.assertIn("val_tp", row["reason"])  # The reason must identify the missing operand.
 
-    # Any missing required count or descriptive field must also block PASS.
-    def test_missing_descriptive_field_is_inconclusive_with_reason(self):  # Missing-descriptive case.
+    # A missing descriptive field must remain optional and not block a PASS status.
+    def test_missing_descriptive_field_remains_optional_pass(self):  # A6 v2 optional-descriptive case.
         # Create an isolated toy repo.
         with tempfile.TemporaryDirectory() as root:  # Use a temporary repo_root.
             # Remove the validation positives for the Model A isolation forest.
@@ -318,10 +359,37 @@ class RunAudit2Tests(unittest.TestCase):  # Group drift-status cases.
             result = run_audit2(load_drift_records(root, DRIFT_SPEC))  # Apply the section 3 rules.
             # Read the affected row.
             row = result["estimators"]["model_a_isolation_forest"]  # Model A isolation forest result.
-            # Require INCONCLUSIVE because the descriptive operand is missing.
-            self.assertEqual(row["status"], "INCONCLUSIVE")  # Any missing field blocks PASS.
-            # Require a reason naming the missing field.
-            self.assertIn("val_positives", row["reason"])  # The reason must identify the missing operand.
+            # Descriptive prevalence absence must not block PASS when both drift rules pass.
+            self.assertEqual(row["status"], "PASS")  # A6 v2 optional prevalence.
+            # Require the missing descriptive count to be reported as None.
+            self.assertIsNone(row["val_positives"])  # Optional field absent.
+            # Require validation prevalence to stay undefined rather than guessed.
+            self.assertIsNone(row["validation_prevalence"])  # Undefined prevalence.
+            # Require the prevalence ratio involving the missing value to stay undefined.
+            self.assertIsNone(row["prevalence_ratio"])  # Undefined ratio.
+            # Require no missing-field reason for a completed PASS row.
+            self.assertIsNone(row["reason"])  # No reason on PASS.
+
+    # A missing test_positives field must also remain descriptive-only and optional.
+    def test_missing_test_positives_field_remains_optional_pass(self):  # A6 v2 test prevalence optional case.
+        # Create an isolated toy repo.
+        with tempfile.TemporaryDirectory() as root:  # Use a temporary repo_root.
+            # Remove the test positives for the Model A isolation forest.
+            _write_toy_repo(root, overrides={"model_a_isolation_forest": {"test_positives": None}})  # Store a JSON null.
+            # Load and run the audit.
+            result = run_audit2(load_drift_records(root, DRIFT_SPEC))  # Apply the section 3 rules.
+            # Read the affected row.
+            row = result["estimators"]["model_a_isolation_forest"]  # Model A isolation forest result.
+            # Descriptive test prevalence absence must not block PASS.
+            self.assertEqual(row["status"], "PASS")  # A6 v2 optional test positives.
+            # Require validation prevalence to remain computed from present data.
+            self.assertAlmostEqual(row["validation_prevalence"], 20 / 1000)  # Validation prevalence present.
+            # Require test prevalence and prevalence ratio to stay undefined.
+            self.assertIsNone(row["test_prevalence"])  # Undefined test prevalence.
+            # Require the prevalence ratio involving the missing value to stay undefined.
+            self.assertIsNone(row["prevalence_ratio"])  # Undefined ratio.
+            # Require no reason on the PASS row.
+            self.assertIsNone(row["reason"])  # No reason on PASS.
 
     # Undefined precision and ratio with no violation must produce INCONCLUSIVE with a reason.
     def test_undefined_operands_are_inconclusive_with_reason(self):  # Undefined-operand case.

@@ -1,4 +1,4 @@
-# Purpose: Specify A3c-3a RED/GREEN toy contracts for hardened clean-tree statuses, per-estimator Audit 1a persistence/resume, and status-free progress lines.
+# Purpose: Specify A3c-3a RED/GREEN toy contracts for hardened clean-tree statuses (including A6 v2 raw paths), per-estimator Audit 1a persistence/resume, and status-free progress lines.
 # Inputs: Temporary ToyProvider fixtures, mocked git status completed processes, and captured stdout only; no real data, no real git run, and no --preflight or --run CLI invocation.
 # Outputs: Unittest pass/fail outcomes for clean-tree allow/refuse lines, Audit 1a disk checkpoints and resume fit counts, and progress output whitelist.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_hardening -v
@@ -60,13 +60,19 @@ def _status_result(stdout):  # Return a successful fake git status result.
 
 
 # Hold clean-tree guard hardening tests.
-class CleanTreeHardeningTests(unittest.TestCase):  # A3c-3a clean-tree allow/refuse tests.
-    # Verify the only permitted porcelain lines are README.md modified and raw JSON '??' or ' M'.
+class CleanTreeHardeningTests(unittest.TestCase):  # A3c-3a clean-tree allow/refuse tests plus A6 v2 raw paths.
+    # Verify the only permitted porcelain lines are README.md modified and v1/v2 raw JSON '??' or ' M'.
     def test_clean_tree_allows_only_readme_modified_and_raw_json_statuses(self):  # Clean-tree whitelist test.
         # Use a temporary toy root so no repository path is touched.
         with tempfile.TemporaryDirectory() as tmp:  # Isolated toy root.
-            # Walk every allowed porcelain line.
-            for line in (" M README.md\n", "?? docs/trust-audit-raw.json\n", " M docs/trust-audit-raw.json\n"):  # Permitted statuses.
+            # Walk every allowed porcelain line across v1 and A6 v2 raw outputs.
+            for line in (  # Permitted statuses.
+                " M README.md\n",  # Pre-existing README modification.
+                "?? docs/trust-audit-raw.json\n",  # Untracked v1 raw JSON.
+                " M docs/trust-audit-raw.json\n",  # Modified v1 raw JSON.
+                "?? docs/trust-audit-v2-raw.json\n",  # Untracked v2 raw JSON.
+                " M docs/trust-audit-v2-raw.json\n",  # Modified v2 raw JSON.
+            ):  # Finish allowed statuses.
                 # Check each allowed line independently.
                 with self.subTest(line=line):  # Separate assertion label.
                     # Patch subprocess.run to return this single porcelain line.

@@ -1,4 +1,4 @@
-# Purpose: Specify the A3c-1 toy contracts for the trust-audit runner, provider interface, resume logic, CLI, and aggregate output guard.
+# Purpose: Specify the A3c-1 toy contracts for the trust-audit runner, provider interface, resume logic, CLI, and aggregate output guard, plus A6 v2 reference, multi-seed, positives-per-account, and v2 output contracts.
 # Inputs: A temporary ToyProvider that writes only toy joblib estimators, toy JSON, a toy hash target, and toy .npz files under TemporaryDirectory; no real data, models/, artifacts/, or real audit run.
 # Outputs: Unittest pass/fail outcomes for run_all, resume, count checks, hash guard, output path guard, npz allowlist, and CLI main.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner -v
@@ -34,6 +34,10 @@ from sklearn.linear_model import LogisticRegression  # Small toy fitted estimato
 from xgboost import XGBClassifier  # Repository gradient-boosting dependency.
 # Import the runner entry points under test; the missing module is the intended RED state.
 from src.audits.trust_audit_runner import main, run_all  # Load the new runner module only.
+# Import frozen A6 v2 interpretation and diagnostic helpers for expected toy values.
+from src.audits.trust_audit_core import interpret_multiseed, positives_per_account  # Expected v2 summary helpers.
+# Import the frozen time-ordered fold helper to derive OOF scored rows.
+from src.models.model_utils import time_ordered_folds  # Frozen fold protocol.
 
 # Freeze the single allowed relative npz path used by the toy provider.
 _ALLOWED_NPZ = "artifacts/policy_study/validation_scores_model_a_xgboost.npz"  # Section 5 allowed reference path.
@@ -69,6 +73,8 @@ _TOY_ESTIMATORS = {  # Estimator id to frozen expected feature count.
 }  # Finish the toy estimator scope map.
 # Freeze the recorded reference PR-AUC used for descriptive alignment cross-check.
 _RECORDED_PR = 0.5433  # Section 4 recorded full-model validation PR-AUC.
+# Freeze the recorded Model B exploratory reference PR-AUC from spec section 4.
+_RECORDED_MODEL_B_PR = 0.16230866641023795  # A6 v2 recorded Model B reference.
 
 
 # Build clean toy feature names with no forbidden exact names, substrings, or id_ prefix.
@@ -138,6 +144,8 @@ class ToyProvider:  # Plain class implementing the documented runner provider in
         self.X_model_b = frame.copy()  # Model B toy train frame.
         # Reuse the balanced signal-driven labels for Model B.
         self.y_model_b = labels.copy()  # Model B toy labels.
+        # Assign deterministic toy account ids aligned with Model B train rows.
+        self.model_b_accounts_values = np.array([f"acct_{index % 7}" for index in range(n_rows)], dtype=object)  # Toy account ids.
         # Label every Model B row as train so no test label exists.
         self.model_b_windows = ["train"] * n_rows  # Model B toy window labels.
         # Record row and positive counts for every split key the runner validates.
@@ -158,8 +166,8 @@ class ToyProvider:  # Plain class implementing the documented runner provider in
             "model_b_oof": float(self.y_model_b.mean()),  # Model B toy OOF fraud rate.
             "ieee_validation": float(self.y_val.mean()),  # IEEE validation fraud rate.
         }  # Finish toy fraud rate table.
-        # Store the only recorded reference needed by runner audit3.
-        self.references = {"model_a_pr_auc": _RECORDED_PR}  # Toy reference constants.
+        # Store the recorded references needed by runner audit3.
+        self.references = {"model_a_pr_auc": _RECORDED_PR, "model_b_pr_auc": _RECORDED_MODEL_B_PR}  # Toy reference constants.
 
     # Write the allowlisted reference npz and a decoy npz that must never be loaded.
     def _write_reference_files(self):  # Create toy npz files under the temporary root.
@@ -188,11 +196,10 @@ class ToyProvider:  # Plain class implementing the documented runner provider in
         target.parent.mkdir(parents=True, exist_ok=True)  # Ensure toy directory exists in temp.
         # Build a complete recorded drift payload with identical validation and test metrics.
         payload = {  # Toy recorded drift JSON.
-            "validation_positives": 20,  # Toy validation positives.
-            "test_positives": 20,  # Toy test positives.
+            "test_positives": 20,  # Toy test positives remain top-level.
             "estimators": {  # Recorded estimator block.
                 "logistic": {  # Toy logistic estimator record.
-                    "validation_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Toy validation metrics.
+                    "validation_metrics": {"tp": 15, "fp": 10, "rows": 40, "positives": 20},  # Nested validation positives match the v2 key path.
                     "test_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Toy test metrics.
                     "threshold": 0.5,  # Toy threshold.
                     "threshold_rule": "toy fixed threshold",  # Toy threshold rule text.
@@ -283,6 +290,11 @@ class ToyProvider:  # Plain class implementing the documented runner provider in
             self.history_excluded,  # Excluded history row count.
         )  # Finish Model B train tuple.
 
+    # Return toy Model B train-row account ids for the positives-per-account diagnostic.
+    def model_b_accounts(self):  # Provider contract: account ids aligned with Model B train rows.
+        # Return a copy so callers cannot mutate provider state.
+        return self.model_b_accounts_values.copy()  # Toy account ids aligned with y_model_b.
+
     # Return a toy train/validation split for an IEEE configuration.
     def ieee_split(self, config):  # Provider contract: IEEE configuration split.
         # Ignore the configuration and reuse the deterministic toy split.
@@ -355,7 +367,7 @@ class ToyProvider:  # Plain class implementing the documented runner provider in
                         "tp": ("estimators", "logistic", "validation_metrics", "tp"),  # Validation TP key path.
                         "fp": ("estimators", "logistic", "validation_metrics", "fp"),  # Validation FP key path.
                         "rows": ("estimators", "logistic", "validation_metrics", "rows"),  # Validation rows key path.
-                        "positives": ("validation_positives",),  # Validation positives key path.
+                        "positives": ("estimators", "logistic", "validation_metrics", "positives"),  # A6 v2 nested validation positives path.
                         "threshold": ("estimators", "logistic", "threshold"),  # Threshold key path.
                         "threshold_rule": ("estimators", "logistic", "threshold_rule"),  # Threshold-rule key path.
                     },  # Finish validation key map.
@@ -480,6 +492,125 @@ class AuditRunnerTests(unittest.TestCase):  # Runner toy contract tests.
                 self.assertIsNotNone(datetime.fromisoformat(entry["end"]))  # ISO end timestamp.
             # Require the allowed raw JSON file to exist under the temporary root.
             self.assertTrue((Path(tmp) / "docs/trust-audit-raw.json").exists())  # Output file exists.
+
+    # Verify A6 v2 Model B rows include the ten-seed summary and positives-per-account diagnostic only.
+    def test_full_toy_run_reports_multiseed_and_positives_per_account(self):  # A6 v2 Model B diagnostic integration test.
+        # Create a disposable temporary repository root.
+        with tempfile.TemporaryDirectory() as tmp:  # Isolated toy root.
+            # Build the toy provider under the temporary root.
+            provider = ToyProvider(tmp)  # Toy provider under test.
+            # Run all checks through the runner.
+            raw = run_all(provider, tmp)  # Full toy run.
+            # Derive the frozen OOF scored rows from the Model B toy labels.
+            folds = time_ordered_folds(len(provider.y_model_b))  # Frozen three expanding folds.
+            # Collect the scored row indices across folds.
+            scored_indices = np.concatenate([valid_index for _, valid_index in folds])  # OOF scored rows.
+            # Compute the expected diagnostic on scored rows only.
+            expected_accounts = positives_per_account(provider.model_b_accounts_values[scored_indices], provider.y_model_b[scored_indices])  # Expected diagnostic values.
+            # Check both supervised Model B estimators.
+            for estimator_id in ("model_b_logistic", "model_b_xgboost"):  # Cover both Model B estimators.
+                # Read the reported Audit 1a row.
+                row = raw["audit_1a"]["estimators"][estimator_id]  # Model B 1a row.
+                # Require the frozen ten-seed sequence in order.
+                self.assertEqual(row["seeds"], list(range(2026, 2036)))  # Seeds 2026-2035.
+                # Require ten per-seed PR-AUC values.
+                self.assertEqual(len(row["pr_aucs"]), 10)  # Ten PR-AUCs.
+                # Require the median to match the reported PR-AUCs.
+                self.assertAlmostEqual(row["median_pr_auc"], float(np.median(row["pr_aucs"])))  # Median check.
+                # Require the fraction above limit to equal count divided by ten.
+                self.assertAlmostEqual(row["fraction_above_limit"], row["above_limit"] / 10)  # Fraction check.
+                # Require the rule outcome to follow the frozen interpretation rule.
+                self.assertEqual(row["rule_outcome"], interpret_multiseed(row["fraction_above_limit"]))  # Rule outcome check.
+                # Read the reported diagnostic block.
+                diagnostic = row["positives_per_account"]  # Positives-per-account summary.
+                # Check every integer statistic against the independently computed expected values.
+                for key in ("rows", "positives", "distinct_accounts", "distinct_positive_accounts", "max_positives_per_positive_account", "min_positives_per_positive_account"):  # Integer fields.
+                    # Require exact equality for this integer field.
+                    self.assertEqual(diagnostic[key], expected_accounts[key], key)  # Diagnostic integer match.
+                # Check mean and median statistics against independently computed expected values.
+                for key in ("mean_positives_per_positive_account", "median_positives_per_positive_account"):  # Float fields.
+                    # Require approximate equality for this float field.
+                    self.assertAlmostEqual(diagnostic[key], expected_accounts[key], msg=key)  # Diagnostic float match.
+            # Require the diagnostic not to change the seed-2026 row statuses.
+            for estimator_id in ("model_b_logistic", "model_b_xgboost"):  # Cover both Model B rows.
+                # Read the row again for status check.
+                row = raw["audit_1a"]["estimators"][estimator_id]  # Model B 1a row.
+                # Require the seed-2026 PR-AUC to equal the first reported per-seed value.
+                self.assertAlmostEqual(row["pr_auc"], row["pr_aucs"][0])  # Seed-2026 row preserved.
+
+    # Verify the exploratory Audit 3 Model B mirror uses the recorded Model B reference PR-AUC.
+    def test_exploratory_audit3_uses_recorded_model_b_reference(self):  # A6 v2 reference fix test.
+        # Create a disposable temporary repository root.
+        with tempfile.TemporaryDirectory() as tmp:  # Isolated toy root.
+            # Build the toy provider under the temporary root.
+            provider = ToyProvider(tmp)  # Toy provider under test.
+            # Run all checks through the runner.
+            raw = run_all(provider, tmp)  # Full toy run.
+            # Require the exploratory operand to equal the recorded Model B reference.
+            self.assertAlmostEqual(raw["audit3_model_b_exploratory"]["reference_pr_auc"], _RECORDED_MODEL_B_PR)  # A6 v2 recorded reference.
+
+    # Verify run_all accepts the declared A6 v2 raw path and writes only that file.
+    def test_run_all_accepts_v2_raw_path_and_leaves_v1_absent(self):  # A6 v2 output path test.
+        # Create a disposable temporary repository root.
+        with tempfile.TemporaryDirectory() as tmp:  # Isolated toy root.
+            # Build the toy provider under the temporary root.
+            provider = ToyProvider(tmp)  # Toy provider under test.
+            # Run all checks writing the v2 raw aggregate path.
+            raw = run_all(provider, tmp, raw_rel_path="docs/trust-audit-v2-raw.json")  # A6 v2 raw path.
+            # Require the v2 raw file to exist.
+            v2_path = Path(tmp) / "docs/trust-audit-v2-raw.json"  # Expected v2 output.
+            # Check the file exists.
+            self.assertTrue(v2_path.exists())  # v2 raw written.
+            # Require the v1 raw file to remain absent.
+            self.assertFalse((Path(tmp) / "docs/trust-audit-raw.json").exists())  # v1 raw untouched.
+            # Require the written v2 JSON to include the aggregate statuses.
+            written = json.loads(v2_path.read_text(encoding="utf-8"))  # Parsed v2 raw JSON.
+            # Compare statuses with the returned raw object.
+            self.assertEqual(written["audit_status"], raw["audit_status"])  # v2 output matches result.
+
+    # Verify the A6 v2 CLI flag records HEAD in the v2 raw JSON and passes the v2 path to run_all.
+    def test_cli_v2_flag_records_head_in_v2_raw_and_passes_path(self):  # A6 v2 CLI output test.
+        # Create a disposable temporary repository root.
+        with tempfile.TemporaryDirectory() as tmp:  # Isolated toy root.
+            # Prepare fake git subprocess results for status and HEAD.
+            def fake_git(cmd, *args, **kwargs):  # Fake git subprocess boundary.
+                # Report README-only porcelain status.
+                if cmd == ["git", "status", "--porcelain"]:  # Status command branch.
+                    # Return allowed README-only dirty status.
+                    return mock.Mock(returncode=0, stdout=" M README.md\n", stderr="")  # Clean-enough status.
+                # Report a fixed HEAD for rev-parse.
+                if cmd == ["git", "rev-parse", "HEAD"]:  # HEAD command branch.
+                    # Return a fixed fake commit hash.
+                    return mock.Mock(returncode=0, stdout="abc123def456\n", stderr="")  # Fake HEAD.
+                # Reject any unexpected command.
+                raise AssertionError(f"unexpected command: {cmd}")  # Unexpected git call.
+
+            # Track the raw path passed to run_all.
+            called = {}  # Captured run_all keyword arguments.
+
+            # Fake run_all that records the raw path argument.
+            def fake_run_all(provider, repo_root, raw_rel_path="docs/trust-audit-raw.json"):  # Fake runner boundary.
+                # Record the requested raw output path.
+                called["raw_rel_path"] = raw_rel_path  # Capture v2 path.
+                # Return a minimal aggregate object.
+                return {"raw": True}  # Fake result.
+
+            # Patch the repository root, git subprocess, provider factory, and run_all boundary.
+            with mock.patch("src.audits.trust_audit_runner.REPO_ROOT", Path(tmp)), mock.patch("src.audits.trust_audit_runner.subprocess.run", side_effect=fake_git), mock.patch("src.audits.trust_audit_runner.RealProvider", side_effect=lambda root: ("provider", Path(root))), mock.patch("src.audits.trust_audit_runner.run_all", side_effect=fake_run_all):  # Guard boundaries only.
+                # Invoke the CLI with the v2 flag and required confirmation.
+                code = main(["--run", "--confirm-single-run", "--v2"])  # A6 v2 guarded run.
+            # Require successful exit code.
+            self.assertEqual(code, 0)  # Successful CLI exit.
+            # Require run_all to receive the v2 raw path.
+            self.assertEqual(called["raw_rel_path"], "docs/trust-audit-v2-raw.json")  # v2 raw path passed.
+            # Require the v2 raw file to be recorded with the git HEAD.
+            v2_path = Path(tmp) / "docs/trust-audit-v2-raw.json"  # Expected v2 raw path.
+            # Check the v2 raw file exists.
+            self.assertTrue(v2_path.exists())  # HEAD recorded in v2 raw.
+            # Require the v1 raw file not to be created by the v2 invocation.
+            self.assertFalse((Path(tmp) / "docs/trust-audit-raw.json").exists())  # v1 raw untouched.
+            # Read the recorded HEAD from the v2 raw JSON.
+            self.assertEqual(json.loads(v2_path.read_text(encoding="utf-8"))["git_head"], "abc123def456")  # HEAD recorded in v2 raw.
 
     # Verify a second run skips every recorded check and does not call the estimator builder again.
     def test_second_run_skips_everything(self):  # Resume skip-all test.

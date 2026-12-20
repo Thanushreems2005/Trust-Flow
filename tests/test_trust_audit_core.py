@@ -1,8 +1,8 @@
-# Purpose: Specify the toy-number contracts for the pure trust-audit helpers before A2a implementation.
-# Inputs: Inline toy counts, rates, status lists, and feature names only; no file, data, model, artifact, or .npz input is opened.
-# Outputs: Unittest pass/fail outcomes for aggregate, drift, shuffle, Audit 3, and forbidden-name rules.
+# Purpose: Specify the toy-number contracts for the pure trust-audit helpers before A2a implementation, plus the A6 v2 multi-seed interpretation and positives-per-account diagnostics.
+# Inputs: Inline toy counts, rates, status lists, feature names, account ids, and labels only; no file, data, model, artifact, or .npz input is opened.
+# Outputs: Unittest pass/fail outcomes for aggregate, drift, shuffle, Audit 3, forbidden-name, multi-seed interpretation, and positives-per-account rules.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_core -v
-# Used by: A2a red/green verification and the A3 trust-audit runner.
+# Used by: A2a red/green verification, the A3 trust-audit runner, and the A6 v2 amendment.
 # Open item: forbidden-name matching uses a documented A2a case choice (exact case-sensitive; substrings and id_ prefix case-insensitive) pending confirmation.
 
 # Use math to assert exact NaN reporting for undefined drift criteria.
@@ -14,7 +14,9 @@ from src.audits.trust_audit_core import (  # Load the new pure module only.
     aggregate_status,  # Test section 1 status aggregation.
     drift_status,  # Test section 3 drift inequalities.
     forbidden_hits,  # Test section 2 forbidden-name matching.
+    interpret_multiseed,  # Test the A6 v2 multi-seed interpretation rule.
     no_time_status,  # Test section 4 and 11.2 Audit 3 no-time rules.
+    positives_per_account,  # Test the A6 v2 positives-per-account diagnostic.
     shuffle_status,  # Test section 2 Audit 1a shuffle rule.
     time_only_status,  # Test section 4 time-only rule.
 )  # Finish importing the pure helpers.
@@ -201,6 +203,62 @@ class ForbiddenHitsTests(unittest.TestCase):  # Group forbidden-name cases.
     # Duplicate offending names are reported once for deterministic output.
     def test_duplicate_hits_are_unique(self):  # Duplicate-hit case.
         self.assertEqual(forbidden_hits(["fraud_score", "fraud_score"], [], ["fraud"]), ["fraud_score"])  # Require one hit.
+
+
+# Hold the A6 v2 multi-seed interpretation tests.
+class MultiseedInterpretationTests(unittest.TestCase):  # Group the fraction-above-limit rule cases.
+    # A fraction at or below 0.25 supports variance rather than leakage.
+    def test_low_fraction_is_variance(self):  # Low-fraction case.
+        self.assertEqual(interpret_multiseed(0.0), "variance, leakage not supported")  # No seed above the limit.
+        self.assertEqual(interpret_multiseed(0.25), "variance, leakage not supported")  # Inclusive 0.25 boundary.
+
+    # A fraction at or above 0.50 indicates persistent excess.
+    def test_high_fraction_is_persistent(self):  # High-fraction case.
+        self.assertEqual(interpret_multiseed(0.50), "persistent, investigate features")  # Inclusive 0.50 boundary.
+        self.assertEqual(interpret_multiseed(1.0), "persistent, investigate features")  # Every seed above the limit.
+
+    # A fraction between the two boundaries is inconclusive.
+    def test_middle_fraction_is_inconclusive(self):  # Middle-fraction case.
+        self.assertEqual(interpret_multiseed(0.30), "INCONCLUSIVE")  # Just above the variance boundary.
+        self.assertEqual(interpret_multiseed(0.40), "INCONCLUSIVE")  # Just below the persistent boundary.
+
+    # A non-finite or out-of-range fraction is undefined.
+    def test_invalid_fraction_is_inconclusive(self):  # Invalid-fraction case.
+        self.assertEqual(interpret_multiseed(float("nan")), "INCONCLUSIVE")  # NaN cannot be interpreted.
+        self.assertEqual(interpret_multiseed(-0.1), "INCONCLUSIVE")  # Negative fractions are undefined.
+        self.assertEqual(interpret_multiseed(1.1), "INCONCLUSIVE")  # Fractions above one are undefined.
+
+
+# Hold the A6 v2 positives-per-account diagnostic tests.
+class PositivesPerAccountTests(unittest.TestCase):  # Group account-concentration cases.
+    # Toy accounts must report rows, positives, distinct accounts, and per-account statistics.
+    def test_toy_accounts_report_aggregate_statistics(self):  # Aggregate-statistics case.
+        accounts = ["a", "a", "a", "b", "c", "d", "d", "d"]  # Toy account ids.
+        labels = [1, 1, 1, 1, 1, 0, 0, 0]  # Per-account positives are a=3, b=1, c=1, d=0.
+        result = positives_per_account(accounts, labels)  # Compute the toy diagnostic.
+        self.assertEqual(result["rows"], 8)  # Row count.
+        self.assertEqual(result["positives"], 5)  # Positive count.
+        self.assertEqual(result["distinct_accounts"], 4)  # Distinct account count.
+        self.assertEqual(result["distinct_positive_accounts"], 3)  # Accounts with at least one positive.
+        self.assertEqual(result["max_positives_per_positive_account"], 3)  # Account a has three positives.
+        self.assertEqual(result["min_positives_per_positive_account"], 1)  # Account b has one positive.
+        self.assertAlmostEqual(result["mean_positives_per_positive_account"], 5 / 3)  # Mean over positive accounts.
+        self.assertAlmostEqual(result["median_positives_per_positive_account"], 1.0)  # Median of 3, 1, 2.
+
+    # No positive rows must return zero counts and undefined per-account statistics.
+    def test_no_positives_reports_undefined_statistics(self):  # No-positive case.
+        result = positives_per_account(["a", "b"], [0, 0])  # Toy labels with no positives.
+        self.assertEqual(result["positives"], 0)  # No positive rows.
+        self.assertEqual(result["distinct_positive_accounts"], 0)  # No positive accounts.
+        self.assertEqual(result["max_positives_per_positive_account"], 0)  # No maximum.
+        self.assertEqual(result["min_positives_per_positive_account"], 0)  # No minimum.
+        self.assertTrue(math.isnan(result["mean_positives_per_positive_account"]))  # Undefined mean.
+        self.assertTrue(math.isnan(result["median_positives_per_positive_account"]))  # Undefined median.
+
+    # Mismatched account and label lengths must raise rather than silently truncate.
+    def test_length_mismatch_raises(self):  # Length-mismatch case.
+        with self.assertRaises(ValueError):  # Mismatched lengths are invalid.
+            positives_per_account(["a", "b"], [1])  # One account has no label.
 
 
 # Run the tests directly when this module is executed as a script.

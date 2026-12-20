@@ -1,4 +1,4 @@
-# Purpose: Specify the toy-number and tempfile contracts for the A2b trust-audit guard helpers before implementation.
+# Purpose: Specify the toy-number and tempfile contracts for the A2b trust-audit guard helpers plus A6 v2 output-path allowlist coverage before implementation.
 # Inputs: Inline toy labels, timestamps, steps, path strings, and temporary files only; no data, model, artifact, or .npz input is opened.
 # Outputs: Unittest pass/fail outcomes for shuffled labels, IEEE/model windows, test-row guards, path guards, and SHA-256 hash guards.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_guards -v
@@ -180,18 +180,25 @@ class NpzAllowedTests(unittest.TestCase):  # Group allowed-.npz guard cases.
                     assert_npz_allowed(path)  # Attempt the traversal path.
 
 
-# Hold the assert_output_allowed tests from section 7.
+# Hold the assert_output_allowed tests from section 7 plus the A6 v2 declared amendment outputs.
 class OutputAllowedTests(unittest.TestCase):  # Group output-path guard cases.
-    # The two frozen output paths are allowed.
+    # The four frozen v1 and A6 v2 output paths are allowed.
     def test_allowed_outputs_pass(self):  # Allowed-output case.
-        allowed = ["docs/trust-audit-results.md", "docs/trust-audit-raw.json"]  # Use the two frozen outputs.
+        allowed = [  # Permitted v1 and v2 outputs.
+            "docs/trust-audit-results.md",  # v1 human-readable results.
+            "docs/trust-audit-raw.json",  # v1 raw aggregate.
+            "docs/trust-audit-v2.md",  # A6 v2 human-readable results.
+            "docs/trust-audit-v2-raw.json",  # A6 v2 raw aggregate.
+        ]  # Finish the allowed list.
         for path in allowed:  # Check every allowed output.
             with self.subTest(path=path):  # Label each failing path clearly.
                 self.assertIsNone(assert_output_allowed(path))  # Require no exception.
 
-    # Backslashes and uppercase normalize to the allowed outputs.
+    # Backslashes and uppercase normalize to the allowed v1 and v2 outputs.
     def test_output_slashes_and_case_are_normalised(self):  # Output normalisation case.
-        self.assertIsNone(assert_output_allowed("DOCS\\TRUST-AUDIT-RAW.JSON"))  # Require no exception.
+        for path in ("DOCS\\TRUST-AUDIT-RAW.JSON", "DOCS\\TRUST-AUDIT-V2-RAW.JSON", "DOCS\\TRUST-AUDIT-V2.MD"):  # Allowed v1/v2 variants.
+            with self.subTest(path=path):  # Label each variant.
+                self.assertIsNone(assert_output_allowed(path))  # Require no exception.
 
     # Forbidden directories, other docs, and traversal paths are rejected.
     def test_forbidden_output_paths_raise(self):  # Denied-output case.
