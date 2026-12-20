@@ -1,6 +1,6 @@
-# Purpose: Implement the A3c-2 RealProvider for frozen-config trust-audit inputs, toggles, recorded constants, and guarded split caches.
-# Inputs: Caller-supplied repository root paths for recorded JSON configs, Model A/B/IEEE audit loaders, frozen factories, and metadata only; no test rows or saved-estimator loads.
-# Outputs: RealProvider metadata methods, lazy cached numeric splits, estimator callables, drift specs, existing-test commands, and relative frozen hash paths.
+# Purpose: Implement the A3c-2 RealProvider for frozen-config trust-audit inputs, toggles, recorded constants, guarded split caches, and the A6 v2 Model B account diagnostic.
+# Inputs: Caller-supplied repository root paths for recorded JSON configs, Model A/B/IEEE audit loaders, frozen factories, Model B train-window account ids, and metadata only; no test rows or saved-estimator loads.
+# Outputs: RealProvider metadata methods, lazy cached numeric splits, estimator callables, drift specs, existing-test commands, Model B train-row account ids, and relative frozen hash paths.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_provider -v
 # Used by: A3c-2 red/green verification and the later single real audit run through trust_audit_runner.
 
@@ -12,6 +12,8 @@ import json  # Standard-library JSON decoder.
 from pathlib import Path  # Standard-library path wrapper.
 # Use numpy to produce integer label and event arrays.
 import numpy as np  # Standard repository numeric dependency.
+# Use pandas to read only Model B train-window account ids for the A6 v2 diagnostic.
+import pandas as pd  # Standard repository dataframe dependency.
 # Import A3a Model A/B audit loaders that never retain test windows.
 from src.audits.trust_audit_loaders import load_model_a_train_validation, load_model_b_train  # Frozen chunked audit loaders.
 # Import the frozen A3b-2 existing-test commands and expected counts for Audit 1c.
@@ -62,8 +64,11 @@ _RECORDED_COUNTS = {  # Split key to recorded rows and positives.
     "ieee_secondary_vendor_train": {"rows": 438125, "positives": 15364},  # IEEE secondary_vendor train.
     "ieee_secondary_vendor_validation": {"rows": 75560, "positives": 2617},  # IEEE secondary_vendor validation.
 }  # Finish recorded split count table.
-# Freeze the recorded Model A full-model validation PR-AUC cross-check value.
-_RECORDED_REFERENCES = {"model_a_pr_auc": 0.5433}  # Section 4 recorded reference constant.
+# Freeze the recorded Model A full-model validation PR-AUC cross-check value and A6 v2 Model B reference.
+_RECORDED_REFERENCES = {  # Section 4 and A6 v2 recorded reference constants.
+    "model_a_pr_auc": 0.5433,  # Model A recorded validation reference PR-AUC.
+    "model_b_pr_auc": 0.16230866641023795,  # A6 v2 recorded Model B explanatory reference PR-AUC.
+}  # Finish the recorded reference map.
 # Freeze the aggregate validation/OOF fraud rates documented in section 11.3.
 _RECORDED_FRAUD_RATES = {  # Aggregate fraud rates only.
     "model_a_validation": 1286 / 86155,  # Model A validation prevalence.
@@ -139,6 +144,8 @@ class RealProvider:  # Real frozen-input provider for the trust-audit runner.
         self._model_a_cache = None  # Cached six-item Model A split tuple.
         # Cache the Model B train-only split for the process lifetime.
         self._model_b_cache = None  # Cached four-item Model B train tuple.
+        # Cache the Model B train-window account ids for the A6 v2 diagnostic.
+        self._model_b_accounts_cache = None  # Cached train-only account id array.
         # Hold at most one IEEE-CIS configuration split at a time.
         self._ieee_cache = None  # Latest IEEE-CIS split tuple.
         # Track which IEEE configuration the single cache entry belongs to.
@@ -330,6 +337,55 @@ class RealProvider:  # Real frozen-input provider for the trust-audit runner.
         self._model_b_cache = split  # Store cached Model B train split.
         # Return the newly built split.
         return split  # Model B train tuple.
+
+    # Read Model B train-window account ids aligned with the Model B train rows for diagnostics.
+    def model_b_accounts(self):  # Return train-only nameOrig account ids in row order.
+        # Reuse the cached account ids on repeated calls.
+        if self._model_b_accounts_cache is not None:  # Cache-hit branch.
+            # Return a copy so callers cannot mutate cached ids.
+            return self._model_b_accounts_cache.copy()  # Cached account ids copy.
+        # Resolve the frozen Model B raw CSV path without reading any test labels.
+        _feature_dir, raw_path = self._model_b_inputs()  # Frozen Model B raw input path.
+        # Accumulate only raw rows through the allowed Model B train end 1056.
+        pieces = []  # Kept train-window account rows.
+        # Read only the three diagnostic columns in bounded chunks.
+        with pd.read_csv(raw_path, usecols=["event_sequence", "step", "nameOrig"], chunksize=100000) as reader:  # Lazy raw read.
+            # Walk chunks in file order and stop at the first row beyond step 1056.
+            for chunk in reader:  # Chunked raw iteration.
+                # Detect rows beyond the frozen Model B train boundary.
+                beyond = chunk["step"].to_numpy() > 1056  # Section 12.1 allowed end.
+                # Drop every row beyond the allowed boundary before retaining train rows.
+                kept = chunk.loc[~beyond]  # Never process test-window rows.
+                # Retain rows whose frozen step window is Model B train (721-1056).
+                kept = kept.loc[kept["step"].between(721, 1056)]  # Train-window filter only.
+                # Append the retained chunk rows when present.
+                if len(kept):  # Avoid empty pieces.
+                    # Store the train-window account rows.
+                    pieces.append(kept[["event_sequence", "step", "nameOrig"]])  # Keep diagnostic columns only.
+                # Stop as soon as a chunk crosses the allowed boundary.
+                if bool(beyond.any()):  # Early-stop guard.
+                    # Later chunks are never read or parsed.
+                    break  # Stop before test rows.
+        # Build one train-window frame or an empty typed frame.
+        if pieces:  # Non-empty branch.
+            # Concatenate kept chunks with a fresh index.
+            accounts_frame = pd.concat(pieces, ignore_index=True)  # Train-window account frame.
+        # Handle the no-row case explicitly.
+        else:  # Empty branch.
+            # Return an empty typed frame so callers see zero accounts.
+            accounts_frame = pd.DataFrame(columns=["event_sequence", "step", "nameOrig"])  # Empty account frame.
+        # Require unique retained event keys before aligning account ids by position.
+        if not accounts_frame["event_sequence"].is_unique:  # Duplicate-key guard.
+            # Refuse an ambiguous account ordering.
+            raise RuntimeError("Model B raw file has duplicate event_sequence values")  # Duplicate account keys.
+        # Sort retained rows by event_sequence so ids align with loader row order.
+        accounts_frame = accounts_frame.sort_values("event_sequence", kind="mergesort").reset_index(drop=True)  # Event-order alignment.
+        # Store plain string account ids in loader row order.
+        accounts = accounts_frame["nameOrig"].astype(str).to_numpy(dtype=object)  # Train-row account ids.
+        # Cache the account ids for repeated diagnostic reads.
+        self._model_b_accounts_cache = accounts  # Store cached account ids.
+        # Return a copy so callers cannot mutate the cache.
+        return accounts.copy()  # Train-only account ids copy.
 
     # Load one IEEE-CIS configuration split, keeping only the latest configuration cached.
     def ieee_split(self, config):  # Return the six-item IEEE-CIS split tuple.

@@ -1,6 +1,6 @@
-# Purpose: Implement Audit 1a label-shuffle plumbing (sections 2 1a, 5, 6, 11.1, 12) with holdout and Model B OOF checks, no-test guards, cleanup, and exception isolation.
-# Inputs: Caller-supplied fresh-estimator builder, in-memory toy or frozen-window feature matrices, training/validation labels, window-label strings, and seed 2026 only; no file, model, artifact, or score I/O occurs here.
-# Outputs: PR-AUC, ROC-AUC, limit, rate, PASS/FAIL/INCONCLUSIVE status, descriptive ROC flag, scored row counts/positives, and isolated INCONCLUSIVE error dicts.
+# Purpose: Implement Audit 1a label-shuffle plumbing (sections 2 1a, 5, 6, 11.1, 12) with holdout, Model B OOF and A6 v2 multi-seed OOF checks, no-test guards, cleanup, and exception isolation.
+# Inputs: Caller-supplied fresh-estimator builder, in-memory toy or frozen-window feature matrices, training/validation labels, window-label strings, and seed 2026 or the A6 v2 multi-seed sequence; no file, model, artifact, or score I/O occurs here.
+# Outputs: PR-AUC, ROC-AUC, limit, rate, PASS/FAIL/INCONCLUSIVE status, descriptive ROC flag, scored row counts/positives, A6 v2 per-seed/median/fraction/rule summaries, and isolated INCONCLUSIVE error dicts.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_shuffle -v
 # Used by: A3b-3 red/green verification and the A3 trust-audit runner; tests use toy fixtures only.
 
@@ -14,8 +14,8 @@ import numpy as np  # Standard repository numeric dependency.
 from sklearn.metrics import average_precision_score, roc_auc_score  # Frozen metric implementations.
 # Import the frozen seed-2026 shuffle and section 5 no-test guard from A2b.
 from src.audits.trust_audit_guards import assert_no_test_rows, shuffled_labels  # Reuse tested guard helpers.
-# Import the frozen section 2 Audit 1a PR-AUC limit rule from A2a.
-from src.audits.trust_audit_core import shuffle_status  # Reuse tested status rule.
+# Import the frozen section 2 Audit 1a PR-AUC limit rule and the A6 v2 multi-seed interpretation rule from A2a.
+from src.audits.trust_audit_core import interpret_multiseed, shuffle_status  # Reuse tested status and interpretation rules.
 # Import the recorded Model B expanding-fold routine from the frozen protocol code.
 from src.models.model_utils import time_ordered_folds  # Frozen TimeSeriesSplit(n_splits=3) routine.
 
@@ -23,6 +23,8 @@ from src.models.model_utils import time_ordered_folds  # Frozen TimeSeriesSplit(
 VALIDATION_RATE_FACTOR = 1.5  # Frozen one-sided PR-AUC limit multiplier.
 # Freeze the default Amendment 1 label-shuffle seed for seed-2026 evidence.
 DEFAULT_SHUFFLE_SEED = 2026  # Frozen Audit 1a label-shuffle seed.
+# Freeze the A6 v2 declared ten-seed Model B multi-seed sequence in order.
+DEFAULT_MULTISEED_SEEDS = tuple(range(2026, 2036))  # Frozen seeds 2026-2035 inclusive.
 # Freeze the default non-test window labels for the section 5 guard.
 DEFAULT_WINDOW_LABELS = ("train", "validation")  # Default permitted windows only.
 # Freeze the lower bound of the descriptive ROC-AUC band from Amendment 11.1.
@@ -175,6 +177,45 @@ def shuffle_oof_check(build_estimator, X, y, seed=DEFAULT_SHUFFLE_SEED, window_l
     result["scored_rows"] = scored_rows  # Coverage count for the runner (110,016 frozen).
     # Return the completed OOF result dictionary.
     return result  # OOF metrics, counts, status, and descriptive ROC flag.
+
+
+# Run the A6 v2 declared Model B multi-seed OOF summary using the frozen folds.
+def multiseed_oof_check(build_estimator, X, y, seeds=DEFAULT_MULTISEED_SEEDS, window_labels=DEFAULT_WINDOW_LABELS):  # Return seed-2026 row plus multi-seed summary.
+    # Refuse any test-window label before any seed's builder or fold fit (section 5).
+    assert_no_test_rows(window_labels)  # Section 5 no-test guard fires first.
+    # Materialise the requested seed sequence so it can be reported and reused.
+    seed_list = [int(seed) for seed in seeds]  # Frozen ordered seed sequence.
+    # Require at least one seed to compute a meaningful median and fraction.
+    if not seed_list:  # Empty-seed guard.
+        # Refuse an empty sequence rather than reporting undefined summary fields.
+        raise ValueError("multiseed_oof_check requires at least one seed")  # Invalid seeds.
+    # Store each seed's frozen OOF result in order.
+    per_seed_results = []  # Seed-ordered OOF results.
+    # Walk every configured seed in order so fits stay seed-major.
+    for seed in seed_list:  # One frozen OOF pass per seed.
+        # Reuse the frozen Model B OOF routine with this seed and unchanged labels.
+        per_seed_results.append(shuffle_oof_check(build_estimator, X, y, seed=seed, window_labels=window_labels))  # One seed result.
+    # Start from the first (seed-2026) result so existing row fields remain present.
+    result = dict(per_seed_results[0])  # Preserve seed-2026 row and status fields.
+    # Collect per-seed PR-AUCs in seed order.
+    pr_aucs = [float(item["pr_auc"]) for item in per_seed_results]  # Ten per-seed PR-AUCs.
+    # Read the shared scored-row limit from the first seed's unchanged folds.
+    limit = float(result["limit"])  # Shared 1.5x validation-rate limit.
+    # Count seeds whose PR-AUC is strictly above the shared limit.
+    above_limit = sum(1 for value in pr_aucs if value > limit)  # Strict above-limit seed count.
+    # Compute the fraction of seeds above the limit.
+    fraction_above_limit = above_limit / len(pr_aucs)  # Fraction in [0, 1].
+    # Record the ordered seeds, per-seed metrics, median, count, fraction, and rule outcome.
+    result.update({  # Attach A6 v2 summary fields without disturbing seed-2026 fields.
+        "seeds": seed_list,  # Ordered seeds 2026-2035.
+        "pr_aucs": pr_aucs,  # Per-seed PR-AUC values.
+        "median_pr_auc": float(np.median(pr_aucs)),  # Median of ten PR-AUCs.
+        "above_limit": int(above_limit),  # Seeds strictly above limit.
+        "fraction_above_limit": float(fraction_above_limit),  # Fraction above limit.
+        "rule_outcome": interpret_multiseed(float(fraction_above_limit)),  # Declared interpretation rule.
+    })  # Finish multi-seed summary fields.
+    # Return the combined seed-2026 row and multi-seed summary.
+    return result  # Multi-seed OOF result dictionary.
 
 
 # Isolate one check so exceptions become INCONCLUSIVE with class and message and are never retried.

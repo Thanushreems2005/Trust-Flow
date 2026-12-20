@@ -1,6 +1,6 @@
-# Purpose: Implement the A3c-3a trust-audit runner with provider wiring, resume support, isolated checks, aggregate JSON writes, toy dry run, whitelisted preflight metadata, guarded single-run CLI checks, per-estimator Audit 1a persistence, and status-free progress lines.
-# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path; the real provider is used only by --preflight or guarded --run, never by tests here.
-# Outputs: Per-check aggregate results in docs/trust-audit-raw.json, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, a printed dry-run summary, or one whitelisted preflight JSON line; preflight writes no file.
+# Purpose: Implement the A3c-3a trust-audit runner with provider wiring, resume support, isolated checks, aggregate JSON writes, toy dry run, whitelisted preflight metadata, guarded single-run CLI checks, per-estimator Audit 1a persistence, A6 v2 multi-seed/diagnostic reporting, and status-free progress lines.
+# Inputs: A caller-supplied provider (feature lists, estimator paths, hash paths, Model A/B and IEEE splits, estimator builder, recorded constants), a repo_root, and the section 7 raw JSON relative path or A6 v2 raw path; the real provider is used only by --preflight or guarded --run, never by tests here.
+# Outputs: Per-check aggregate results in a permitted docs raw JSON path, per-audit statuses via aggregate_status, ISO run_log entries, hash-guard results, a printed dry-run summary, or one whitelisted preflight JSON line; preflight writes no file.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_runner tests.test_trust_audit_provider -v
 # Used by: A3c-2 red/green verification and the later single real audit run; this module never pushes or stages README.md.
 #
@@ -10,6 +10,7 @@
 #   hash_paths() -> {label: path relative to repo_root or absolute toy path} for pre/post SHA-256 hashing.
 #   model_a_split() -> (X_train, y_train, X_val, y_val, val_event_sequence, window_labels) with no test rows.
 #   model_b_train() -> (X, y, window_labels, history_excluded) with no test rows.
+#   model_b_accounts() -> train-row account ids aligned with model_b_train rows for the diagnostic.
 #   ieee_split(config) -> (X_train, y_train, X_val, y_val, val_event_sequence, window_labels) with no test rows.
 #   build_estimator(model, config, estimator) -> callable(y_fit) returning a fresh diagnostic estimator.
 #   drift_spec_table() -> recorded-JSON path/key specification passed to load_drift_records.
@@ -47,8 +48,8 @@ import joblib  # Repository estimator serialization dependency.
 from sklearn.linear_model import LogisticRegression  # Small toy fitted estimator.
 # Use XGBClassifier for the toy dry-run diagnostic fits.
 from xgboost import XGBClassifier  # Repository gradient-boosting dependency.
-# Import status aggregation from the frozen A2a core.
-from src.audits.trust_audit_core import aggregate_status  # Section 1 status aggregation.
+# Import status aggregation and the A6 v2 positives-per-account diagnostic from the frozen core.
+from src.audits.trust_audit_core import aggregate_status, positives_per_account  # Section 1 status aggregation and v2 diagnostic.
 # Import Audit 2 recorded drift loading/classification and the single aggregate writer.
 from src.audits.trust_audit_drift import load_drift_records, run_audit2, write_raw_json  # Audit 2 and section 7 writer.
 # Import frozen path/output/hash guards from A2b.
@@ -59,15 +60,19 @@ from src.audits.trust_audit_provider import RealProvider  # Frozen-input provide
 from src.audits.trust_audit_leak import check_split_contract, recorded_k3_evidence, run_audit_1b, run_existing_tests  # Audit 1 helpers.
 # Import Audit 3 helpers from A3b-4.
 from src.audits.trust_audit_shortcut import audit3_model_a, audit3_model_b_exploratory, check_reference_alignment, reference_from_npz  # Audit 3 helpers.
-# Import Audit 1a shuffle helpers and the section 12.4 isolation wrapper from A3b-3.
-from src.audits.trust_audit_shuffle import run_isolated, shuffle_fit_check, shuffle_oof_check  # Shuffle checks and isolation.
+# Import Audit 1a shuffle helpers, the A6 v2 multi-seed helper, and the section 12.4 isolation wrapper.
+from src.audits.trust_audit_shuffle import multiseed_oof_check, run_isolated, shuffle_fit_check  # Holdout, multi-seed OOF, and isolation.
+# Import the frozen time-ordered fold helper to align the Model B account diagnostic with scored rows.
+from src.models.model_utils import time_ordered_folds  # Frozen TimeSeriesSplit fold protocol.
 
 # Freeze the single allowed reference npz relative path for the dry-run toy provider.
 _ALLOWED_NPZ = "artifacts/policy_study/validation_scores_model_a_xgboost.npz"  # Section 5 allowed reference path.
 # Freeze the repository root used by the CLI preflight and guarded single-run modes.
 REPO_ROOT = Path(__file__).resolve().parents[2]  # Repository root containing src/.
-# Freeze the single permitted raw JSON relative path for the preflight existence flag and run HEAD record.
+# Freeze the single permitted v1 raw JSON relative path for the preflight existence flag and default HEAD record.
 _RAW_JSON_REL = "docs/trust-audit-raw.json"  # Section 7 aggregate raw output path.
+# Freeze the A6 v2 declared raw JSON relative path selected by the CLI --v2 flag.
+_V2_RAW_JSON_REL = "docs/trust-audit-v2-raw.json"  # A6 v2 aggregate raw output path.
 # Freeze the top-level preflight output whitelist.
 _PREFLIGHT_TOP_KEYS = frozenset({  # Allowed top-level preflight report keys.
     "json_key_present",  # JSON required-key presence booleans.
@@ -513,8 +518,26 @@ def _run_one_1a(provider, estimator_id, model, config, estimator, cache, recorde
             return _inconclusive_row(count_reason, y)  # No-fit count mismatch row.
         # Build a fresh Model B toy estimator callable from the provider.
         builder = provider.build_estimator(model, config, estimator)  # Estimator factory.
-        # Run the frozen seed-2026 Model B OOF shuffle check.
-        return shuffle_oof_check(builder, X, y, window_labels=windows)  # Model B 1a row.
+        # Run the A6 v2 ten-seed Model B OOF shuffle summary on the frozen folds.
+        result = multiseed_oof_check(builder, X, y, window_labels=windows)  # Multi-seed Model B 1a row.
+        # Read train-window account ids aligned with the Model B train rows.
+        accounts = provider.model_b_accounts()  # Provider account id sequence.
+        # Convert labels to a flat integer array for scored-row selection.
+        y_array = np.asarray(y, dtype=int)  # Model B train labels.
+        # Convert account ids to an object array so positional selection works uniformly.
+        account_array = np.asarray(accounts, dtype=object)  # Model B train account ids.
+        # Require one account id per Model B train label before diagnostic aggregation.
+        if account_array.shape[0] != y_array.shape[0]:  # Length alignment guard.
+            # Refuse misaligned account ids rather than truncating or guessing.
+            raise ValueError("Model B account ids must align with Model B train labels")  # Invalid provider alignment.
+        # Compute the frozen expanding folds used for OOF scoring.
+        folds = time_ordered_folds(int(y_array.size))  # Frozen three expanding folds.
+        # Collect the row positions scored out of fold across all frozen folds.
+        scored_indices = np.concatenate([valid_index for _train_index, valid_index in folds])  # OOF-scored rows.
+        # Attach the diagnostic summary on scored rows only without changing any status.
+        result["positives_per_account"] = positives_per_account(account_array[scored_indices], y_array[scored_indices])  # A6 v2 diagnostic only.
+        # Return the completed Model B Audit 1a row.
+        return result  # Model B 1a row with multi-seed and diagnostic fields.
     # Model A and IEEE use the validation holdout shuffle check.
     X_train, y_train, X_val, y_val, val_events, windows = split  # Holdout split items.
     # Choose count keys for Model A or the IEEE configuration.
@@ -713,13 +736,13 @@ def _check_audit3_model_b(provider, repo_root):  # Return exploratory Audit 3 Mo
     if reference.get("status") != _PASS:  # Reference failure branch.
         # Return an exploratory INCONCLUSIVE result with the array-free summary.
         return {"status": _INCONCLUSIVE, "exploratory": True, "reason": "reference load failed: " + str(reference.get("reason")), "reference": summary}  # Reference failure result.
-    # Read provider recorded references as a fallback/source operand.
+    # Read provider recorded references for the exploratory Model B reference operand.
     recorded_references = provider.recorded_references()  # Recorded reference constants.
-    # Prefer the loaded reference PR-AUC and fall back to the recorded reference value.
-    reference_pr = reference.get("pr_auc", recorded_references.get("model_a_pr_auc"))  # Exploratory operand.
+    # Use the recorded Model B reference constant rather than the loaded Model A npz value.
+    reference_pr = recorded_references.get("model_b_pr_auc")  # A6 v2 recorded Model B reference operand.
     # Build the exploratory Model B XGBoost factory from the provider.
     builder = provider.build_estimator("model_b", None, "xgboost")  # Exploratory Model B XGBoost factory.
-    # Run the frozen exploratory Model B OOF mirror without shuffling.
+    # Run the frozen exploratory Model B OOF mirror without shuffling using the recorded reference.
     result = audit3_model_b_exploratory(builder, X, y, reference_pr)  # Exploratory Model B result.
     # Copy the result so reporting fields can be attached safely.
     report = dict(result)  # Copy of exploratory result.
@@ -919,6 +942,8 @@ class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
         self.X_model_b = frame.copy()  # Model B frame.
         # Store the toy Model B labels.
         self.y_model_b = labels.copy()  # Model B labels.
+        # Store toy Model B train-window account ids aligned with labels.
+        self.model_b_accounts_values = np.array([f"acct_{index % 7}" for index in range(len(labels))], dtype=object)  # Toy account ids.
         # Store the toy Model B window labels.
         self.model_b_windows = ["train"] * 100  # Model B window labels.
         # Store recorded split counts.
@@ -953,11 +978,11 @@ class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
         target.parent.mkdir(parents=True, exist_ok=True)  # Ensure toy directory exists.
         # Build identical validation/test metrics so drift passes.
         payload = {  # Toy drift payload.
-            "validation_positives": 20,  # Toy validation positives.
+            "validation_positives": 20,  # Toy top-level validation positives retained.
             "test_positives": 20,  # Toy test positives.
             "estimators": {  # Toy estimator block.
                 "logistic": {  # Toy estimator record.
-                    "validation_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Toy validation metrics.
+                    "validation_metrics": {"tp": 15, "fp": 10, "rows": 40, "positives": 20},  # Toy validation metrics including nested positives.
                     "test_metrics": {"tp": 15, "fp": 10, "rows": 40},  # Toy test metrics.
                     "threshold": 0.5,  # Toy threshold.
                     "threshold_rule": "toy fixed threshold",  # Toy threshold rule.
@@ -1020,6 +1045,11 @@ class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
         # Return the four required Model B items.
         return (self.X_model_b, self.y_model_b, self.model_b_windows, 0)  # Toy Model B split.
 
+    # Return toy Model B train-row account ids for the diagnostic.
+    def model_b_accounts(self):  # Provider contract: aligned train-row account ids.
+        # Return a copy so callers cannot mutate dry-run state.
+        return self.model_b_accounts_values.copy()  # Toy account ids.
+
     # Return the toy IEEE split for any configuration.
     def ieee_split(self, config):  # Provider contract: IEEE configuration split.
         # Reuse the toy Model A split.
@@ -1052,7 +1082,7 @@ class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
                         "tp": ("estimators", "logistic", "validation_metrics", "tp"),  # Validation TP.
                         "fp": ("estimators", "logistic", "validation_metrics", "fp"),  # Validation FP.
                         "rows": ("estimators", "logistic", "validation_metrics", "rows"),  # Validation rows.
-                        "positives": ("validation_positives",),  # Validation positives.
+                        "positives": ("estimators", "logistic", "validation_metrics", "positives"),  # Nested validation positives path.
                         "threshold": ("estimators", "logistic", "threshold"),  # Threshold.
                         "threshold_rule": ("estimators", "logistic", "threshold_rule"),  # Threshold rule.
                     },  # Finish validation keys.
@@ -1100,8 +1130,8 @@ class _DryRunProvider:  # Toy provider used only by main(["--dry-run"]).
 
     # Return recorded toy reference constants.
     def recorded_references(self):  # Provider contract: recorded references.
-        # Return the frozen recorded Model A PR-AUC cross-check value.
-        return {"model_a_pr_auc": 0.5433}  # Toy recorded reference.
+        # Return the recorded Model A and A6 v2 Model B reference PR-AUC values.
+        return {"model_a_pr_auc": 0.5433, "model_b_pr_auc": 0.16230866641023795}  # Toy recorded references.
 
 
 # Check whether a nested JSON key path exists without raising on malformed input.
@@ -1484,12 +1514,12 @@ def _assert_clean_tree_except_readme(root):  # Raise RuntimeError when any non-R
         if not line.strip():  # Blank line guard.
             # Ignore blank lines.
             continue  # Next status line.
-        # Allow exactly modified README.md and untracked/modified aggregate raw JSON.
+        # Allow exactly modified README.md and untracked/modified v1 or A6 v2 aggregate raw JSON.
         if line == " M README.md":  # Permitted README-only modification.
             # Ignore the exact README.md dirty line.
             continue  # Next status line.
-        # Allow the aggregate raw JSON in either untracked or modified state.
-        if line in ("?? docs/trust-audit-raw.json", " M docs/trust-audit-raw.json"):  # Permitted raw output states.
+        # Allow the v1 or v2 aggregate raw JSON in either untracked or modified state.
+        if line in ("?? docs/trust-audit-raw.json", " M docs/trust-audit-raw.json", "?? docs/trust-audit-v2-raw.json", " M docs/trust-audit-v2-raw.json"):  # Permitted raw output states.
             # Ignore pre-run aggregate raw JSON dirtiness.
             continue  # Next status line.
         # Record every other dirty path.
@@ -1497,7 +1527,7 @@ def _assert_clean_tree_except_readme(root):  # Raise RuntimeError when any non-R
     # Refuse the real run when any non-whitelisted line is dirty.
     if dirty_lines:  # Dirty-tree guard.
         # Report the dirty entries without running git or provider work.
-        raise RuntimeError("working tree must be clean except README.md and docs/trust-audit-raw.json: " + "; ".join(dirty_lines))  # Dirty tree refusal.
+        raise RuntimeError("working tree must be clean except README.md and permitted raw JSON outputs: " + "; ".join(dirty_lines))  # Dirty tree refusal.
 
 
 # Read the current git HEAD commit in the supplied repository root.
@@ -1518,32 +1548,38 @@ def _git_head(root):  # Return the trimmed HEAD commit string.
     return head  # Current HEAD string.
 
 
-# Record the current git HEAD in the aggregate raw JSON before running checks.
-def _record_git_head(root, head):  # Write only the allowed aggregate raw JSON path.
-    # Resolve the allowed raw JSON path under the caller root.
-    target = Path(root) / _RAW_JSON_REL  # Aggregate raw JSON path.
+# Record the current git HEAD in a permitted aggregate raw JSON path before running checks.
+def _record_git_head(root, head, raw_rel_path=_RAW_JSON_REL):  # Write only a permitted aggregate raw JSON path.
+    # Resolve the permitted raw JSON path under the caller root.
+    target = Path(root) / str(raw_rel_path).replace("\\", "/")  # Aggregate raw JSON path.
     # Start from an existing aggregate object when present, otherwise a fresh dict.
     raw = _load_or_init_raw(target) if target.exists() else {}  # Resume or fresh raw object.
     # Store the frozen HEAD commit string.
     raw["git_head"] = str(head)  # Git HEAD record.
-    # Persist through the single section 7 allowed writer.
-    write_raw_json(_RAW_JSON_REL, raw, root)  # Write pre-run HEAD record.
+    # Persist through the permitted output writer so the v1 or v2 path is validated.
+    write_raw_json(raw_rel_path, raw, root)  # Write pre-run HEAD record to the selected raw path.
 
 
 # Run the guarded single real audit after git clean checks and HEAD recording.
-def _run_guarded_real_run():  # Return 0 after run_all completes.
+def _run_guarded_real_run(raw_rel_path=_RAW_JSON_REL):  # Return 0 after run_all completes on the selected raw path.
     # Read the repository root at call time so tests can patch REPO_ROOT.
     root = Path(REPO_ROOT)  # Current repository root.
-    # Require a clean tree except README.md before any provider work.
+    # Require a clean tree except permitted raw outputs before any provider work.
     _assert_clean_tree_except_readme(root)  # Clean-tree guard.
     # Capture the current commit hash before running checks.
     head = _git_head(root)  # Current git HEAD.
-    # Record the commit hash in raw JSON before run_all starts.
-    _record_git_head(root, head)  # Pre-run HEAD record.
+    # Record the commit hash in the selected raw JSON path before run_all starts.
+    _record_git_head(root, head, raw_rel_path=raw_rel_path)  # Pre-run HEAD record.
     # Build the real provider bound to the repository root.
     provider = RealProvider(root)  # A3c-2 real provider.
-    # Run all checks through the existing resume-aware runner.
-    run_all(provider, root)  # Single real audit run.
+    # Keep the default v1 call shape for existing callers and record the selected path for v2.
+    if raw_rel_path == _RAW_JSON_REL:  # Default v1 branch.
+        # Run all checks through the existing resume-aware runner with its default path.
+        run_all(provider, root)  # Single real v1 audit run.
+    # Handle the declared v2 output path explicitly.
+    else:  # A6 v2 branch.
+        # Run all checks with the selected permitted v2 raw aggregate path.
+        run_all(provider, root, raw_rel_path=raw_rel_path)  # Single real v2 audit run.
     # Return a successful CLI exit code.
     return 0  # Guarded run completed.
 
@@ -1592,6 +1628,8 @@ def main(argv=None):  # Return main exit code or raise for invalid guarded invoc
     parser.add_argument("--run", action="store_true", help="run the single real audit after clean-tree and confirmation guards")  # Run flag.
     # Add the required confirmation flag for --run.
     parser.add_argument("--confirm-single-run", action="store_true", help="confirm the single A3 run")  # Run confirmation flag.
+    # Add the A6 v2 raw-output selection flag for --run.
+    parser.add_argument("--v2", action="store_true", help="record the run in docs/trust-audit-v2-raw.json")  # A6 v2 output flag.
     # Parse the supplied argv list.
     args = parser.parse_args(argv)  # Parsed CLI options.
     # Handle explicit preflight mode first so it writes nothing.
@@ -1608,8 +1646,10 @@ def main(argv=None):  # Return main exit code or raise for invalid guarded invoc
         if not args.confirm_single_run:  # Missing-confirmation branch.
             # Raise an explicit ValueError for the missing confirmation.
             raise ValueError("--run requires --confirm-single-run")  # Missing confirmation.
-        # Run the guarded single real audit.
-        return _run_guarded_real_run()  # Guarded run exit code.
+        # Select the A6 v2 raw output path when the --v2 flag is supplied.
+        raw_rel_path = _V2_RAW_JSON_REL if args.v2 else _RAW_JSON_REL  # Selected permitted raw path.
+        # Run the guarded single real audit on the selected raw path.
+        return _run_guarded_real_run(raw_rel_path=raw_rel_path)  # Guarded run exit code.
     # Reject an invocation with neither mode.
     parser.error("choose --preflight, --dry-run, or --run")  # No-mode usage error.
 

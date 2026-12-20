@@ -1,12 +1,14 @@
-# Purpose: Implement pure toy-number status helpers for the frozen trust-audit protocol (sections 1, 2, 3, 4, 8, and 11).
-# Inputs: In-memory toy scalars, count tuples, status lists, and feature-name strings only; no file, data, model, artifact, or .npz I/O.
-# Outputs: Status strings PASS/FAIL/INCONCLUSIVE, a drift dict with precision_difference/alert_rate_ratio/status, and sorted forbidden-name hits.
+# Purpose: Implement pure toy-number status helpers for the frozen trust-audit protocol (sections 1, 2, 3, 4, 8, and 11) plus A6 v2 multi-seed interpretation and positives-per-account diagnostic helpers.
+# Inputs: In-memory toy scalars, count tuples, status lists, feature-name strings, fraction values, and account/label sequences only; no file, data, model, artifact, or .npz I/O.
+# Outputs: Status strings PASS/FAIL/INCONCLUSIVE, a drift dict with precision_difference/alert_rate_ratio/status, sorted forbidden-name hits, multi-seed rule outcomes, and account-concentration summaries.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_core -v
 # Used by: A3's trust-audit data runner after the A2a toy tests pass; A3 still owns all real-input loading, fitting, and the single run.
 # Open item: forbidden-name matching uses a documented A2a case choice (exact case-sensitive; substrings and id_ prefix case-insensitive) pending confirmation.
 
 # Use math for finite/NaN checks so undefined operands follow section 1 without any I/O dependency.
 import math  # Standard-library numeric predicate helper.
+# Use numpy for array conversions when computing the positives-per-account diagnostic.
+import numpy as np  # Standard repository numeric dependency.
 
 # Freeze the three allowed section 1 status strings in one place for spelling consistency.
 _PASS = "PASS"  # Status when every required check completed and passed.
@@ -158,3 +160,82 @@ def forbidden_hits(names, exact, substrings, id_prefix=None):  # Return sorted u
             hits.add(name)  # Record the offending name.
     # Return sorted unique hits so tests and reports see deterministic order.
     return sorted(hits)  # Deterministic sorted list of offending names.
+
+
+# Apply the A6 v2 declared multi-seed fraction-above-limit interpretation rule.
+def interpret_multiseed(fraction):  # Return the frozen interpretation outcome for a fraction above limit.
+    # Reject non-numeric, boolean, non-finite, or out-of-range fractions as undefined.
+    if not isinstance(fraction, (int, float)) or isinstance(fraction, bool) or not math.isfinite(fraction) or fraction < 0.0 or fraction > 1.0:  # Validate a finite in-range fraction.
+        # Undefined fractions cannot support either interpretation.
+        return _INCONCLUSIVE  # Ambiguous or invalid fraction.
+    # Fractions at or below 0.25 are consistent with variance rather than leakage.
+    if fraction <= 0.25:  # Inclusive variance boundary.
+        # Report the declared variance interpretation.
+        return "variance, leakage not supported"  # Declared <=0.25 rule outcome.
+    # Fractions at or above 0.50 indicate persistent excess across seeds.
+    if fraction >= 0.50:  # Inclusive persistent boundary.
+        # Report the declared persistent-excess interpretation.
+        return "persistent, investigate features"  # Declared >=0.50 rule outcome.
+    # Fractions strictly between the two thresholds are inconclusive.
+    return _INCONCLUSIVE  # Middle band has no frozen interpretation.
+
+
+# Summarise positives concentrated per account without changing any status rule.
+def positives_per_account(accounts, labels):  # Return aggregate account-concentration diagnostic counts and statistics.
+    # Materialise account ids once in row order.
+    account_list = list(accounts)  # Account ids in input order.
+    # Materialise labels once so length and values align by position.
+    label_list = list(labels)  # Labels in the same row order.
+    # Require one label per account id before computing any statistic.
+    if len(account_list) != len(label_list):  # Length mismatch guard.
+        # Refuse silently truncating mismatched inputs.
+        raise ValueError("accounts and labels must have the same length")  # Invalid aligned inputs.
+    # Start an accumulator for positives per distinct account.
+    counts = {}  # Account id to positive-row count.
+    # Count total positive rows across all accounts.
+    positives = 0  # Positive-row counter.
+    # Walk every aligned account and label pair.
+    for account, label in zip(account_list, label_list):  # Cover every row.
+        # Ensure an account id is present in the accumulator even with zero positives.
+        counts.setdefault(account, 0)  # Preserve distinct account coverage.
+        # Treat any nonzero integer label as one positive row.
+        if int(label) != 0:  # Positive-row check.
+            # Increment the account's positive concentration.
+            counts[account] += 1  # Account positive count.
+            # Increment the total positive row count.
+            positives += 1  # Total positive rows.
+    # Keep only accounts that contributed at least one positive row.
+    per_positive_account = [count for count in counts.values() if count > 0]  # Positive-account positive counts.
+    # Count positive accounts without dividing by zero later.
+    distinct_positive = len(per_positive_account)  # Number of distinct positive accounts.
+    # Compute undefined mean/median and zero extrema when no account has positives.
+    if distinct_positive == 0:  # No-positive branch.
+        # Zero maximum is the documented empty convention.
+        maximum = 0  # No positive accounts.
+        # Zero minimum is the documented empty convention.
+        minimum = 0  # No positive accounts.
+        # Undefined mean stays NaN.
+        mean = float("nan")  # Undefined arithmetic mean.
+        # Undefined median stays NaN.
+        median = float("nan")  # Undefined median statistic.
+    # Compute per-account statistics when positive accounts exist.
+    else:  # Positive-account branch.
+        # Maximum positives on one positive account.
+        maximum = int(max(per_positive_account))  # Most concentrated account.
+        # Minimum positives on one positive account.
+        minimum = int(min(per_positive_account))  # Least concentrated positive account.
+        # Mean positives per positive account.
+        mean = float(sum(per_positive_account) / distinct_positive)  # Average concentration.
+        # Median positives per positive account.
+        median = float(np.median(per_positive_account))  # Middle concentration value.
+    # Return plain Python aggregate scalars only.
+    return {  # Diagnostic summary dictionary.
+        "rows": int(len(label_list)),  # Total aligned rows.
+        "positives": int(positives),  # Total positive rows.
+        "distinct_accounts": int(len(counts)),  # Distinct account count.
+        "distinct_positive_accounts": int(distinct_positive),  # Distinct accounts with positives.
+        "max_positives_per_positive_account": maximum,  # Maximum positives on one positive account.
+        "min_positives_per_positive_account": minimum,  # Minimum positives on one positive account.
+        "mean_positives_per_positive_account": mean,  # Mean positives per positive account.
+        "median_positives_per_positive_account": median,  # Median positives per positive account.
+    }  # Finish diagnostic summary.

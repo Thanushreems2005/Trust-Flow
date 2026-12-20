@@ -1,6 +1,6 @@
-# Purpose: Implement Audit 2 drift plumbing for the frozen trust-audit protocol (sections 3, 5, 6, 7, and 11.3).
+# Purpose: Implement Audit 2 drift plumbing for the frozen trust-audit protocol (sections 3, 5, 6, 7, and 11.3) with A6 v2 nested positives-path and optional-prevalence fixes.
 # Inputs: A relative-path spec_table, recorded aggregate JSON fields, in-memory drift records, and one permitted aggregate output path; no test rows, score arrays, models, or refits.
-# Outputs: Per-estimator drift records, 15 report rows plus an overall status, and a sanitized docs/trust-audit-raw.json aggregate writer.
+# Outputs: Per-estimator drift records, 15 report rows plus an overall status, and a sanitized permitted aggregate JSON writer.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_drift -v
 # Used by: A3b-1 red/green verification and the A3 trust-audit runner.
 
@@ -22,14 +22,12 @@ _REQUIRED_FIELDS = (  # Missing or null any of these makes the estimator INCONCL
     "val_tp",  # Validation true positives.
     "val_fp",  # Validation false positives.
     "val_rows",  # Validation row count.
-    "val_positives",  # Validation positives for section 11.3 prevalence.
     "test_tp",  # Test true positives.
     "test_fp",  # Test false positives.
     "test_rows",  # Test row count.
-    "test_positives",  # Test positives for section 11.3 prevalence.
     "threshold",  # Frozen validation threshold.
     "threshold_rule",  # Threshold-selection rule text.
-)  # Finish the required-field list.
+)  # Finish the required-field list; descriptive prevalence fields are optional per A6 v2.
 # Freeze the aggregate-only list limit from the A3b-1 contract.
 _MAX_AGGREGATE_LIST = 1000  # Longer lists are treated as row-level data.
 
@@ -41,7 +39,7 @@ def _supervised_spec(dataset, configuration, results_path, estimator):  # Return
         "tp": ("estimators", estimator, "validation_metrics", "tp"),  # Validation TP key.
         "fp": ("estimators", estimator, "validation_metrics", "fp"),  # Validation FP key.
         "rows": ("estimators", estimator, "validation_metrics", "rows"),  # Validation rows key.
-        "positives": ("validation_positives",),  # Validation positives key.
+        "positives": ("estimators", estimator, "validation_metrics", "positives"),  # Validation positives nested under the estimator record for A6 v2 Model A/B.
         "threshold": ("estimators", estimator, "threshold"),  # Validation threshold key.
         "threshold_rule": ("estimators", estimator, "threshold_rule"),  # Validation threshold-rule key.
     }  # Finish the validation key map.

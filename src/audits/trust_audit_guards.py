@@ -1,4 +1,4 @@
-# Purpose: Implement toy-number and path/hash guard helpers for the frozen trust-audit protocol (sections 2, 5, 6, 7, and 11.4).
+# Purpose: Implement toy-number and path/hash guard helpers for the frozen trust-audit protocol (sections 2, 5, 6, 7, and 11.4) plus A6 v2 declared output paths.
 # Inputs: In-memory labels, timestamps, step numbers, path strings, hash dictionaries, and caller-supplied temp/frozen file paths only; no data, model, artifact, or .npz I/O occurs during A2b tests.
 # Outputs: Permuted arrays, window label strings, None or ValueError guards, SHA-256 hex digests, and PASS/FAIL/INCONCLUSIVE hash statuses.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_trust_audit_guards -v
@@ -13,10 +13,12 @@ import numpy as np  # Standard repository numeric dependency.
 
 # Freeze the single section 5 allowed .npz path in lowercase after slash normalisation.
 _ALLOWED_NPZ = "artifacts/policy_study/validation_scores_model_a_xgboost.npz"  # Only validation-only reference archive.
-# Freeze the two section 7 allowed committed output paths in lowercase after slash normalisation.
+# Freeze the four section 7 and A6 v2 allowed committed output paths in lowercase after slash normalisation.
 _ALLOWED_OUTPUTS = {  # Exact permitted run-output paths.
-    "docs/trust-audit-results.md",  # Human-readable A4 results document.
-    "docs/trust-audit-raw.json",  # Aggregate raw JSON run record.
+    "docs/trust-audit-results.md",  # Human-readable v1 results document.
+    "docs/trust-audit-raw.json",  # Aggregate v1 raw JSON run record.
+    "docs/trust-audit-v2.md",  # Human-readable A6 v2 results document.
+    "docs/trust-audit-v2-raw.json",  # Aggregate A6 v2 raw JSON run record.
 }  # Finish the allowed-output set.
 
 
@@ -119,11 +121,11 @@ def assert_npz_allowed(path):  # Raise ValueError for every other path, includin
     return None  # Allowed .npz path passes.
 
 
-# Allow only the two section 7 run-output paths.
+# Allow only the four section 7 and A6 v2 run-output paths.
 def assert_output_allowed(path):  # Raise ValueError for data, models, artifacts, other files, and traversal.
     # Normalise the candidate path before comparing with the frozen allowlist.
     normalised = _normalise_relative_path(path)  # Reject traversal and absolute paths first.
-    # Section 7 permits only docs/trust-audit-results.md and docs/trust-audit-raw.json.
+    # Section 7 and A6 v2 permit only the four declared docs output paths.
     if normalised not in _ALLOWED_OUTPUTS:  # Exact allowlist check.
         raise ValueError(f"output path is not permitted: {path}")  # Reject any other output path.
     # Return None when a permitted run-output path is named.
