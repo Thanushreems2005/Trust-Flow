@@ -1,0 +1,213 @@
+{
+  "spec": "docs/graph-ablation.md",
+  "generated_utc": "2026-12-22T09:35:09.909991+00:00",
+  "primary_estimators": [
+    "model_a/xgboost",
+    "model_b/logistic"
+  ],
+  "rule": {
+    "relative_drop_threshold": 0.05,
+    "bootstrap_resamples": 2000,
+    "bootstrap_seed": 2026,
+    "block_steps": 24,
+    "ci_level": 0.95,
+    "supported": "graph supported",
+    "not_supported": "graph not supported",
+    "inconclusive": "INCONCLUSIVE"
+  },
+  "graph_features": [
+    "recipient_in_degree_24h",
+    "recipient_in_degree_total",
+    "recipient_in_degree_this_step",
+    "recipient_distinct_senders_total",
+    "recipient_age_steps",
+    "recipient_burst_ratio"
+  ],
+  "gate": {
+    "tolerance": 0.001,
+    "model_a_xgboost": {
+      "recorded_pr_auc": 0.5433295244093281,
+      "recomputed_pr_auc": 0.5433295244093281,
+      "abs_diff": 0.0,
+      "tolerance": 0.001,
+      "passed": true,
+      "rows": 86155,
+      "positives": 1286
+    },
+    "model_b_logistic": {
+      "recorded_pr_auc": 0.3417558006479408,
+      "recomputed_pr_auc": 0.3417558006479408,
+      "abs_diff": 0.0,
+      "tolerance": 0.001,
+      "passed": true,
+      "rows": 110016,
+      "positives": 458
+    }
+  },
+  "hashes": {
+    "model_a_xgboost": {
+      "path": "models/model_a/final_xgboost.joblib",
+      "before": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "after": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "unchanged": true
+    },
+    "model_b_logistic": {
+      "path": "models/model_b/final_logistic.joblib",
+      "before": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "after": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "unchanged": true
+    }
+  },
+  "results": {
+    "model_a": {
+      "model": "Model A",
+      "validation": "holdout validation steps 501-620",
+      "estimators": {
+        "xgboost": {
+          "role": "primary",
+          "feature_counts": {
+            "full": 27,
+            "ablated": 21,
+            "dropped": 6
+          },
+          "full": {
+            "pr_auc": 0.5433295244093281,
+            "roc_auc": 0.9308157561721645,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "ablated": {
+            "pr_auc": 0.38718612752154513,
+            "roc_auc": 0.8710455499003706,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "delta_pr_auc": 0.156143396887783,
+          "relative_drop": 0.2873824997040825,
+          "bootstrap": {
+            "point_estimate": 0.156143396887783,
+            "ci_low": 0.13938455145024228,
+            "ci_high": 0.18829003821952633,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          },
+          "rule": "graph supported"
+        },
+        "logistic": {
+          "role": "secondary",
+          "feature_counts": {
+            "full": 27,
+            "ablated": 21,
+            "dropped": 6
+          },
+          "full": {
+            "pr_auc": 0.2483651392165141,
+            "roc_auc": 0.8503248451684764,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "ablated": {
+            "pr_auc": 0.1268197550731142,
+            "roc_auc": 0.8201708343223396,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "delta_pr_auc": 0.12154538414339991,
+          "relative_drop": 0.4893818211638866,
+          "bootstrap": {
+            "point_estimate": 0.12154538414339991,
+            "ci_low": 0.08913364307220029,
+            "ci_high": 0.17484988371450022,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          },
+          "rule": "graph supported"
+        }
+      }
+    },
+    "model_b": {
+      "model": "Model B",
+      "validation": "3 time-ordered OOF folds via time_ordered_folds",
+      "estimators": {
+        "logistic": {
+          "role": "primary",
+          "feature_counts": {
+            "full": 35,
+            "ablated": 29,
+            "dropped": 6
+          },
+          "full": {
+            "pr_auc": 0.3417558006479408,
+            "roc_auc": 0.8592215835746828,
+            "rows": 110016,
+            "positives": 458
+          },
+          "ablated": {
+            "pr_auc": 0.31751746681366266,
+            "roc_auc": 0.841593386239316,
+            "rows": 110016,
+            "positives": 458
+          },
+          "delta_pr_auc": 0.024238333834278147,
+          "relative_drop": 0.0709229625022436,
+          "bootstrap": {
+            "point_estimate": 0.024238333834278147,
+            "ci_low": -0.0014992669737652002,
+            "ci_high": 0.047433665009578505,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          },
+          "rule": "graph not supported"
+        },
+        "xgboost": {
+          "role": "secondary",
+          "feature_counts": {
+            "full": 35,
+            "ablated": 29,
+            "dropped": 6
+          },
+          "full": {
+            "pr_auc": 0.16230866641023795,
+            "roc_auc": 0.7754275297222479,
+            "rows": 110016,
+            "positives": 458
+          },
+          "ablated": {
+            "pr_auc": 0.12500373005681967,
+            "roc_auc": 0.7699330920090102,
+            "rows": 110016,
+            "positives": 458
+          },
+          "delta_pr_auc": 0.03730493635341828,
+          "relative_drop": 0.229839460692317,
+          "bootstrap": {
+            "point_estimate": 0.03730493635341828,
+            "ci_low": 0.008141679844304094,
+            "ci_high": 0.07425389160505115,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          },
+          "rule": "graph supported"
+        }
+      }
+    }
+  },
+  "limits": [
+    "M2 velocity features may compensate for removed graph features so a small drop is not proof graph is useless.",
+    "recipient_* features are a simple graph proxy, not a graph model.",
+    "validation only, test never scored.",
+    "Model B OOF has 458 positives in 61 accounts so CIs are wide."
+  ]
+}
