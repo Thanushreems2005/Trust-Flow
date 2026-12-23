@@ -4,6 +4,12 @@
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_graphsage -v
 # Used by: the A12a implementation in src/graphsage/graph_build.py, src/graphsage/sage_model.py, and src/graphsage/step_run_graphsage.py.
 
+# Use contextlib to suppress expected runner stdout inside tests.
+import contextlib
+
+# Use io to capture runner stdout inside tests.
+import io
+
 # Use json to read frozen recorded feature-contract artifacts.
 import json
 
@@ -15,6 +21,9 @@ import tempfile
 
 # Use unittest to match the repository test style.
 import unittest
+
+# Use mock to isolate toy runner tests from real data and frozen artifact hashing.
+from unittest import mock
 
 # Resolve temporary paths without hard-coding machine locations.
 from pathlib import Path
@@ -82,6 +91,204 @@ def _write_toy_dev_model_a_inputs(root):
     ).to_csv(raw_path, index=False)
     # Return both temporary paths.
     return feature_dir, raw_path
+
+
+# Build a tiny aligned Model A frame covering requested dev steps with unseen boundary recipients.
+def _toy_model_a_frame(steps):
+    # Read the frozen manifest feature columns and layer definitions.
+    manifest = pd.read_csv(REPO_ROOT / 'data' / 'features' / 'model_a' / 'manifest.csv')
+    # Read the frozen 27 selected features.
+    selected = json.loads(
+        (REPO_ROOT / 'models' / 'model_a' / 'dev_selection.json').read_text(encoding='utf-8')
+    )['features']
+    # Identify the frozen all-NaN training columns.
+    all_nan = {'amount_to_prior_median', 'rare_type_flag', 'off_hours_surprisal'}
+    # Materialize steps as an ordered list.
+    step_values = [int(value) for value in steps]
+    # Count toy rows.
+    row_count = len(step_values)
+    # Build sender IDs unique per toy row.
+    senders = [f'S{index}' for index in range(row_count)]
+    # Use unseen recipients at the 121 and 180 boundaries and cycle ordinary recipients elsewhere.
+    recipients = [
+        f'UNSEEN_RECIP_{step}' if step in (121, 180) else f'R{index % 4}'
+        for index, step in enumerate(step_values)
+    ]
+    # Build the base toy frame with dev-only steps, allowed edge types, and both labels.
+    data = {
+        'event_sequence': list(range(row_count)),
+        'step': step_values,
+        'type': ['TRANSFER' if index % 2 == 0 else 'CASH_OUT' for index in range(row_count)],
+        'nameOrig': senders,
+        'nameDest': recipients,
+        'label': [index % 2 for index in range(row_count)],
+    }
+    # Add every manifest feature in manifest order.
+    for column in manifest['column'].tolist():
+        # Keep the frozen all-NaN columns all-NaN on the toy train rows.
+        if column in all_nan:
+            # Use NaN for every toy row.
+            data[column] = [np.nan for _ in range(row_count)]
+        # Keep selected columns non-constant across toy rows.
+        elif column in selected:
+            # Use a distinct positive value per row.
+            data[column] = [float(index + 1) for index in range(row_count)]
+        # Keep dropped constant columns constant.
+        else:
+            # Use the same zero value for every toy row.
+            data[column] = [0.0 for _ in range(row_count)]
+    # Return the toy frame and frozen manifest feature order.
+    return pd.DataFrame(data), manifest['column'].tolist()
+
+
+# Cover row alignment across windows, boundary steps, and unseen accounts.
+class RowAlignmentRegressionTests(unittest.TestCase):
+    # Require toy full-pipeline set (c) training and validation rows to match their labels.
+    def test_toy_pipeline_aligns_set_c_rows_and_labels_across_windows(self):
+        # Import the runner and frozen windows inside the test.
+        from src.graphsage.graph_build import ALL_WINDOWS
+        from src.graphsage import step_run_graphsage as runner
+
+        # Choose toy steps covering every window including partial and boundary steps.
+        steps = [
+            1,
+            60,
+            61,
+            120,
+            121,
+            180,
+            181,
+            240,
+            241,
+            300,
+            301,
+            360,
+            361,
+            420,
+            421,
+            480,
+            481,
+            500,
+            501,
+            560,
+            561,
+            620,
+        ]
+        # Build the toy aligned feature frame and manifest column list.
+        frame, feature_columns = _toy_model_a_frame(steps)
+        # Require every frozen window to contain at least one toy row.
+        window_total = 0
+        # Walk every frozen window in order.
+        for start, end in ALL_WINDOWS:
+            # Count toy rows in this inclusive window.
+            count = int(frame['step'].between(start, end).sum())
+            # Require a non-empty window fixture.
+            self.assertGreater(count, 0)
+            # Accumulate covered rows.
+            window_total += count
+        # Require window coverage to equal the full toy frame without drops or duplicates.
+        self.assertEqual(window_total, len(frame))
+        # Require boundary steps around train, partial, and validation windows.
+        for boundary_step in (120, 121, 180, 181, 480, 481, 500, 501, 560, 561, 620):
+            # Check each boundary step exists in the toy fixture.
+            self.assertIn(boundary_step, set(frame['step']))
+        # Require recipients unseen before the validation boundary to exist in later windows.
+        self.assertIn('UNSEEN_RECIP_121', set(frame['nameDest']))
+        self.assertIn('UNSEEN_RECIP_180', set(frame['nameDest']))
+        # Use a temporary one-shot output path so the test never writes docs/.
+        with tempfile.TemporaryDirectory() as tmp:
+            # Resolve the temporary raw JSON path.
+            raw_path = Path(tmp) / 'graphsage-raw.json'
+            # Capture runner stdout for cleaner test output.
+            captured = io.StringIO()
+            # Isolate the runner from real data reads, frozen joblib hashing, and the real gate.
+            with mock.patch.object(
+                runner,
+                'load_dev_model_a',
+                return_value=(frame.copy(), list(feature_columns), None),
+            ), mock.patch.object(runner, 'RAW_PATH', raw_path), mock.patch.object(
+                runner,
+                'sha256_file',
+                return_value='a' * 64,
+            ), mock.patch.object(
+                runner,
+                'BOOTSTRAP_RESAMPLES',
+                20,
+            ), mock.patch.object(
+                runner,
+                'check_gate',
+                return_value={
+                    'recorded_pr_auc': 0.0,
+                    'recomputed_pr_auc': 0.0,
+                    'abs_diff': 0.0,
+                    'tolerance': 1e-3,
+                    'passed': True,
+                },
+            ), contextlib.redirect_stdout(captured):
+                # Run the full toy pipeline; before the fix this raises the row/label mismatch.
+                runner.main()
+            # Require the toy full run to create only its temporary raw output.
+            self.assertTrue(raw_path.exists())
+            # Require alignment diagnostics in captured output.
+            self.assertIn('alignment', captured.getvalue())
+
+
+# Cover the dev-only --smoke CLI path and its no-docs-write contract.
+class SmokeModeTests(unittest.TestCase):
+    # Require --smoke to run the toy pipeline end to end without writing docs/ or touching the guard.
+    def test_smoke_flag_writes_nothing_to_docs(self):
+        # Import the runner inside the test.
+        from src.graphsage import step_run_graphsage as runner
+
+        # Choose toy steps inside the smoke train 1-120 and check 121-180 ranges.
+        frame, feature_columns = _toy_model_a_frame([1, 60, 61, 120, 121, 140, 160, 180])
+        # Snapshot the real docs directory listing before smoke runs.
+        docs_before = sorted(path.name for path in (REPO_ROOT / 'docs').iterdir())
+        # Use a temporary docs directory with an existing sentinel raw file.
+        with tempfile.TemporaryDirectory() as tmp:
+            # Create a temporary docs directory.
+            docs_dir = Path(tmp) / 'docs'
+            docs_dir.mkdir()
+            # Create an existing sentinel raw file to prove smoke bypasses the one-shot guard.
+            raw_path = docs_dir / 'graphsage-raw.json'
+            raw_path.write_text('sentinel', encoding='utf-8')
+            # Capture smoke stdout for row-count, shape, and timing checks.
+            captured = io.StringIO()
+            # Patch only the data loader and docs target; all other smoke stages run for real.
+            with mock.patch.object(
+                runner,
+                'load_dev_model_a',
+                side_effect=lambda feature_dir, raw_path, max_step=620: (
+                    frame.copy(),
+                    list(feature_columns),
+                    None,
+                ),
+            ) as load_mock, mock.patch.object(
+                runner,
+                'RAW_PATH',
+                raw_path,
+            ), mock.patch.object(
+                runner,
+                'check_gate',
+                side_effect=AssertionError('smoke must skip the reproduction gate'),
+            ), contextlib.redirect_stdout(captured):
+                # Run the smoke CLI path.
+                runner.main(['--smoke'])
+            # Require the loader to receive the smoke-only max step 180.
+            self.assertEqual(load_mock.call_args.kwargs.get('max_step'), 180)
+            # Require the sentinel raw file to remain byte-for-byte unchanged.
+            self.assertEqual(raw_path.read_text(encoding='utf-8'), 'sentinel')
+            # Require no extra files to appear in the temporary docs directory.
+            self.assertEqual([path.name for path in docs_dir.iterdir()], ['graphsage-raw.json'])
+        # Require the real docs directory listing to remain unchanged.
+        self.assertEqual(docs_before, sorted(path.name for path in (REPO_ROOT / 'docs').iterdir()))
+        # Require smoke output to identify mode, epochs, row counts, shapes, and runtime.
+        text = captured.getvalue()
+        self.assertIn('mode=smoke', text)
+        self.assertIn('epochs=2', text)
+        self.assertIn('rows=', text)
+        self.assertIn('shape=', text)
+        self.assertIn('seconds=', text)
 
 
 # Cover the manifest/raw merge collision and exact frozen feature-column contract.
