@@ -6,3 +6,8 @@ numpy==2.5.4
 pandas==3.1.0
 scikit-learn==1.7.2
 xgboost==3.4.1
+
+# Verified A13a FastAPI service dependencies installed in .venv via pip install and pip show.
+fastapi==0.168.4
+httpx==0.29.0
+uvicorn==0.58.0
