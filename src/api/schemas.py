@@ -1,13 +1,13 @@
-# Purpose: Define strict Pydantic request and response schemas for the A13a /score and /health endpoints.
-# Inputs: JSON transaction fields (step, event_sequence, nameOrig, nameDest, type, amount) plus model, and response payloads from scoring.
-# Outputs: Validated request models, model_dump event dictionaries, and typed response models with no extra request fields.
-# How to run: Imported by src/api/app.py; invalid request payloads become FastAPI 422 responses automatically.
-# Used by: the A13a FastAPI scoring service and tests/test_api_service.py.
+﻿# Purpose: Define strict Pydantic request and response schemas for the A13a/A13b /score, /health, /monitor, and /alerts endpoints.
+# Inputs: JSON transaction fields (step, event_sequence, nameOrig, nameDest, type, amount) plus model, and response payloads from scoring, monitoring, and the SQLite store.
+# Outputs: Validated request models, model_dump event dictionaries, and typed response models with no extra request fields or raw account ids in alerts.
+# How to run: Imported by src/api/app.py; invalid request payloads and invalid alert tiers become FastAPI 422 responses automatically.
+# Used by: the A13a/A13b FastAPI scoring service and tests/test_api_service.py plus tests/test_api_monitor_store.py.
 
 # Use math for finite amount checks before the feature engine sees a value.
 import math
 
-# Use Pydantic strict field types and field validators for request validation.
+# Use Union for strict account-id values without bool coercion.
 from typing import Union
 
 # Import the Pydantic base model, strict scalar types, validators, and extra-field policy.
@@ -123,3 +123,40 @@ class HealthResponse(BaseModel):
 
     # Map model keys to verified frozen artifact SHA-256 digests.
     hashes: dict[str, str]
+
+
+# Define one per-model /monitor snapshot with only the five documented monitor fields.
+class MonitorSnapshot(BaseModel):
+    # Report WARMING_UP, LOW, HIGH, or OK from the rolling alert-volume rule.
+    status: str
+
+    # Report the flagged share over the retained rolling window.
+    alert_rate: float
+
+    # Report the DEV-only baseline alert rate from configs/api_monitor.json.
+    baseline_rate: float
+
+    # Report how many scored events are currently retained in the window.
+    window_size: int
+
+    # Report a HIGH-only flag; this is not an implementation of the S2 policy.
+    fallback_recommended: bool
+
+
+# Define one /alerts row with only aggregate stored fields and no raw account ids.
+class AlertItem(BaseModel):
+    # Identify the stored scored_event row.
+    id: int
+
+    # Identify which frozen model scored the event.
+    model: str
+
+    # Report the UTC scoring timestamp.
+    scored_at: str
+
+    # Report the frozen model score.
+    score: float
+
+    # Report the HOLD or VERIFY alert tier.
+    tier: str
+

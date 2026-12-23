@@ -1,4 +1,4 @@
-# Byte-compiled / cache
+﻿# Byte-compiled / cache
 __pycache__/
 *.py[cod]
 *$py.class
@@ -66,3 +66,7 @@ tmp/
 
 # SHAP row-level outputs stay local and are never committed
 /artifacts/shap/
+
+# A13b API SQLite aggregate store stays local and is never committed
+/artifacts/api/
+

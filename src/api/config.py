@@ -1,11 +1,14 @@
-# Purpose: Hold the A13a API service paths, frozen model hash constants, and guarded JSON config loaders.
-# Inputs: Committed configs/api_hold_cut.json and configs/reason_codes.json plus frozen artifact paths; no data/model file is modified.
-# Outputs: Validated per-model hold-cut entries, reason-code mappings, and shared frozen hash/path constants.
-# How to run: Imported by src/api/model_loader.py, src/api/scoring.py, src/api/app.py, and tests/test_api_service.py.
-# Used by: the A13a FastAPI scoring service; tier logic reads hold_cut from configs/api_hold_cut.json through this module.
+# Purpose: Hold the A13a/A13b API service paths, frozen model hash constants, database path helpers, and guarded JSON config loaders.
+# Inputs: Committed configs/api_hold_cut.json, configs/api_monitor.json, and configs/reason_codes.json plus frozen artifact paths; no data/model file is modified.
+# Outputs: Validated per-model hold-cut entries, monitor baselines, reason-code mappings, and shared frozen hash/path constants.
+# How to run: Imported by src/api/model_loader.py, src/api/monitor.py, src/api/store.py, src/api/scoring.py, src/api/app.py, and tests/test_api_service.py.
+# Used by: the A13a/A13b FastAPI scoring service; tier logic reads hold_cut from configs/api_hold_cut.json and monitor baselines/database path from configs/api_monitor.json through this module.
 
 # Read committed JSON configurations deterministically.
 import json
+
+# Use math for finite baseline-rate validation.
+import math
 
 # Resolve repository and configuration paths from this file location.
 from pathlib import Path
@@ -40,6 +43,12 @@ HOLD_CUT_CONFIG_PATH = REPO_ROOT / "configs" / "api_hold_cut.json"
 
 # Read descriptive feature reason text from this committed configuration file.
 REASON_CODES_PATH = REPO_ROOT / "configs" / "reason_codes.json"
+
+# Read the DEV-only monitor baselines and database path from this committed configuration file.
+MONITOR_CONFIG_PATH = REPO_ROOT / "configs" / "api_monitor.json"
+
+# Default to the gitignored API artifact database path when the config does not override it.
+DEFAULT_DB_PATH = REPO_ROOT / "artifacts" / "api" / "trustflow.db"
 
 # Point at the frozen Model A feature tables for feature-name validation if needed.
 MODEL_A_FEATURE_DIR = REPO_ROOT / "data" / "features" / "model_a"
@@ -125,3 +134,96 @@ def load_reason_codes(path=REASON_CODES_PATH):
             raise ValueError(f"empty reason code for feature {feature!r}")
     # Return the validated mapping.
     return mapping
+
+
+# Load and validate the committed monitor baseline and database-path config from JSON.
+def load_monitor_config(path=MONITOR_CONFIG_PATH):
+    # Resolve the monitor configuration path.
+    source = Path(path)
+    # Read the JSON text as UTF-8.
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    # Require a JSON object payload.
+    if not isinstance(payload, dict):
+        # Report the expected top-level mapping.
+        raise ValueError("api_monitor.json must be a JSON object")
+    # Require a non-empty source note documenting the DEV-only baselines.
+    if not isinstance(payload.get("source_note"), str) or not payload["source_note"].strip():
+        # Report the missing source note.
+        raise ValueError("api_monitor.json must contain a non-empty source_note")
+    # Require a non-empty configured database path string.
+    if not isinstance(payload.get("database_path"), str) or not payload["database_path"].strip():
+        # Report the missing database path.
+        raise ValueError("api_monitor.json must contain a non-empty database_path")
+    # Read the per-model baseline mapping.
+    models = payload.get("models")
+    # Require the mapping to carry exactly the two supported model keys.
+    if not isinstance(models, dict) or set(models) != {"a", "b"}:
+        # Report the required model key set.
+        raise ValueError("api_monitor.json models must contain exactly 'a' and 'b'")
+    # Validate every model baseline entry in fixed key order.
+    for key in ("a", "b"):
+        # Read the current model entry.
+        entry = models[key]
+        # Require each entry to be a JSON object with the three baseline fields.
+        if not isinstance(entry, dict) or set(entry) != {"n_alerts", "n_scored", "baseline_rate"}:
+            # Report the exact required baseline fields.
+            raise ValueError(
+                f"api_monitor.json model {key!r} must contain n_alerts, n_scored, baseline_rate"
+            )
+        # Read the alert count without accepting booleans.
+        n_alerts = entry["n_alerts"]
+        # Read the scored denominator without accepting booleans.
+        n_scored = entry["n_scored"]
+        # Require positive integer counts.
+        if (
+            isinstance(n_alerts, bool)
+            or not isinstance(n_alerts, int)
+            or n_alerts <= 0
+            or isinstance(n_scored, bool)
+            or not isinstance(n_scored, int)
+            or n_scored <= 0
+        ):
+            # Report the invalid count values.
+            raise ValueError(f"api_monitor.json model {key!r} counts must be positive integers")
+        # Require alerts not to exceed scored rows.
+        if n_alerts > n_scored:
+            # Report the impossible ratio.
+            raise ValueError(f"api_monitor.json model {key!r} n_alerts exceeds n_scored")
+        # Read the baseline rate without accepting booleans.
+        baseline_rate = entry["baseline_rate"]
+        # Require a numeric baseline rate.
+        if isinstance(baseline_rate, bool) or not isinstance(baseline_rate, (int, float)):
+            # Report the invalid baseline rate type.
+            raise ValueError(f"api_monitor.json model {key!r} baseline_rate must be numeric")
+        # Convert the baseline rate to float for finite checks.
+        baseline_value = float(baseline_rate)
+        # Require a finite positive rate at or below one.
+        if not math.isfinite(baseline_value) or baseline_value <= 0.0 or baseline_value > 1.0:
+            # Report the invalid baseline range.
+            raise ValueError(f"api_monitor.json model {key!r} baseline_rate must be in (0, 1]")
+        # Require the stored rate to match the recorded count ratio within float tolerance.
+        if abs(baseline_value - (n_alerts / n_scored)) > 1e-15:
+            # Report the inconsistent count and rate values.
+            raise ValueError(
+                f"api_monitor.json model {key!r} baseline_rate does not match n_alerts / n_scored"
+            )
+    # Return the validated monitor configuration mapping.
+    return payload
+
+
+# Resolve the SQLite database path from an explicit override or the monitor config.
+def get_database_path(monitor_config=None, override=None):
+    # Prefer an explicit caller override for tests or runtime deployment.
+    if override is not None:
+        # Resolve the override path as supplied.
+        return Path(override)
+    # Read the configured relative or absolute database path when available.
+    configured = monitor_config.get("database_path") if isinstance(monitor_config, dict) else None
+    # Use the configured path only when it is a non-empty string.
+    if isinstance(configured, str) and configured.strip():
+        # Convert the configured path to a Path object.
+        configured_path = Path(configured)
+        # Resolve relative paths against the repository root.
+        return configured_path if configured_path.is_absolute() else REPO_ROOT / configured_path
+    # Fall back to the committed default artifacts/api path.
+    return DEFAULT_DB_PATH

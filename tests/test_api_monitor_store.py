@@ -4,6 +4,9 @@
 # How to run: .venv\\Scripts\\python.exe -m unittest tests.test_api_monitor_store -v
 # Used by: the A13b implementation in src/api/monitor.py, src/api/store.py, src/api/config.py, src/api/scoring.py, src/api/schemas.py, src/api/app.py, and configs/api_monitor.json.
 
+# Use contextlib.closing so short-lived test SQLite connections close before Windows temp cleanup.
+import contextlib
+
 # Use json to inspect the committed monitor config directly.
 import json
 
@@ -218,7 +221,7 @@ class StoreTests(unittest.TestCase):
             # Open the store and create the table on startup.
             store = ScoreStore(db_path)
             # Inspect the created table columns directly through sqlite3.
-            with sqlite3.connect(db_path) as connection:
+            with contextlib.closing(sqlite3.connect(db_path)) as connection:
                 # Read PRAGMA table_info rows to verify the exact schema.
                 columns = [row[1] for row in connection.execute("PRAGMA table_info(scored_events)")]
             # Require exactly the six documented columns in order.
@@ -274,7 +277,7 @@ class StoreTests(unittest.TestCase):
             # Require the filtered row to be the inserted HOLD alert.
             self.assertEqual(hold_alerts[0]["id"], hold_id)
             # Check the stored flagged values directly in SQLite.
-            with sqlite3.connect(db_path) as connection:
+            with contextlib.closing(sqlite3.connect(db_path)) as connection:
                 # Read all stored rows ordered by id.
                 raw_rows = connection.execute(
                     "SELECT id, tier, flagged FROM scored_events ORDER BY id"
@@ -446,7 +449,7 @@ class EndpointTests(unittest.TestCase):
                 # Require no alert for a likely ALLOW score unless the toy score is flagged.
                 self.assertIn(len(alert_rows), (0, 1))
                 # Inspect the raw stored row count directly through SQLite.
-                with sqlite3.connect(Path(tmp) / "monitor-api.db") as connection:
+                with contextlib.closing(sqlite3.connect(Path(tmp) / "monitor-api.db")) as connection:
                     # Count all scored_events rows including ALLOW rows.
                     total_rows = connection.execute(
                         "SELECT COUNT(*) FROM scored_events"
@@ -501,7 +504,7 @@ class EndpointTests(unittest.TestCase):
                 # Require one observed event for model b after the failed write.
                 self.assertEqual(monitor_response.json()["b"]["window_size"], 1)
                 # Require no rows to have been persisted by the failed write.
-                with sqlite3.connect(Path(tmp) / "failing-store.db") as connection:
+                with contextlib.closing(sqlite3.connect(Path(tmp) / "failing-store.db")) as connection:
                     # Count all scored_events rows after the failed write.
                     total_rows = connection.execute(
                         "SELECT COUNT(*) FROM scored_events"
@@ -540,3 +543,4 @@ class ConfigAndProcessTests(unittest.TestCase):
 if __name__ == "__main__":
     # Use unittest's default runner.
     unittest.main()
+
