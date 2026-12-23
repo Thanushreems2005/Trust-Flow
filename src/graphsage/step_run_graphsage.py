@@ -1,8 +1,17 @@
 # Purpose: Run the pre-registered A12a GraphSAGE baseline for Model A with time-safe dev windows, frozen XGBoost settings, and account-clustered bootstrap comparisons.
 # Inputs: Streamed PaySim dev rows only (steps 1-500 train, 501-620 validation), frozen Model A feature tables and dev_selection.json, and frozen joblib hashes (read-only).
 # Outputs: One aggregate-only one-shot docs/graphsage-raw.json containing metrics, gate outcome, hashes, settings, and no row-level predictions, labels, embeddings, or account IDs.
-# How to run: .venv\Scripts\python.exe -m src.graphsage.step_run_graphsage (refuses to overwrite an existing docs/graphsage-raw.json).
+# How to run: .venv\Scripts\python.exe -m src.graphsage.step_run_graphsage (full run, refuses to overwrite docs/graphsage-raw.json) or add --smoke for the dev-only no-write check.
 # Used by: the A12a GraphSAGE baseline report; downstream XGBoost models are fit in memory only and never written under models/.
+
+# Parse the optional --smoke CLI flag.
+import argparse
+
+# Read CLI arguments when invoked as a module.
+import sys
+
+# Measure per-stage wall-clock timings for smoke and full runs.
+import time
 
 # Record UTC timestamps in the aggregate JSON.
 from datetime import datetime, timezone
@@ -82,6 +91,24 @@ MODEL_A_JOBLIB_PATH = REPO_ROOT / "models" / "model_a" / "final_xgboost.joblib"
 # Write the one-shot aggregate output JSON here.
 RAW_PATH = REPO_ROOT / "docs" / "graphsage-raw.json"
 
+# Freeze the dev-only smoke train steps.
+SMOKE_TRAIN_STEP_RANGE = (1, 120)
+
+# Freeze the dev-only smoke check steps.
+SMOKE_CHECK_STEP_RANGE = (121, 180)
+
+# Stop smoke data loading at the dev-only check boundary.
+SMOKE_MAX_STEP = 180
+
+# Use the three time-safe smoke windows covering steps 1-180.
+SMOKE_WINDOWS = ((1, 60), (61, 120), (121, 180))
+
+# Fix smoke unsupervised training to two epochs.
+SMOKE_EPOCHS = 2
+
+# Fix smoke bootstrap to 20 resamples.
+SMOKE_BOOTSTRAP_RESAMPLES = 20
+
 # Require the 27-feature baseline to reproduce the recorded PR-AUC within this tolerance.
 GATE_TOLERANCE = 1e-3
 
@@ -112,6 +139,70 @@ LIMITS = (
     "GraphSAGE training is unsupervised and may learn structural patterns only weakly related to the supervised fraud label.",
     "Feature set (c) may not improve over (b); all three are reported regardless.",
 )
+
+
+# Print one stage timing immediately so long runs expose failures before completion.
+def print_stage_timing(stage, started_at, details=""):
+    # Measure elapsed wall-clock seconds for this stage.
+    elapsed = float(time.perf_counter() - started_at)
+    # Append optional stage details after the elapsed time.
+    suffix = f" {details}" if details else ""
+    # Print and flush the line so redirected logs show progress before a later crash.
+    print(f"[GraphSAGE] stage={stage} seconds={elapsed:.2f}{suffix}", flush=True)
+    # Return the elapsed seconds for optional accumulation.
+    return elapsed
+
+
+# Print per-window row counts for the active dev-only split configuration.
+def print_window_row_counts(frame, window_list, mode):
+    # Walk every configured window in ascending order.
+    for start, end in window_list:
+        # Count rows inside this inclusive window.
+        count = int(frame["step"].between(int(start), int(end)).sum())
+        # Print the mode, window bounds, and row count.
+        print(
+            f"[GraphSAGE] mode={mode} window={int(start)}-{int(end)} rows={count}",
+            flush=True,
+        )
+
+
+# Assert and print matrix/label row alignment for one named feature set.
+def assert_matrix_label_alignment(name, x_train, y_train, x_valid, y_valid):
+    # Count training matrix rows and training label values.
+    train_rows = int(len(x_train))
+    # Count flattened training label values.
+    train_labels = int(np.asarray(y_train).reshape(-1).size)
+    # Count validation matrix rows.
+    valid_rows = int(len(x_valid))
+    # Count flattened validation label values.
+    valid_labels = int(np.asarray(y_valid).reshape(-1).size)
+    # Read training matrix column counts when available.
+    train_cols = int(x_train.shape[1]) if hasattr(x_train, "shape") and len(x_train.shape) > 1 else 0
+    # Read validation matrix column counts when available.
+    valid_cols = int(x_valid.shape[1]) if hasattr(x_valid, "shape") and len(x_valid.shape) > 1 else 0
+    # Print row counts and shapes for smoke and full run traceability.
+    print(
+        f"[GraphSAGE] alignment={name} train_rows={train_rows} train_labels={train_labels} "
+        f"train_shape=({train_rows},{train_cols}) valid_rows={valid_rows} "
+        f"valid_labels={valid_labels} valid_shape=({valid_rows},{valid_cols})",
+        flush=True,
+    )
+    # Stop on any training row/label mismatch.
+    if train_rows != train_labels:
+        # Report exact counts for the broken training alignment.
+        raise ValueError(
+            f"{name} training matrix and labels have different lengths: "
+            f"matrix={train_rows} labels={train_labels}"
+        )
+    # Stop on any validation row/label mismatch.
+    if valid_rows != valid_labels:
+        # Report exact counts for the broken validation alignment.
+        raise ValueError(
+            f"{name} validation matrix and labels have different lengths: "
+            f"matrix={valid_rows} labels={valid_labels}"
+        )
+    # Return exact counts for callers that print summaries.
+    return train_rows, train_cols, valid_rows, valid_cols
 
 
 # Compute the SHA-256 hex digest of one frozen artifact.
@@ -237,19 +328,13 @@ def compute_metrics(y_true, scores):
 
 
 # Fit one frozen-hyperparameter XGBoost model in memory and score validation matrices.
-def fit_and_score_matrices(x_train, y_train, x_valid, y_valid, params):
+def fit_and_score_matrices(x_train, y_train, x_valid, y_valid, params, name="feature_set"):
     # Read training labels as a flat integer array.
     y_train_values = np.asarray(y_train, dtype=int).reshape(-1)
     # Read validation labels as a flat integer array.
     y_valid_values = np.asarray(y_valid, dtype=int).reshape(-1)
-    # Require aligned training matrices and labels.
-    if len(x_train) != len(y_train_values):
-        # Report the training-length mismatch.
-        raise ValueError("training matrix and labels have different lengths")
-    # Require aligned validation matrices and labels.
-    if len(x_valid) != len(y_valid_values):
-        # Report the validation-length mismatch.
-        raise ValueError("validation matrix and labels have different lengths")
+    # Require and print exact matrix/label row alignment before fitting.
+    assert_matrix_label_alignment(name, x_train, y_train_values, x_valid, y_valid_values)
     # Build a fresh XGBoost estimator with frozen Model A hyperparameters.
     model = xgboost_factory(params, y_train_values)
     # Fit in memory only; no artifact is saved anywhere.
@@ -263,7 +348,7 @@ def fit_and_score_matrices(x_train, y_train, x_valid, y_valid, params):
 
 
 # Fit one frozen-hyperparameter XGBoost model in memory and score validation rows.
-def fit_and_score_feature_set(train_frame, valid_frame, feature_columns, params):
+def fit_and_score_feature_set(train_frame, valid_frame, feature_columns, params, name=SET_A):
     # Build the training matrix using the frozen feature contract guard.
     x_train = feature_matrix(train_frame, list(feature_columns))
     # Build the validation matrix with the same feature order.
@@ -275,10 +360,11 @@ def fit_and_score_feature_set(train_frame, valid_frame, feature_columns, params)
         x_valid,
         valid_frame["label"].to_numpy(dtype=int),
         params,
+        name=name,
     )
 
 
-# Train the unsupervised GraphSAGE encoder on train edges steps 1-500 only.
+# Train the unsupervised GraphSAGE encoder on the configured dev train edges only.
 def train_graphsage_model(
     train_edges,
     hidden_dim=HIDDEN_DIM,
@@ -287,6 +373,7 @@ def train_graphsage_model(
     learning_rate=LEARNING_RATE,
     neighbor_cap=NEIGHBOR_CAP,
     seed=SEED,
+    train_step_range=TRAIN_STEP_RANGE,
 ):
     # Refuse labels or audit columns in GraphSAGE training input.
     forbidden = {"label", "isFraud", "isFlaggedFraud", "isATO", "ato_scenario"}
@@ -298,10 +385,14 @@ def train_graphsage_model(
         raise ValueError(f"GraphSAGE training received forbidden columns: {present_forbidden}")
     # Guard every training edge step against forbidden test rows.
     assert_no_test_steps(train_edges["step"].to_numpy())
-    # Require every training edge to be inside the frozen train steps 1-500.
-    if not bool(train_edges["step"].between(*TRAIN_STEP_RANGE).all()):
+    # Guard the configured train step bounds against forbidden test steps.
+    assert_no_test_steps([train_step_range[0], train_step_range[1]])
+    # Require every training edge to be inside the configured dev train range.
+    if not bool(train_edges["step"].between(*train_step_range).all()):
         # Report any out-of-train-range edge.
-        raise ValueError("GraphSAGE training edges must be within steps 1-500")
+        raise ValueError(
+            f"GraphSAGE training edges must be within steps {int(train_step_range[0])}-{int(train_step_range[1])}"
+        )
     # Build sorted train-graph nodes and five graph-only node features.
     nodes, features = build_node_features(train_edges)
     # Build the sparse capped row-normalized neighbor mean matrix on the same nodes.
@@ -340,7 +431,7 @@ def train_graphsage_model(
     del _embeddings
     # Build aggregate training metadata without labels or row-level data.
     metadata = {
-        "training_steps": list(TRAIN_STEP_RANGE),
+        "training_steps": list(train_step_range),
         "uses_labels": False,
         "loss": "unsupervised_link_prediction_bce_with_negatives",
         "node_count": int(len(nodes)),
@@ -681,117 +772,317 @@ def _write_json(path, payload):
         handle.write("\n")
 
 
-# Run the one-shot A12a GraphSAGE baseline and write aggregate JSON only after the gate passes.
-def main():
-    # Refuse to overwrite an existing raw output before any work.
-    assert_output_absent(RAW_PATH)
-    # Hash the frozen Model A XGBoost joblib before any fitting.
-    hash_a_before = sha256_file(MODEL_A_JOBLIB_PATH)
+# Run the smoke or one-shot A12a GraphSAGE baseline with explicit row/label alignment guards.
+def main(argv=None):
+    # Parse the optional dev-only smoke flag without reading unittest process args when argv is omitted.
+    parser = argparse.ArgumentParser(description="Run the A12a GraphSAGE baseline.")
+    # Add the smoke mode flag.
+    parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help="Run the dev-only steps 1-180 smoke pipeline without writing docs/.",
+    )
+    # Parse an explicit argv or an empty list for in-process callers.
+    args = parser.parse_args([] if argv is None else list(argv))
+    # Read the smoke flag as a boolean.
+    smoke = bool(args.smoke)
+    # Choose the smoke or full pipeline settings.
+    if smoke:
+        # Name this run mode for diagnostics.
+        mode = "smoke"
+        # Use dev-only smoke train steps 1-120.
+        train_range = SMOKE_TRAIN_STEP_RANGE
+        # Use dev-only smoke check steps 121-180.
+        check_range = SMOKE_CHECK_STEP_RANGE
+        # Use the three smoke windows covering steps 1-180.
+        windows = SMOKE_WINDOWS
+        # Stop loading at step 180 so no test-window row is read.
+        max_step = SMOKE_MAX_STEP
+        # Train GraphSAGE for two epochs.
+        epochs = SMOKE_EPOCHS
+        # Use 20 bootstrap resamples.
+        bootstrap_resamples = SMOKE_BOOTSTRAP_RESAMPLES
+    else:
+        # Name the full pre-registered run mode.
+        mode = "full"
+        # Use frozen train steps 1-500.
+        train_range = TRAIN_STEP_RANGE
+        # Use frozen validation steps 501-620.
+        check_range = VALIDATION_STEP_RANGE
+        # Use all pre-registered dev windows.
+        windows = ALL_WINDOWS
+        # Stop loading at frozen validation step 620.
+        max_step = VALIDATION_STEP_RANGE[1]
+        # Train GraphSAGE for the frozen 10 epochs.
+        epochs = EPOCHS
+        # Use the frozen bootstrap resample count.
+        bootstrap_resamples = BOOTSTRAP_RESAMPLES
+    # Guard the configured train bounds against forbidden test steps.
+    assert_no_test_steps([train_range[0], train_range[1]])
+    # Guard the configured check bounds against forbidden test steps.
+    assert_no_test_steps([check_range[0], check_range[1]])
+    # Guard the loader boundary against the forbidden test window.
+    assert_no_test_steps([max_step])
+    # Start the total runtime timer.
+    total_started = time.perf_counter()
+    # Print mode, epochs, ranges, and bootstrap settings immediately.
+    print(
+        f"[GraphSAGE] mode={mode} epochs={int(epochs)} train_steps={int(train_range[0])}-{int(train_range[1])} "
+        f"check_steps={int(check_range[0])}-{int(check_range[1])} "
+        f"bootstrap_resamples={int(bootstrap_resamples)}",
+        flush=True,
+    )
+    # Keep the one-shot output guard and frozen hashing unchanged for full runs only.
+    if not smoke:
+        # Refuse to overwrite an existing raw output before any work.
+        assert_output_absent(RAW_PATH)
+        # Hash the frozen Model A XGBoost joblib before any fitting.
+        hash_a_before = sha256_file(MODEL_A_JOBLIB_PATH)
+    # Time dev loading, window row counts, and frozen selection metadata.
+    stage_started = time.perf_counter()
     # Read the frozen Model A selection and recorded validation metrics.
     dev_a = load_json(MODEL_A_DEV_PATH)
-    # Load only streamed dev raw rows and first dev features, never test-step rows.
-    frame, feature_columns, _manifest = load_dev_model_a(MODEL_A_FEATURE_DIR, MODEL_A_RAW_PATH)
+    # Load only streamed dev raw rows up to the requested dev-only boundary.
+    frame, feature_columns, _manifest = load_dev_model_a(
+        MODEL_A_FEATURE_DIR,
+        MODEL_A_RAW_PATH,
+        max_step=max_step,
+    )
     # Guard the merged dev frame against forbidden test steps.
     assert_no_test_steps(frame["step"].to_numpy())
-    # Derive the exact frozen 27- and 21-feature lists from the train window.
-    features_27, features_21, removed_graph, dropped = derive_feature_sets(frame, feature_columns)
+    # Restore a positional RangeIndex matching the embedding table contract.
+    frame = frame.reset_index(drop=True)
+    # Print exact row counts per active window before graph work.
+    print_window_row_counts(frame, windows, mode)
+    # Print the load stage timing and row count.
+    print_stage_timing("load_dev", stage_started, details=f"rows={len(frame)}")
+    # Time feature-list derivation from the selected train window only.
+    stage_started = time.perf_counter()
+    # Derive the exact 27- and 21-feature lists from the selected train window.
+    features_27, features_21, removed_graph, dropped = derive_feature_sets(
+        frame,
+        feature_columns,
+        train_range=train_range,
+    )
     # Require exactly the six graph features to have been removed for set (a).
     if tuple(removed_graph) != tuple(GRAPH_FEATURES):
         # Report the changed feature contract.
         raise RuntimeError("removed graph feature list does not match frozen GRAPH_FEATURES")
-    # Select train rows steps 1-500 and reset their positional index.
-    train_frame = frame.loc[frame["step"].between(*TRAIN_STEP_RANGE)].reset_index(drop=True)
-    # Select validation rows steps 501-620 and reset their positional index.
-    valid_frame = frame.loc[frame["step"].between(*VALIDATION_STEP_RANGE)].reset_index(drop=True)
-    # Require non-empty train and validation windows.
+    # Print feature derivation timing and counts.
+    print_stage_timing(
+        "derive_features",
+        stage_started,
+        details=f"features27={len(features_27)} features21={len(features_21)}",
+    )
+    # Time train/check splitting and label/account extraction.
+    stage_started = time.perf_counter()
+    # Build positional masks before any frame deletion.
+    train_mask = frame["step"].between(*train_range).to_numpy()
+    # Build the matching check positional mask.
+    valid_mask = frame["step"].between(*check_range).to_numpy()
+    # Select and index-reset the active train rows.
+    train_frame = frame.loc[train_mask].reset_index(drop=True)
+    # Select and index-reset the active check rows.
+    valid_frame = frame.loc[valid_mask].reset_index(drop=True)
+    # Require non-empty train and check windows.
     if len(train_frame) == 0 or len(valid_frame) == 0:
-        # Report the empty dev split.
-        raise RuntimeError("Model A dev train or validation window is empty")
+        # Report the empty split.
+        raise RuntimeError("Model A dev train or check window is empty")
     # Guard both split step arrays against forbidden test rows.
     assert_no_test_steps(train_frame["step"].to_numpy())
+    # Guard the check split steps against forbidden test rows.
     assert_no_test_steps(valid_frame["step"].to_numpy())
+    # Save exact split row counts for final diagnostics.
+    train_count = int(len(train_frame))
+    # Save exact check row counts for final diagnostics.
+    valid_count = int(len(valid_frame))
+    # Save aligned train labels before frame release.
+    train_labels = train_frame["label"].to_numpy(dtype=int)
+    # Save aligned check labels before frame release.
+    valid_labels = valid_frame["label"].to_numpy(dtype=int)
+    # Save check recipient clusters in exact row order for bootstrap pairing.
+    valid_accounts = valid_frame["nameDest"].to_numpy()
+    # Print exact split rows and feature shapes.
+    print(
+        f"[GraphSAGE] mode={mode} split=train rows={train_count} "
+        f"shape=({train_count},{len(features_27)}) split=check rows={valid_count} "
+        f"shape=({valid_count},{len(features_27)})",
+        flush=True,
+    )
+    # Print the split stage timing.
+    print_stage_timing("select_split", stage_started)
     # Read the frozen XGBoost parameters from dev_selection.json.
     params = dict(dev_a["xgboost"]["params"])
-    # Fit and score feature set (b) first so the reproduction gate can stop early.
-    b_scores, b_metrics = fit_and_score_feature_set(train_frame, valid_frame, features_27, params)
-    # Compare set (b) PR-AUC with the frozen recorded Model A validation PR-AUC.
-    gate = check_gate(
-        dev_a["xgboost"]["validation_metrics"]["pr_auc"],
-        b_metrics["pr_auc"],
+    # Time feature set (b) fitting so full-feature reproduction runs first.
+    stage_started = time.perf_counter()
+    # Fit and score feature set (b), the frozen 27 features.
+    b_scores, b_metrics = fit_and_score_feature_set(
+        train_frame,
+        valid_frame,
+        features_27,
+        params,
+        name=SET_B,
     )
-    # Record validation counts on the gate block for auditability.
-    gate["rows"] = int(b_metrics["rows"])
-    gate["positives"] = int(b_metrics["positives"])
+    # Print set (b) timing.
+    print_stage_timing("fit_set_b", stage_started)
+    # Initialize the gate record for full runs.
+    gate = None
+    # Run the frozen reproduction gate only outside smoke mode.
+    if not smoke:
+        # Time the reproduction gate comparison.
+        stage_started = time.perf_counter()
+        # Compare set (b) PR-AUC with the frozen recorded Model A validation PR-AUC.
+        gate = check_gate(
+            dev_a["xgboost"]["validation_metrics"]["pr_auc"],
+            b_metrics["pr_auc"],
+        )
+        # Record validation counts on the gate block for auditability.
+        gate["rows"] = int(b_metrics["rows"])
+        # Record validation positives on the gate block for auditability.
+        gate["positives"] = int(b_metrics["positives"])
+        # Print the gate stage timing and outcome.
+        print_stage_timing(
+            "reproduction_gate",
+            stage_started,
+            details=f"passed={bool(gate['passed'])} diff={float(gate['abs_diff']):.6g}",
+        )
+    # Time feature set (a) fitting on the 21 non-graph features.
+    stage_started = time.perf_counter()
     # Fit and score feature set (a), the 21 non-graph features.
-    a_scores, a_metrics = fit_and_score_feature_set(train_frame, valid_frame, features_21, params)
-    # Build positional masks before extracting graph edges from the dev frame.
-    train_mask = frame["step"].between(*TRAIN_STEP_RANGE).to_numpy()
-    # Build the matching validation positional mask.
-    valid_mask = frame["step"].between(*VALIDATION_STEP_RANGE).to_numpy()
-    # Extract only label-free graph edge columns from train steps 1-500.
+    a_scores, a_metrics = fit_and_score_feature_set(
+        train_frame,
+        valid_frame,
+        features_21,
+        params,
+        name=SET_A,
+    )
+    # Print set (a) timing.
+    print_stage_timing("fit_set_a", stage_started)
+    # Time label-free GraphSAGE training on train-window edges only.
+    stage_started = time.perf_counter()
+    # Extract only label-free graph edge columns from the active train window.
     train_edges = extract_graph_edges(train_frame)
-    # Train the unsupervised GraphSAGE encoder on train edges only.
-    sage_model, training_metadata = train_graphsage_model(train_edges)
+    # Train the unsupervised GraphSAGE encoder with the active epoch and train-range settings.
+    sage_model, training_metadata = train_graphsage_model(
+        train_edges,
+        epochs=epochs,
+        train_step_range=train_range,
+    )
     # Release training edge rows before building multi-window embeddings.
     del train_edges
-    # Extract all dev graph edges for time-safe historical window construction.
+    # Print GraphSAGE training timing, epochs, and node count.
+    print_stage_timing(
+        "train_graphsage",
+        stage_started,
+        details=f"epochs={int(training_metadata['epochs'])} nodes={int(training_metadata['node_count'])}",
+    )
+    # Time time-safe historical window embedding construction.
+    stage_started = time.perf_counter()
+    # Extract all active dev graph edges for historical window construction.
     dev_edges = extract_graph_edges(frame)
-    # Build sender and recipient embeddings for every dev window using historical edges only.
+    # Build sender and recipient embeddings for every active window using historical edges only.
     embedding_table, sender_columns, recipient_columns = build_window_embedding_table(
-        frame.reset_index(drop=True),
+        frame,
         dev_edges,
         sage_model,
+        windows=windows,
     )
-    # Release the full dev frame, dev edges, and encoder before downstream set (c) matrices.
+    # Release the full frame, dev edges, and encoder before downstream set (c) matrices.
     del frame, dev_edges, sage_model
+    # Print embedding timing, row count, and width.
+    print_stage_timing(
+        "build_embeddings",
+        stage_started,
+        details=f"rows={len(embedding_table)} cols={int(embedding_table.shape[1])}",
+    )
     # Build the exact 53-feature set (c) column list in fixed order.
     features_53 = list(features_21) + list(sender_columns) + list(recipient_columns)
     # Require exactly 53 features and exactly 32 embedding columns.
     if len(features_53) != 53 or len(sender_columns) + len(recipient_columns) != 32:
         # Report the changed feature-set contract.
         raise RuntimeError(f"unexpected set (c) feature count: {len(features_53)}")
-    # Build the set (c) training matrix from 21 non-graph features plus 32 embeddings.
-    x_train_c = np.hstack(
-        [
-            feature_matrix(train_frame, list(features_21)).to_numpy(dtype=np.float32),
-            embedding_table.loc[train_mask, list(sender_columns) + list(recipient_columns)]
-            .to_numpy(dtype=np.float32),
-        ]
+    # Time set (c) matrix construction with exact positional embedding lookup.
+    stage_started = time.perf_counter()
+    # Build the ordered embedding column list for set (c).
+    embedding_columns = list(sender_columns) + list(recipient_columns)
+    # Build the training base feature matrix in frozen feature order.
+    x_base_train = feature_matrix(train_frame, list(features_21)).to_numpy(dtype=np.float32)
+    # Build the check base feature matrix in the same frozen feature order.
+    x_base_valid = feature_matrix(valid_frame, list(features_21)).to_numpy(dtype=np.float32)
+    # Look up training-window embeddings by exact positional mask.
+    x_emb_train = embedding_table.loc[train_mask, embedding_columns].to_numpy(dtype=np.float32)
+    # Look up check-window embeddings by exact positional mask.
+    x_emb_valid = embedding_table.loc[valid_mask, embedding_columns].to_numpy(dtype=np.float32)
+    # Require exact embedding row alignment with the split frames before stacking.
+    if len(x_emb_train) != train_count or len(x_emb_valid) != valid_count:
+        # Report exact row counts instead of silently misaligning labels.
+        raise RuntimeError(
+            "set (c) embedding rows do not match split rows: "
+            f"train={len(x_emb_train)}/{train_count} check={len(x_emb_valid)}/{valid_count}"
+        )
+    # Stack base features and embeddings for the set (c) train matrix.
+    x_train_c = np.hstack([x_base_train, x_emb_train])
+    # Stack base features and embeddings for the set (c) check matrix.
+    x_valid_c = np.hstack([x_base_valid, x_emb_valid])
+    # Release intermediate arrays, embedding storage, and frames before fitting set (c).
+    del x_base_train, x_base_valid, x_emb_train, x_emb_valid, embedding_table, train_frame, valid_frame
+    # Print matrix build timing and final set (c) shapes.
+    print_stage_timing(
+        "build_set_c_matrices",
+        stage_started,
+        details=f"train_shape={x_train_c.shape} valid_shape={x_valid_c.shape}",
     )
-    # Build the set (c) validation matrix with the same column order.
-    x_valid_c = np.hstack(
-        [
-            feature_matrix(valid_frame, list(features_21)).to_numpy(dtype=np.float32),
-            embedding_table.loc[valid_mask, list(sender_columns) + list(recipient_columns)]
-            .to_numpy(dtype=np.float32),
-        ]
-    )
-    # Release embedding storage and training feature frame before fitting set (c).
-    del embedding_table, train_frame
-    # Fit and score feature set (c) with frozen XGBoost hyperparameters in memory only.
+    # Time feature set (c) fitting with the aligned train and check label vectors.
+    stage_started = time.perf_counter()
+    # Fit and score feature set (c) with frozen hyperparameters in memory only.
     c_scores, c_metrics = fit_and_score_matrices(
         x_train_c,
-        valid_frame["label"].to_numpy(dtype=int),
+        train_labels,
         x_valid_c,
-        valid_frame["label"].to_numpy(dtype=int),
+        valid_labels,
         params,
+        name=SET_C,
     )
-    # Release set (c) matrices before bootstrap resampling.
-    del x_train_c, x_valid_c
-    # Resample validation recipient account clusters for all three feature sets and paired differences.
+    # Release set (c) matrices and train labels before bootstrap resampling.
+    del x_train_c, x_valid_c, train_labels
+    # Print set (c) timing.
+    print_stage_timing("fit_set_c", stage_started)
+    # Time account-clustered bootstrap for metrics and paired differences.
+    stage_started = time.perf_counter()
+    # Resample check recipient account clusters for all three feature sets and paired differences.
     bootstrap = account_clustered_bootstrap(
-        valid_frame["label"].to_numpy(dtype=int),
+        valid_labels,
         {
             SET_A: a_scores,
             SET_B: b_scores,
             SET_C: c_scores,
         },
-        valid_frame["nameDest"].to_numpy(),
+        valid_accounts,
         difference_pairs=DIFFERENCE_PAIRS,
-        n_resamples=BOOTSTRAP_RESAMPLES,
+        n_resamples=bootstrap_resamples,
         seed=BOOTSTRAP_SEED,
         ci_level=CI_LEVEL,
     )
+    # Print bootstrap timing and valid resample count.
+    print_stage_timing(
+        "bootstrap",
+        stage_started,
+        details=f"resamples={int(bootstrap['n_resamples'])} valid={int(bootstrap['valid_resamples'])}",
+    )
+    # Stop smoke mode before any frozen hash write, payload write, or docs write.
+    if smoke:
+        # Measure total smoke runtime.
+        total_seconds = float(time.perf_counter() - total_started)
+        # Print smoke completion with row counts, metrics, and total runtime.
+        print(
+            f"[GraphSAGE] mode=smoke complete train_rows={train_count} check_rows={valid_count} "
+            f"set_c_train_shape={(train_count, 53)} set_c_check_shape={(valid_count, 53)} "
+            f"pr_auc a={a_metrics['pr_auc']:.6f} b={b_metrics['pr_auc']:.6f} "
+            f"c={c_metrics['pr_auc']:.6f} seconds={total_seconds:.2f}",
+            flush=True,
+        )
+        # Return without touching docs/ or the one-shot guard.
+        return
     # Re-hash the frozen Model A XGBoost joblib and stop if bytes changed.
     hash_a_after = assert_hash_unchanged(MODEL_A_JOBLIB_PATH, hash_a_before)
     # Build aggregate hash provenance for the output JSON.
@@ -835,18 +1126,34 @@ def main():
     )
     # Refuse any row-level-sized list before writing.
     assert_aggregates_only(payload, max_list=MAX_LIST_LENGTH)
+    # Time deterministic aggregate JSON writing.
+    stage_started = time.perf_counter()
     # Write the one-shot aggregate JSON only after all guards and the gate pass.
     _write_json(RAW_PATH, payload)
-    # Print a concise completion summary with aggregate metrics.
+    # Print the output write timing.
+    print_stage_timing("write_output", stage_started)
+    # Measure total full-run runtime.
+    total_seconds = float(time.perf_counter() - total_started)
+    # Print a concise completion summary with aggregate metrics and total runtime.
     print(
         f"[GraphSAGE] gate passed (diff={gate['abs_diff']:.6g}); "
-        f"pr_auc a={a_metrics['pr_auc']:.6f} b={b_metrics['pr_auc']:.6f} c={c_metrics['pr_auc']:.6f}"
+        f"pr_auc a={a_metrics['pr_auc']:.6f} b={b_metrics['pr_auc']:.6f} "
+        f"c={c_metrics['pr_auc']:.6f} seconds={total_seconds:.2f}",
+        flush=True,
     )
+    # Prefer a repository-relative output path for normal runs.
+    try:
+        # Render the committed docs path relative to the repository root.
+        output_display = RAW_PATH.relative_to(REPO_ROOT).as_posix()
+    # Keep temporary or external test output paths printable.
+    except ValueError:
+        # Fall back to the resolved filesystem path.
+        output_display = str(RAW_PATH)
     # Print the written output path.
-    print(f"[GraphSAGE] wrote {RAW_PATH.relative_to(REPO_ROOT).as_posix()}")
+    print(f"[GraphSAGE] wrote {output_display}")
 
 
-# Run the one-shot baseline only when invoked as a module.
+# Run the smoke or one-shot baseline only when invoked as a module.
 if __name__ == "__main__":
-    # Execute the guarded main routine.
-    main()
+    # Execute the guarded main routine with real CLI arguments.
+    main(sys.argv[1:])

@@ -487,9 +487,13 @@ def load_dev_raw(raw_path=MODEL_A_RAW_PATH, max_step=VALIDATION_STEP_RANGE[1]):
 
 
 # Load only dev Model A feature rows, join dev labels, and enforce test-step guards.
-def load_dev_model_a(feature_dir=MODEL_A_FEATURE_DIR, raw_path=MODEL_A_RAW_PATH):
-    # Stream raw dev emitted rows with labels and account IDs.
-    raw_dev = load_dev_raw(raw_path)
+def load_dev_model_a(
+    feature_dir=MODEL_A_FEATURE_DIR,
+    raw_path=MODEL_A_RAW_PATH,
+    max_step=VALIDATION_STEP_RANGE[1],
+):
+    # Stream raw dev emitted rows up to the requested dev-only step boundary.
+    raw_dev = load_dev_raw(raw_path, max_step=max_step)
     # Read the frozen feature manifest.
     manifest = read_manifest(feature_dir)
     # Read the manifest's layer order without loading test rows.
@@ -566,10 +570,12 @@ def load_dev_model_a(feature_dir=MODEL_A_FEATURE_DIR, raw_path=MODEL_A_RAW_PATH)
     return merged.reset_index(drop=True), feature_columns, manifest
 
 
-# Derive the frozen 27- and 21-feature lists from the dev train window using existing ablation code.
-def derive_feature_sets(frame, feature_columns):
+# Derive the frozen 27- and 21-feature lists from the selected dev train window using existing ablation code.
+def derive_feature_sets(frame, feature_columns, train_range=TRAIN_STEP_RANGE):
+    # Guard the requested train window bounds against forbidden test steps.
+    assert_no_test_steps([train_range[0], train_range[1]])
     # Select the frozen Model A training rows only.
-    train_frame = frame.loc[frame["step"].between(*TRAIN_STEP_RANGE)].copy()
+    train_frame = frame.loc[frame["step"].between(*train_range)].copy()
     # Apply the frozen Model A TRAIN drop rule.
     features_27, dropped = select_model_a_features(train_frame, list(feature_columns))
     # Refuse forbidden feature names after selection.
