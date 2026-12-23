@@ -1,0 +1,403 @@
+{
+  "spec": "docs/graphsage-spec.md",
+  "generated_utc": "2026-12-23T13:15:02.493615+00:00",
+  "dataset": "PaySim Model A",
+  "descriptive_only": true,
+  "pass_fail_rule": null,
+  "seed": 2026,
+  "train_steps": [
+    1,
+    500
+  ],
+  "validation_steps": [
+    501,
+    620
+  ],
+  "test_steps_forbidden": [
+    621,
+    743
+  ],
+  "graph": {
+    "nodes": "accounts",
+    "edge_types": [
+      "TRANSFER",
+      "CASH_OUT"
+    ],
+    "windows": [
+      [
+        1,
+        60
+      ],
+      [
+        61,
+        120
+      ],
+      [
+        121,
+        180
+      ],
+      [
+        181,
+        240
+      ],
+      [
+        241,
+        300
+      ],
+      [
+        301,
+        360
+      ],
+      [
+        361,
+        420
+      ],
+      [
+        421,
+        480
+      ],
+      [
+        481,
+        500
+      ],
+      [
+        501,
+        560
+      ],
+      [
+        561,
+        620
+      ]
+    ],
+    "time_safety": "rows in window w use edges with step < window start; max edge step asserted < start",
+    "node_feature_columns": [
+      "in_degree",
+      "out_degree",
+      "log_sum_amount_in",
+      "log_sum_amount_out",
+      "distinct_counterparties"
+    ],
+    "neighbor_cap": 15
+  },
+  "model": {
+    "name": "GraphSAGE",
+    "implementation": "plain PyTorch with scipy sparse mean aggregation",
+    "layers": 2,
+    "aggregator": "mean",
+    "hidden_dim": 32,
+    "output_dim": 16,
+    "neighbor_cap": 15,
+    "uses_pyg": false
+  },
+  "training": {
+    "training_steps": [
+      1,
+      500
+    ],
+    "uses_labels": false,
+    "loss": "unsupervised_link_prediction_bce_with_negatives",
+    "node_count": 3126868,
+    "positive_pair_count": 2645779,
+    "node_feature_dim": 5,
+    "hidden_dim": 32,
+    "output_dim": 16,
+    "epochs": 10,
+    "learning_rate": 0.01,
+    "neighbor_cap": 15,
+    "seed": 2026,
+    "epoch_losses": [
+      371.98388671875,
+      201.7686309814453,
+      110.3185806274414,
+      56.49216079711914,
+      32.89824676513672,
+      28.000999450683594,
+      27.350858688354492,
+      28.655345916748047,
+      29.937992095947266,
+      29.836210250854492
+    ]
+  },
+  "dropped_model_a_features": [
+    {
+      "column": "type_CASH_IN",
+      "reason": "constant on train"
+    },
+    {
+      "column": "type_DEBIT",
+      "reason": "constant on train"
+    },
+    {
+      "column": "type_PAYMENT",
+      "reason": "constant on train"
+    },
+    {
+      "column": "has_history",
+      "reason": "constant on train"
+    },
+    {
+      "column": "amount_to_prior_median",
+      "reason": "all-NaN on train"
+    },
+    {
+      "column": "new_recipient_flag",
+      "reason": "constant on train"
+    },
+    {
+      "column": "rare_type_flag",
+      "reason": "all-NaN on train"
+    },
+    {
+      "column": "off_hours_surprisal",
+      "reason": "all-NaN on train"
+    }
+  ],
+  "graph_features": [
+    "recipient_in_degree_24h",
+    "recipient_in_degree_total",
+    "recipient_in_degree_this_step",
+    "recipient_distinct_senders_total",
+    "recipient_age_steps",
+    "recipient_burst_ratio"
+  ],
+  "gate": {
+    "recorded_pr_auc": 0.5433295244093281,
+    "recomputed_pr_auc": 0.5433295244093281,
+    "abs_diff": 0.0,
+    "tolerance": 0.001,
+    "passed": true,
+    "rows": 86155,
+    "positives": 1286
+  },
+  "hashes": {
+    "model_a_xgboost": {
+      "path": "models/model_a/final_xgboost.joblib",
+      "before": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "after": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "unchanged": true
+    }
+  },
+  "results": {
+    "a_21_non_graph": {
+      "feature_count": 21,
+      "features": [
+        "amount",
+        "log_amount",
+        "type_CASH_OUT",
+        "type_TRANSFER",
+        "hour_of_day",
+        "day_of_week",
+        "sender_prior_count",
+        "sender_tx_count_1",
+        "sender_amount_sum_1",
+        "sender_distinct_recipients_1",
+        "sender_tx_count_6",
+        "sender_amount_sum_6",
+        "sender_distinct_recipients_6",
+        "sender_tx_count_24",
+        "sender_amount_sum_24",
+        "sender_distinct_recipients_24",
+        "sender_tx_count_168",
+        "sender_amount_sum_168",
+        "sender_distinct_recipients_168",
+        "sender_tx_count_this_step",
+        "sender_steps_since_last_tx"
+      ],
+      "metrics": {
+        "pr_auc": 0.38718612752154513,
+        "roc_auc": 0.8710455499003706,
+        "rows": 86155,
+        "positives": 1286
+      }
+    },
+    "b_27_full": {
+      "feature_count": 27,
+      "features": [
+        "amount",
+        "log_amount",
+        "type_CASH_OUT",
+        "type_TRANSFER",
+        "hour_of_day",
+        "day_of_week",
+        "sender_prior_count",
+        "sender_tx_count_1",
+        "sender_amount_sum_1",
+        "sender_distinct_recipients_1",
+        "sender_tx_count_6",
+        "sender_amount_sum_6",
+        "sender_distinct_recipients_6",
+        "sender_tx_count_24",
+        "sender_amount_sum_24",
+        "sender_distinct_recipients_24",
+        "sender_tx_count_168",
+        "sender_amount_sum_168",
+        "sender_distinct_recipients_168",
+        "sender_tx_count_this_step",
+        "sender_steps_since_last_tx",
+        "recipient_in_degree_24h",
+        "recipient_in_degree_total",
+        "recipient_in_degree_this_step",
+        "recipient_distinct_senders_total",
+        "recipient_age_steps",
+        "recipient_burst_ratio"
+      ],
+      "metrics": {
+        "pr_auc": 0.5433295244093281,
+        "roc_auc": 0.9308157561721645,
+        "rows": 86155,
+        "positives": 1286
+      },
+      "reproduction_gate_passed": true
+    },
+    "c_53_with_graphsage_embeddings": {
+      "feature_count": 53,
+      "features": [
+        "amount",
+        "log_amount",
+        "type_CASH_OUT",
+        "type_TRANSFER",
+        "hour_of_day",
+        "day_of_week",
+        "sender_prior_count",
+        "sender_tx_count_1",
+        "sender_amount_sum_1",
+        "sender_distinct_recipients_1",
+        "sender_tx_count_6",
+        "sender_amount_sum_6",
+        "sender_distinct_recipients_6",
+        "sender_tx_count_24",
+        "sender_amount_sum_24",
+        "sender_distinct_recipients_24",
+        "sender_tx_count_168",
+        "sender_amount_sum_168",
+        "sender_distinct_recipients_168",
+        "sender_tx_count_this_step",
+        "sender_steps_since_last_tx",
+        "sage_sender_00",
+        "sage_sender_01",
+        "sage_sender_02",
+        "sage_sender_03",
+        "sage_sender_04",
+        "sage_sender_05",
+        "sage_sender_06",
+        "sage_sender_07",
+        "sage_sender_08",
+        "sage_sender_09",
+        "sage_sender_10",
+        "sage_sender_11",
+        "sage_sender_12",
+        "sage_sender_13",
+        "sage_sender_14",
+        "sage_sender_15",
+        "sage_recipient_00",
+        "sage_recipient_01",
+        "sage_recipient_02",
+        "sage_recipient_03",
+        "sage_recipient_04",
+        "sage_recipient_05",
+        "sage_recipient_06",
+        "sage_recipient_07",
+        "sage_recipient_08",
+        "sage_recipient_09",
+        "sage_recipient_10",
+        "sage_recipient_11",
+        "sage_recipient_12",
+        "sage_recipient_13",
+        "sage_recipient_14",
+        "sage_recipient_15"
+      ],
+      "sender_embedding_columns": [
+        "sage_sender_00",
+        "sage_sender_01",
+        "sage_sender_02",
+        "sage_sender_03",
+        "sage_sender_04",
+        "sage_sender_05",
+        "sage_sender_06",
+        "sage_sender_07",
+        "sage_sender_08",
+        "sage_sender_09",
+        "sage_sender_10",
+        "sage_sender_11",
+        "sage_sender_12",
+        "sage_sender_13",
+        "sage_sender_14",
+        "sage_sender_15"
+      ],
+      "recipient_embedding_columns": [
+        "sage_recipient_00",
+        "sage_recipient_01",
+        "sage_recipient_02",
+        "sage_recipient_03",
+        "sage_recipient_04",
+        "sage_recipient_05",
+        "sage_recipient_06",
+        "sage_recipient_07",
+        "sage_recipient_08",
+        "sage_recipient_09",
+        "sage_recipient_10",
+        "sage_recipient_11",
+        "sage_recipient_12",
+        "sage_recipient_13",
+        "sage_recipient_14",
+        "sage_recipient_15"
+      ],
+      "metrics": {
+        "pr_auc": 0.5151397318800562,
+        "roc_auc": 0.9314203839209371,
+        "rows": 86155,
+        "positives": 1286
+      }
+    }
+  },
+  "bootstrap": {
+    "cluster_column": "nameDest",
+    "cluster_count": 79766,
+    "n_resamples": 2000,
+    "valid_resamples": 2000,
+    "seed": 2026,
+    "ci_level": 0.95,
+    "feature_pr_auc": {
+      "a_21_non_graph": {
+        "point_estimate": 0.38718612752154513,
+        "ci_low": 0.36172405614613595,
+        "ci_high": 0.4147696445462165
+      },
+      "b_27_full": {
+        "point_estimate": 0.5433295244093281,
+        "ci_low": 0.5167799619070818,
+        "ci_high": 0.5697553137747293
+      },
+      "c_53_with_graphsage_embeddings": {
+        "point_estimate": 0.5151397318800562,
+        "ci_low": 0.4883457891829668,
+        "ci_high": 0.5426875497142771
+      }
+    },
+    "difference_pr_auc": {
+      "b_minus_a": {
+        "point_estimate": 0.156143396887783,
+        "ci_low": 0.14120901368297922,
+        "ci_high": 0.17058739128849315
+      },
+      "c_minus_a": {
+        "point_estimate": 0.1279536043585111,
+        "ci_low": 0.11465479343008997,
+        "ci_high": 0.14170374039178843
+      },
+      "c_minus_b": {
+        "point_estimate": -0.028189792529271895,
+        "ci_low": -0.035962961033761925,
+        "ci_high": -0.020254450146718835
+      }
+    }
+  },
+  "limits": [
+    "Simulated PaySim data, not real account-takeover transactions.",
+    "Validation split only; no test-window claims.",
+    "Descriptive baseline comparison; no pass/fail conclusion.",
+    "One fixed seed (2026); no seed-robustness claim.",
+    "GraphSAGE training is unsupervised and may learn structural patterns only weakly related to the supervised fraud label.",
+    "Feature set (c) may not improve over (b); all three are reported regardless."
+  ]
+}
