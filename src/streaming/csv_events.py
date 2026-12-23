@@ -37,22 +37,24 @@ def iter_csv_events(path, dataset, chunksize=100000):
     columns = _columns_for(dataset)
     # Track the global row offset so PaySim sequences stay 0-based across chunks.
     row_offset = 0
-    # Read one chunk at a time with the explicit usecols list.
-    for chunk in pd.read_csv(path, usecols=list(columns), chunksize=chunksize):
-        # Convert the chunk to row dictionaries once.
-        rows = chunk.to_dict("records")
-        # Walk each row in chunk order.
-        for index, row in enumerate(rows):
-            # Build the common six-field event with explicit Python scalar casts.
-            event = {
-                "step": int(row["step"]),
-                "event_sequence": (row_offset + index) if dataset == "paysim" else int(row["event_sequence"]),
-                "nameOrig": str(row["nameOrig"]),
-                "nameDest": str(row["nameDest"]),
-                "type": str(row["type"]),
-                "amount": float(row["amount"]),
-            }
-            # Yield only after the contract accepts the event.
-            yield validate_event(event)
-        # Advance the global row offset by the chunk length.
-        row_offset += len(rows)
+    # Keep the chunk reader in a closing context so early generator close releases the CSV file.
+    with pd.read_csv(path, usecols=list(columns), chunksize=chunksize) as reader:
+        # Read one chunk at a time with the explicit usecols list.
+        for chunk in reader:
+            # Convert the chunk to row dictionaries once.
+            rows = chunk.to_dict("records")
+            # Walk each row in chunk order.
+            for index, row in enumerate(rows):
+                # Build the common six-field event with explicit Python scalar casts.
+                event = {
+                    "step": int(row["step"]),
+                    "event_sequence": (row_offset + index) if dataset == "paysim" else int(row["event_sequence"]),
+                    "nameOrig": str(row["nameOrig"]),
+                    "nameDest": str(row["nameDest"]),
+                    "type": str(row["type"]),
+                    "amount": float(row["amount"]),
+                }
+                # Yield only after the contract accepts the event.
+                yield validate_event(event)
+            # Advance the global row offset by the chunk length.
+            row_offset += len(rows)
