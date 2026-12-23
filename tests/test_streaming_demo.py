@@ -7,6 +7,9 @@
 # Capture printed demo output in memory.
 import contextlib
 
+# Force immediate garbage collection so any leaked CSV handle warning surfaces inside the test.
+import gc
+
 # Read demo output lines for JSON parsing.
 import io
 
@@ -16,8 +19,14 @@ import json
 # Resolve the frozen Model B artifact directory.
 from pathlib import Path
 
+# Capture destructor-raised ResourceWarnings through the unraisable hook.
+import sys
+
 # Use unittest for the repository test style.
 import unittest
+
+# Turn ResourceWarning into an error for the regression test.
+import warnings
 
 # Import the in-memory broker used by the fake demo.
 from src.streaming.fake_broker import FakeBroker
@@ -166,6 +175,50 @@ class StreamingDemoTests(unittest.TestCase):
         _text, summary, _broker = self._run_200()
         # Require the summary to contain no forbidden fraud metric key.
         assert_no_fraud_metrics(summary)
+
+    # Check that a few-event fake demo closes the early-stopped CSV reader without ResourceWarning.
+    def test_demo_closes_csv_generator_without_resource_warning(self):
+        # Require the K6 demo helpers first.
+        self._require_demo()
+        # Build a fresh in-memory broker with the demo topics.
+        broker = FakeBroker(["events", "scores", "late-events"])
+        # Capture demo output without printing to stdout.
+        output = io.StringIO()
+        # Track any warning error ignored by a file-handle destructor.
+        unraisable = []
+        # Save the default hook so it can be restored after the demo run.
+        previous_hook = sys.unraisablehook
+        # Capture destructor-raised ResourceWarning errors as unraisable events.
+        def _record_unraisable(unraisable_args):
+            # Store the exception raised while Python ignored destructor errors.
+            unraisable.append(unraisable_args.exc_value)
+        # Install the temporary unraisable hook for this demo run.
+        sys.unraisablehook = _record_unraisable
+        # Always restore the process hook even if the demo fails.
+        try:
+            # Turn any unclosed CSV handle warning into a test error.
+            with warnings.catch_warnings():
+                # Treat ResourceWarning as an error as required by the regression contract.
+                warnings.simplefilter("error", ResourceWarning)
+                # Run the demo on a few events so the bounded prefix stops the CSV generator early.
+                summary = run_demo(
+                    event_limit=3,
+                    broker_name="fake",
+                    broker=broker,
+                    stream=output,
+                )
+                # Force immediate collection so any remaining unclosed handle warning surfaces here.
+                gc.collect()
+        # Restore the original unraisable hook after collection completes.
+        finally:
+            # Reset the process hook to its previous value.
+            sys.unraisablehook = previous_hook
+        # Re-raise the first ignored ResourceWarning error so the regression test fails RED.
+        if unraisable:
+            # Raise the captured warning error directly for a clear test failure.
+            raise unraisable[0]
+        # Require all three requested events to be processed.
+        self.assertEqual(summary["events"], 3)
 
     # Check that zero and negative event counts are rejected.
     def test_non_positive_events_rejected(self):
