@@ -553,13 +553,13 @@ class ScoreGenerationTests(unittest.TestCase):
             path = Path(temporary) / "oof_scores_model_b_logistic.npz"
             # Save the toy arrays.
             save_oof_scores(path, arrays)
-            # Load the saved npz.
-            loaded = np.load(path)
-            # Require exactly the six aggregate-safe row arrays and no raw account names.
-            self.assertEqual(
-                set(loaded.files),
-                {"score", "label", "step", "event_sequence", "account_id", "fold_id"},
-            )
+            # Load the saved npz inside a context manager so Windows releases the file.
+            with np.load(path) as loaded:
+                # Require exactly the six aggregate-safe row arrays and no raw account names.
+                self.assertEqual(
+                    set(loaded.files),
+                    {"score", "label", "step", "event_sequence", "account_id", "fold_id"},
+                )
 
     # Require a test-window step in the scoring frame to raise before any scoring.
     def test_score_generation_rejects_test_steps(self):

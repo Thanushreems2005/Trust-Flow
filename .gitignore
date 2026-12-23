@@ -61,5 +61,8 @@ tmp/
 # Policy-study derived artifacts (validation scores, later policy outputs)
 /artifacts/policy_study/
 
+# A11 ATO account-policy row-level OOF scores stay local and are never committed
+/artifacts/ato_policy/
+
 # SHAP row-level outputs stay local and are never committed
 /artifacts/shap/
