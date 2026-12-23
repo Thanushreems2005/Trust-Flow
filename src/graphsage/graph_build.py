@@ -542,8 +542,18 @@ def load_dev_model_a(feature_dir=MODEL_A_FEATURE_DIR, raw_path=MODEL_A_RAW_PATH)
         combined = pd.concat([combined, frame.drop(columns=["event_sequence"])], axis=1)
     # Cast feature columns to float32 to match the frozen pipeline.
     combined[feature_columns] = combined[feature_columns].astype(np.float32)
+    # Exclude raw copies of manifest features so pandas cannot suffix-collide the frozen feature names.
+    raw_overlap = [name for name in feature_columns if name in raw_dev.columns]
+    # Keep only raw row metadata, labels, and graph IDs/amount supplied by the manifest feature path.
+    raw_for_join = raw_dev.drop(columns=raw_overlap)
     # Join raw dev rows onto the frozen dev feature rows by event_sequence.
-    merged = combined.merge(raw_dev, on="event_sequence", how="inner", validate="one_to_one")
+    merged = combined.merge(raw_for_join, on="event_sequence", how="inner", validate="one_to_one")
+    # Require every manifest feature name to survive the join exactly once.
+    missing_features = [name for name in feature_columns if name not in merged.columns]
+    # Refuse any renamed or missing manifest feature column.
+    if missing_features:
+        # Report the broken feature-column contract before any selection.
+        raise RuntimeError(f"Model A dev merge lost manifest feature columns: {missing_features}")
     # Require an exact one-to-one join in both directions.
     if len(merged) != len(raw_dev) or len(merged) != len(combined):
         # Report the join mismatch before any modelling.
