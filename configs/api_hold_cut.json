@@ -1,0 +1,18 @@
+{
+  "a": {
+    "model": "a",
+    "threshold": 0.9763670563697815,
+    "n_alerts": 1218,
+    "percentile": 75,
+    "hold_cut": 0.9960629045963287,
+    "source_window": "Model A validation steps 501-620 (TRANSFER, CASH_OUT)"
+  },
+  "b": {
+    "model": "b",
+    "threshold": 0.9896317955829664,
+    "n_alerts": 300,
+    "percentile": 75,
+    "hold_cut": 0.9996890899639069,
+    "source_window": "Model B dev OOF steps 803-1056"
+  }
+}

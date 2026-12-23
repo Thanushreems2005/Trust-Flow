@@ -1,0 +1,16 @@
+{
+  "source_note": "DEV-only baseline alert rates: Model A validation alerts = 1218 / 86155 scored rows (steps 501-620, TRANSFER/CASH_OUT); Model B dev OOF alerts = 300 / 110016 scored rows (steps 803-1056). No test-window rows are used.",
+  "database_path": "artifacts/api/trustflow.db",
+  "models": {
+    "a": {
+      "n_alerts": 1218,
+      "n_scored": 86155,
+      "baseline_rate": 0.014137310661017933
+    },
+    "b": {
+      "n_alerts": 300,
+      "n_scored": 110016,
+      "baseline_rate": 0.0027268760907504363
+    }
+  }
+}

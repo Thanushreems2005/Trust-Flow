@@ -1,0 +1,20 @@
+﻿# Purpose: Exclude local data, artifacts, virtual environments, git metadata, and docs from the Docker build context.
+# Inputs: Repository workspace contents during docker build.
+# Outputs: A minimal build context containing source, configs, and requirements.txt only.
+# How to run: Applied automatically by docker build.
+# Used by: Dockerfile builds for the A13b API image.
+
+# Exclude raw/feature data; runtime mounts provide read-only data if needed.
+data/
+
+# Exclude local model artifacts and generated API databases; models are mounted read-only at runtime.
+artifacts/
+
+# Exclude all local virtual environment directories.
+.venv*
+
+# Exclude git metadata from the image context.
+.git
+
+# Exclude documentation from the runtime image context.
+docs/

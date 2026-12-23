@@ -1,0 +1,169 @@
+﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory state, a rolling monitor, and an aggregate SQLite store.
+# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, and temporary or configured SQLite paths.
+# Outputs: JSON health metadata, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, and no stack traces in responses.
+# How to run: .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
+# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, and tests/test_api_monitor_store.py through FastAPI TestClient.
+
+# Use UTC timestamps for aggregate scored-event rows.
+from datetime import datetime, timezone
+
+# Use logging to record non-fatal store write failures without failing /score.
+import logging
+
+# Use Optional and Literal so /alerts accepts only HOLD or VERIFY as a tier filter.
+from typing import Literal, Optional
+
+# Import FastAPI, HTTPException, Query, and Request for endpoints, query constraints, and controlled error statuses.
+from fastapi import FastAPI, HTTPException, Query, Request
+
+# Build plain JSON error bodies for unhandled exceptions without exposing tracebacks.
+from fastapi.responses import JSONResponse
+
+# Import the monitor helper that builds one rolling monitor per model from config baselines.
+from src.api import config, model_loader
+
+# Import the strict request and response schemas including monitor and alert shapes.
+from src.api.monitor import build_monitors
+
+# Import the stateful scoring service with config-driven tiers and SHAP top reasons.
+from src.api.schemas import (
+    AlertItem,
+    HealthResponse,
+    MonitorSnapshot,
+    ScoreRequest,
+    ScoreResponse,
+)
+
+# Import the stdlib sqlite3 store that creates scored_events on startup.
+from src.api.store import ScoreStore
+
+# Import the stateful scoring service class and registration helper.
+from src.api.scoring import ScoringService
+
+# Import the event contract validator and dedicated contract error type.
+from src.streaming.event_contract import EventContractError, validate_event
+
+# Create a module logger for non-fatal store persistence failures.
+LOGGER = logging.getLogger(__name__)
+
+
+# Build the FastAPI app and load frozen models once unless a test supplies a registry.
+def create_app(models=None, db_path=None):
+    # Load both frozen models once when the caller does not supply an already loaded registry.
+    if models is None:
+        # Verify hashes and load adapters/backgrounds through the loader module.
+        models = model_loader.load_models()
+    # Load the committed DEV-only monitor baseline and database-path config.
+    monitor_config = config.load_monitor_config()
+    # Build one in-memory rolling monitor per model from the validated config baselines.
+    monitors = build_monitors(monitor_config)
+    # Resolve the SQLite path from the explicit override or the committed config default.
+    database_path = config.get_database_path(monitor_config, override=db_path)
+    # Open the aggregate store and create scored_events if it is missing.
+    store = ScoreStore(database_path)
+    # Create the process-local scoring service with fresh in-memory state engines.
+    service = ScoringService(models)
+    # Construct the FastAPI application.
+    application = FastAPI(
+        title="TrustFlow Scoring API",
+        version="0.2.0",
+        description=(
+            "Single-event scoring with frozen Model A/Model B artifacts, "
+            "descriptive, non-causal SHAP top-3 reasons, rolling alert-volume "
+            "monitoring, and aggregate SQLite alert history."
+        ),
+    )
+    # Expose the loaded registry for the API parity test and startup diagnostics.
+    application.state.models = models
+    # Expose the scoring service for endpoint handlers.
+    application.state.service = service
+    # Expose the per-model rolling monitors for /monitor and /score updates.
+    application.state.monitors = monitors
+    # Expose the aggregate SQLite store for /alerts and /score persistence.
+    application.state.store = store
+
+    # Define the health endpoint returning model names, hashes, and loaded=true.
+    @application.get("/health", response_model=HealthResponse)
+    def health():
+        # Return the service health dictionary built from loaded metadata.
+        return service.health()
+
+    # Define the single-event scoring endpoint with aggregate persistence and monitor updates.
+    @application.post("/score", response_model=ScoreResponse)
+    def score(request: ScoreRequest):
+        # Normalise the requested model selector to lowercase for lookup.
+        model_key = str(request.model).strip().lower()
+        # Return 400 for any model selector outside the two frozen models.
+        if not service.is_supported_model(model_key):
+            # Raise a controlled 400 error naming the supported labels.
+            raise HTTPException(
+                status_code=400,
+                detail="unknown model; expected 'a' or 'b'",
+            )
+        # Build the six-field event dictionary without the model selector.
+        event_payload = request.model_dump(exclude={"model"})
+        # Validate and score while mapping contract/order errors to 422 with no stack trace.
+        try:
+            # Run the strict six-field event contract before the state engine sees the payload.
+            event = validate_event(event_payload)
+            # Score the validated event through the stateful service.
+            response_body = service.score_event(model_key, event)
+        # Catch event-contract failures and map them to invalid-input 422 responses.
+        except EventContractError as error:
+            # Return 422 with a plain detail message and no exception chain.
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        # Catch engine state/order and validation value errors and map them to 422 responses.
+        except ValueError as error:
+            # Return 422 with a plain detail message and no exception chain.
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        # Update the scored model's rolling monitor before persistence so a store failure cannot skip it.
+        monitors[model_key].record(bool(response_body["flagged"]))
+        # Build one UTC scoring timestamp for the aggregate store row.
+        scored_at = datetime.now(timezone.utc).isoformat()
+        # Persist only aggregate score fields and log failures without failing the score response.
+        try:
+            # Write one aggregate scored_event row with no raw account ids or input fields.
+            store.insert_scored_event(
+                model=model_key,
+                scored_at=scored_at,
+                score=float(response_body["score"]),
+                tier=str(response_body["tier"]),
+                flagged=bool(response_body["flagged"]),
+            )
+        # Catch any store error so /score still returns the score and monitor update.
+        except Exception as error:
+            # Log the store failure for operators while the HTTP response stays free of tracebacks.
+            LOGGER.error("failed to store scored event for model %s: %s", model_key, error)
+        # Return the exact five-field /score response body.
+        return response_body
+
+    # Define the per-model rolling alert-volume monitor endpoint.
+    @application.get("/monitor", response_model=dict[str, MonitorSnapshot])
+    def monitor():
+        # Return exactly one snapshot per supported model in fixed key order.
+        return {
+            key: monitors[key].snapshot()
+            for key in ("a", "b")
+        }
+
+    # Define the recent alert query endpoint with a capped limit and optional tier filter.
+    @application.get("/alerts", response_model=list[AlertItem])
+    def alerts(
+        limit: int = Query(default=50, ge=1),
+        tier: Optional[Literal["HOLD", "VERIFY"]] = Query(default=None),
+    ):
+        # Return flagged alert rows newest first, with the store clamping the limit to 200.
+        return store.list_alerts(limit=limit, tier=tier)
+
+    # Catch unexpected exceptions and return a minimal JSON 500 body without tracebacks.
+    @application.exception_handler(Exception)
+    async def unhandled_exception(_request: Request, _error: Exception):
+        # Return a generic JSON error without exception text or a stack trace.
+        return JSONResponse(status_code=500, content={"detail": "internal server error"})
+
+    # Return the configured FastAPI application.
+    return application
+
+
+# Create the module-level app once for uvicorn and TestClient imports.
+app = create_app()

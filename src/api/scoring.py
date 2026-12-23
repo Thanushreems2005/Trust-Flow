@@ -1,0 +1,208 @@
+# Purpose: Provide the stateful API scoring service, config-driven tier rule, in-memory streaming state, and descriptive top-3 SHAP reasons.
+# Inputs: A loaded two-model registry from src/api/model_loader.py and validated six-field events; state stays in memory per process and is never persisted.
+# Outputs: /health metadata, per-request scores, frozen thresholds, flags, tier labels, and top-3 signed-SHAP feature entries with descriptive non-causal reason text.
+# How to run: Imported by src/api/app.py and tests/test_api_service.py; uses StateEngine.process_event and existing SHAP contribution helpers.
+# Used by: the A13a FastAPI scoring service.
+
+# Use finite checks for the pure tier function.
+import math
+
+# Use locks so concurrent requests cannot race the in-memory StateEngine state.
+import threading
+
+# Use numpy for the SHAP contribution row conversion and finite checks.
+import numpy as np
+
+# Use pandas for the one-row ordered feature frame passed to frozen models and SHAP helpers.
+import pandas as pd
+
+# Reuse the existing streaming state engine used by the K2-K6 streaming scorer.
+from src.feature_engineering.step01_state_engine import StateEngine
+
+# Reuse the existing six-field event contract validator from src/streaming/event_contract.py.
+from src.streaming.event_contract import validate_event
+
+# Reuse the existing SHAP contribution and top-reason helpers so API explanations stay consistent with the SHAP runner.
+from src.models.shap_explain import (
+    linear_shap_contributions,
+    top_reason_codes,
+    tree_shap_contributions,
+)
+
+# Repeat a Model B row to the 20-row shape of the dev-batch parity contract for bitwise-equal linear scores.
+PARITY_BATCH_ROWS = 20
+
+
+# Map each supported model key to its in-memory streaming engine and last accepted sequence.
+class ScoringService:
+    # Capture the loaded model registry and create fresh in-memory engines for this process.
+    def __init__(self, models):
+        # Store a shallow copy of the two-model registry.
+        self.models = dict(models)
+        # Create one fresh state engine per model so each model stream keeps its own state.
+        self.engines = {key: StateEngine() for key in self.models}
+        # Track the last accepted event sequence per model to reject duplicate or backward events.
+        self.last_sequences = {key: -1 for key in self.models}
+        # Create one reentrant lock per model to serialize state updates and scoring.
+        self.locks = {key: threading.RLock() for key in self.models}
+
+    # Return the /health response dictionary with names, hashes, and loaded=true.
+    def health(self):
+        # Build the names and hashes dictionaries in fixed model-key order.
+        health_body = {
+            "status": "ok",
+            "loaded": True,
+            "model_names": {
+                key: self.models[key].name for key in ("a", "b")
+            },
+            "hashes": {
+                key: self.models[key].sha256 for key in ("a", "b")
+            },
+        }
+        # Return the response dictionary.
+        return health_body
+
+    # Refuse an unsupported model key with a dedicated error for the app to map to 400.
+    def is_supported_model(self, model_key):
+        # Return whether the normalized model key exists in the registry.
+        return str(model_key).strip().lower() in self.models
+
+    # Score one validated event for one model and update that model's in-memory state.
+    def score_event(self, model_key, event):
+        # Normalise the model key before lookups.
+        key = str(model_key).strip().lower()
+        # Require a loaded model before touching state.
+        if key not in self.models:
+            # Raise a value error for an unsupported model key.
+            raise ValueError(f"unknown model: {model_key!r}")
+        # Validate the event through the existing contract before locking or state updates.
+        validated_event = validate_event(event)
+        # Lock this model so state updates and sequence checks are atomic.
+        with self.locks[key]:
+            # Read the event sequence used for duplicate and order checks.
+            sequence = int(validated_event["event_sequence"])
+            # Reject repeated or backward sequences before StateEngine can advance or double-count state.
+            if sequence <= self.last_sequences[key]:
+                # Raise a value error so the app returns 422 for invalid input.
+                raise ValueError(
+                    f"event_sequence must increase monotonically per model: got {sequence} "
+                    f"after {self.last_sequences[key]}"
+                )
+            # Compute features through the public StateEngine path; state advances inside this call.
+            features = self.engines[key].process_event(validated_event)
+            # Remember the accepted sequence after the engine succeeds.
+            self.last_sequences[key] = sequence
+            # Read the loaded model metadata for this key.
+            model = self.models[key]
+            # Score the prior-state feature mapping through the frozen adapter's recorded feature order.
+            score_value = _score_features(model, features)
+            # Compute the frozen threshold flag with the inclusive score >= threshold rule.
+            flagged = bool(score_value >= model.threshold)
+            # Map the score to the fixed HOLD/VERIFY/ALLOW tier using the config hold cut.
+            tier = assign_tier(score_value, model.threshold, model.hold_cut)
+            # Compute the descriptive top-3 signed SHAP feature entries for this scored row.
+            top3_reasons = explain_top3_reasons(model, features)
+            # Build the exact five-field /score response body.
+            return {
+                "score": score_value,
+                "threshold": float(model.threshold),
+                "flagged": flagged,
+                "tier": tier,
+                "top3_reasons": top3_reasons,
+            }
+
+
+# Map one score to the fixed HOLD, VERIFY, or ALLOW tier from the frozen threshold and config hold cut.
+def assign_tier(score, threshold, hold_cut):
+    # Convert all three values to floats for consistent comparisons.
+    score_value = float(score)
+    # Read the frozen threshold as float.
+    threshold_value = float(threshold)
+    # Read the config-driven hold cut as float.
+    hold_cut_value = float(hold_cut)
+    # Reject non-finite inputs before applying the rule.
+    if not (
+        math.isfinite(score_value)
+        and math.isfinite(threshold_value)
+        and math.isfinite(hold_cut_value)
+    ):
+        # Raise a clear value error for non-finite tier inputs.
+        raise ValueError("score, threshold, and hold_cut must be finite")
+    # Assign HOLD when the score reaches the fixed hold cut.
+    if score_value >= hold_cut_value:
+        # Return the HOLD tier label.
+        return "HOLD"
+    # Assign VERIFY when the score reaches the threshold but stays below the hold cut.
+    if score_value >= threshold_value:
+        # Return the VERIFY tier label.
+        return "VERIFY"
+    # Assign ALLOW when the score sits below the frozen threshold.
+    return "ALLOW"
+
+
+# Score one ordered feature mapping with the frozen adapter and exact dev-batch parity for Model B.
+def _score_features(model, features):
+    # Keep Model A on the existing single-row XGBoost path, which is row-count independent here.
+    if model.key == "a":
+        # Return the frozen adapter probability as a Python float.
+        return float(model.adapter.score_row(features))
+    # Build the ordered one-row feature frame for the linear pipeline.
+    row_frame = _ordered_row_frame(model, features)
+    # Repeat the single row to a fixed 20-row block so the linear pipeline uses the same BLAS path as the 20-row dev batch.
+    parity_frame = pd.concat(
+        [row_frame] * PARITY_BATCH_ROWS,
+        ignore_index=True,
+    )
+    # Score the repeated block through the frozen adapter and return the first (the event's) probability.
+    return float(model.adapter.score_rows(parity_frame)[0])
+
+
+# Build the ordered one-row feature frame expected by the frozen model and SHAP helpers.
+def _ordered_row_frame(model, features):
+    # Read the frozen feature order from the adapter.
+    feature_names = list(model.adapter.feature_names)
+    # Build one row using only the recorded feature columns in exact order.
+    row_frame = pd.DataFrame(
+        [{name: features[name] for name in feature_names}],
+        columns=feature_names,
+    )
+    # Return the ordered one-row frame.
+    return row_frame
+
+
+# Compute the top three signed SHAP feature contributions with descriptive reason text.
+def explain_top3_reasons(model, features):
+    # Build the ordered one-row frame shared by scoring and explanation.
+    row_frame = _ordered_row_frame(model, features)
+    # Choose the existing SHAP path by the frozen model type.
+    if model.key == "a":
+        # Use native exact TreeSHAP for the frozen XGBoost model.
+        contributions, _base = tree_shap_contributions(model.adapter.estimator, row_frame)
+    else:
+        # Require the frozen linear SHAP background for the logistic pipeline.
+        if model.background is None:
+            # Stop clearly if the background was not loaded at startup.
+            raise RuntimeError("Model B linear SHAP background is not loaded")
+        # Use analytic linear SHAP for the frozen logistic pipeline and background.
+        contributions, _base = linear_shap_contributions(
+            model.adapter.estimator,
+            row_frame,
+            model.background,
+        )
+    # Read the single-row contributions as a flat float vector.
+    values = np.asarray(contributions, dtype=float).reshape(-1)
+    # Read the ordered feature names for the existing top-reason helper.
+    feature_names = [str(name) for name in model.adapter.feature_names]
+    # Reject a length mismatch before selecting reasons.
+    if values.size != len(feature_names):
+        # Report the unexpected SHAP shape.
+        raise RuntimeError("SHAP contribution length does not match feature count")
+    # Reuse the existing top-reason helper so positive-contributor ordering and fallback stay consistent with SHAP outputs.
+    selected = top_reason_codes(
+        values,
+        feature_names,
+        model.reason_codes,
+        top_k=3,
+    )
+    # Return the descriptive signed-SHAP feature entries exactly as the shared helper builds them.
+    return selected["reason_codes"]
