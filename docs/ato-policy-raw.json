@@ -1,0 +1,275 @@
+{
+  "spec": "docs/ato-policy.md",
+  "generated_utc": "2026-12-23T06:07:25.873704+00:00",
+  "descriptive_only": true,
+  "exploratory": true,
+  "tuning_folds": [
+    1,
+    2
+  ],
+  "evaluation_fold": 3,
+  "grid": {
+    "hold_steps": [
+      6,
+      12,
+      24
+    ],
+    "accumulation_configs": [
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        5
+      ]
+    ],
+    "quantile_levels": [
+      0.9,
+      0.95,
+      0.99
+    ],
+    "max_volume_multiplier": 3,
+    "test_range_forbidden": [
+      1057,
+      1560
+    ]
+  },
+  "gate": {
+    "recorded_pr_auc": 0.3417558006479408,
+    "recomputed_pr_auc": 0.3417558006479408,
+    "abs_diff": 0.0,
+    "tolerance": 0.001,
+    "passed": true,
+    "scored_rows": 110016,
+    "positives": 458,
+    "steps": [
+      803,
+      1056
+    ],
+    "threshold": 0.9896317955829664,
+    "threshold_tp": 150,
+    "threshold_fp": 150
+  },
+  "tuning_p1": {
+    "selected": {
+      "H": 6,
+      "threshold": 0.9896317955829664
+    },
+    "p0_alert_volume": 261,
+    "max_alert_volume": 783,
+    "tuning_rows": [
+      {
+        "H": 6,
+        "eligible": true,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 23,
+          "ato_events_caught_or_held": 137,
+          "event_precision": 0.3442211055276382,
+          "alert_volume": 398,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      },
+      {
+        "H": 12,
+        "eligible": true,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 23,
+          "ato_events_caught_or_held": 138,
+          "event_precision": 0.27380952380952384,
+          "alert_volume": 504,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      },
+      {
+        "H": 24,
+        "eligible": true,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 23,
+          "ato_events_caught_or_held": 141,
+          "event_precision": 0.19131614654002713,
+          "alert_volume": 737,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      }
+    ]
+  },
+  "tuning_p2": {
+    "selected": {
+      "m": 2,
+      "k": 5,
+      "q_level": 0.99,
+      "q": 0.965409699083621
+    },
+    "p0_alert_volume": 261,
+    "max_alert_volume": 783,
+    "quantiles": [
+      {
+        "q_level": 0.9,
+        "q": 0.666579197398764
+      },
+      {
+        "q_level": 0.95,
+        "q": 0.8273131492080588
+      },
+      {
+        "q_level": 0.99,
+        "q": 0.965409699083621
+      }
+    ],
+    "tuning_rows": [
+      {
+        "m": 2,
+        "k": 3,
+        "q_level": 0.9,
+        "q": 0.666579197398764,
+        "eligible": false,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 40,
+          "ato_events_caught_or_held": 210,
+          "event_precision": 0.054616384915474644,
+          "alert_volume": 3845,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      },
+      {
+        "m": 2,
+        "k": 3,
+        "q_level": 0.95,
+        "q": 0.8273131492080588,
+        "eligible": false,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 30,
+          "ato_events_caught_or_held": 170,
+          "event_precision": 0.10793650793650794,
+          "alert_volume": 1575,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      },
+      {
+        "m": 2,
+        "k": 3,
+        "q_level": 0.99,
+        "q": 0.965409699083621,
+        "eligible": true,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 23,
+          "ato_events_caught_or_held": 127,
+          "event_precision": 0.4334470989761092,
+          "alert_volume": 293,
+          "median_steps_from_first_ato_event_to_first_alert": 1.0
+        }
+      },
+      {
+        "m": 2,
+        "k": 5,
+        "q_level": 0.9,
+        "q": 0.666579197398764,
+        "eligible": false,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 42,
+          "ato_events_caught_or_held": 231,
+          "event_precision": 0.030330882352941176,
+          "alert_volume": 7616,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      },
+      {
+        "m": 2,
+        "k": 5,
+        "q_level": 0.95,
+        "q": 0.8273131492080588,
+        "eligible": false,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 31,
+          "ato_events_caught_or_held": 181,
+          "event_precision": 0.05897686542847833,
+          "alert_volume": 3069,
+          "median_steps_from_first_ato_event_to_first_alert": 0.0
+        }
+      },
+      {
+        "m": 2,
+        "k": 5,
+        "q_level": 0.99,
+        "q": 0.965409699083621,
+        "eligible": true,
+        "metrics": {
+          "distinct_ato_accounts": 49,
+          "accounts_caught": 24,
+          "ato_events_caught_or_held": 133,
+          "event_precision": 0.2942477876106195,
+          "alert_volume": 452,
+          "median_steps_from_first_ato_event_to_first_alert": 1.0
+        }
+      }
+    ]
+  },
+  "fold3": {
+    "p0": {
+      "settings": {
+        "threshold": 0.9896317955829664
+      },
+      "metrics": {
+        "distinct_ato_accounts": 13,
+        "accounts_caught": 4,
+        "ato_events_caught_or_held": 24,
+        "event_precision": 0.6153846153846154,
+        "alert_volume": 39,
+        "median_steps_from_first_ato_event_to_first_alert": 0.0
+      }
+    },
+    "p1": {
+      "settings": {
+        "threshold": 0.9896317955829664,
+        "H": 6
+      },
+      "metrics": {
+        "distinct_ato_accounts": 13,
+        "accounts_caught": 4,
+        "ato_events_caught_or_held": 26,
+        "event_precision": 0.4727272727272727,
+        "alert_volume": 55,
+        "median_steps_from_first_ato_event_to_first_alert": 0.0
+      }
+    },
+    "p2": {
+      "settings": {
+        "m": 2,
+        "k": 5,
+        "q": 0.965409699083621
+      },
+      "metrics": {
+        "distinct_ato_accounts": 13,
+        "accounts_caught": 4,
+        "ato_events_caught_or_held": 29,
+        "event_precision": 0.4084507042253521,
+        "alert_volume": 71,
+        "median_steps_from_first_ato_event_to_first_alert": 0.0
+      }
+    }
+  },
+  "hashes": {
+    "model_b_logistic": {
+      "path": "models/model_b/final_logistic.joblib",
+      "before": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "after": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "unchanged": true
+    }
+  },
+  "limits": [
+    "exploratory",
+    "fold 3 has few ATO accounts so CIs unreliable",
+    "dev data only",
+    "simulated",
+    "no test claim"
+  ]
+}
