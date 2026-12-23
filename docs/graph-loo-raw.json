@@ -1,0 +1,440 @@
+{
+  "spec": "docs/graph-loo.md",
+  "generated_utc": "2026-12-23T04:04:17.738713+00:00",
+  "descriptive_only": true,
+  "primary_estimators": [
+    "model_a/xgboost",
+    "model_b/logistic"
+  ],
+  "bootstrap": {
+    "n_resamples": 2000,
+    "seed": 2026,
+    "block_steps": 24,
+    "ci_level": 0.95
+  },
+  "graph_features": [
+    "recipient_in_degree_24h",
+    "recipient_in_degree_total",
+    "recipient_in_degree_this_step",
+    "recipient_distinct_senders_total",
+    "recipient_age_steps",
+    "recipient_burst_ratio"
+  ],
+  "gate": {
+    "tolerance": 0.001,
+    "model_a_xgboost": {
+      "recorded_pr_auc": 0.5433295244093281,
+      "recomputed_pr_auc": 0.5433295244093281,
+      "abs_diff": 0.0,
+      "tolerance": 0.001,
+      "passed": true,
+      "rows": 86155,
+      "positives": 1286
+    },
+    "model_b_logistic": {
+      "recorded_pr_auc": 0.3417558006479408,
+      "recomputed_pr_auc": 0.3417558006479408,
+      "abs_diff": 0.0,
+      "tolerance": 0.001,
+      "passed": true,
+      "rows": 110016,
+      "positives": 458
+    }
+  },
+  "hashes": {
+    "model_a_xgboost": {
+      "path": "models/model_a/final_xgboost.joblib",
+      "before": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "after": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "unchanged": true
+    },
+    "model_b_logistic": {
+      "path": "models/model_b/final_logistic.joblib",
+      "before": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "after": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "unchanged": true
+    }
+  },
+  "results": {
+    "model_a": {
+      "model": "Model A",
+      "estimator": "xgboost",
+      "role": "primary",
+      "validation": "holdout validation steps 501-620",
+      "feature_counts": {
+        "full": 27,
+        "ablated": 26,
+        "dropped": 1
+      },
+      "full": {
+        "pr_auc": 0.5433295244093281,
+        "roc_auc": 0.9308157561721645,
+        "rows": 86155,
+        "positives": 1286
+      },
+      "loo": [
+        {
+          "removed_feature": "recipient_in_degree_24h",
+          "feature_count_full": 27,
+          "feature_count_ablated": 26,
+          "ablated": {
+            "pr_auc": 0.5335010519065674,
+            "roc_auc": 0.9320708878803188,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "absolute_drop_pr_auc": 0.009828472502760754,
+          "relative_drop": 0.018089340006776953,
+          "bootstrap": {
+            "point_estimate": 0.009828472502760754,
+            "ci_low": 0.0007351960395927115,
+            "ci_high": 0.021405754306437763,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_in_degree_total",
+          "feature_count_full": 27,
+          "feature_count_ablated": 26,
+          "ablated": {
+            "pr_auc": 0.5336831991146737,
+            "roc_auc": 0.9301985850776111,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "absolute_drop_pr_auc": 0.009646325294654479,
+          "relative_drop": 0.017754097396310876,
+          "bootstrap": {
+            "point_estimate": 0.009646325294654479,
+            "ci_low": 5.792135657578523e-05,
+            "ci_high": 0.015846936883336604,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_in_degree_this_step",
+          "feature_count_full": 27,
+          "feature_count_ablated": 26,
+          "ablated": {
+            "pr_auc": 0.5434189665578847,
+            "roc_auc": 0.93228646117435,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "absolute_drop_pr_auc": -8.944214855655108e-05,
+          "relative_drop": -0.00016461860535516942,
+          "bootstrap": {
+            "point_estimate": -8.944214855655108e-05,
+            "ci_low": -0.003242447691813699,
+            "ci_high": 0.0018741236550849916,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_distinct_senders_total",
+          "feature_count_full": 27,
+          "feature_count_ablated": 26,
+          "ablated": {
+            "pr_auc": 0.5340685873863594,
+            "roc_auc": 0.9322690205178901,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "absolute_drop_pr_auc": 0.009260937022968707,
+          "relative_drop": 0.017044788856332784,
+          "bootstrap": {
+            "point_estimate": 0.009260937022968707,
+            "ci_low": 0.0015610804875632045,
+            "ci_high": 0.01206442161042054,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_age_steps",
+          "feature_count_full": 27,
+          "feature_count_ablated": 26,
+          "ablated": {
+            "pr_auc": 0.5559957629450093,
+            "roc_auc": 0.9367221464928284,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "absolute_drop_pr_auc": -0.012666238535681162,
+          "relative_drop": -0.023312258890129445,
+          "bootstrap": {
+            "point_estimate": -0.012666238535681162,
+            "ci_low": -0.020741687301501277,
+            "ci_high": 0.009291797867932772,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_burst_ratio",
+          "feature_count_full": 27,
+          "feature_count_ablated": 26,
+          "ablated": {
+            "pr_auc": 0.5423186870005864,
+            "roc_auc": 0.9308235946179756,
+            "rows": 86155,
+            "positives": 1286
+          },
+          "absolute_drop_pr_auc": 0.0010108374087417493,
+          "relative_drop": 0.001860449990897632,
+          "bootstrap": {
+            "point_estimate": 0.0010108374087417493,
+            "ci_low": -0.009017324459179688,
+            "ci_high": 0.009362929537183207,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        }
+      ],
+      "drop_all_six": {
+        "source": "docs/graph-ablation-raw.json",
+        "source_model": "model_a",
+        "source_estimator": "xgboost",
+        "dropped_feature_count": 6,
+        "full": {
+          "pr_auc": 0.5433295244093281,
+          "roc_auc": 0.9308157561721645,
+          "rows": 86155,
+          "positives": 1286
+        },
+        "ablated": {
+          "pr_auc": 0.38718612752154513,
+          "roc_auc": 0.8710455499003706,
+          "rows": 86155,
+          "positives": 1286
+        },
+        "absolute_drop_pr_auc": 0.156143396887783,
+        "relative_drop": 0.2873824997040825,
+        "bootstrap": {
+          "point_estimate": 0.156143396887783,
+          "ci_low": 0.13938455145024228,
+          "ci_high": 0.18829003821952633,
+          "n_resamples": 2000,
+          "valid_resamples": 2000,
+          "seed": 2026,
+          "block_steps": 24,
+          "ci_level": 0.95
+        }
+      }
+    },
+    "model_b": {
+      "model": "Model B",
+      "estimator": "logistic",
+      "role": "primary",
+      "validation": "3 time-ordered OOF folds via time_ordered_folds",
+      "feature_counts": {
+        "full": 35,
+        "ablated": 34,
+        "dropped": 1
+      },
+      "full": {
+        "pr_auc": 0.3417558006479408,
+        "roc_auc": 0.8592215835746828,
+        "rows": 110016,
+        "positives": 458
+      },
+      "loo": [
+        {
+          "removed_feature": "recipient_in_degree_24h",
+          "feature_count_full": 35,
+          "feature_count_ablated": 34,
+          "ablated": {
+            "pr_auc": 0.34226903187362606,
+            "roc_auc": 0.8598129036315912,
+            "rows": 110016,
+            "positives": 458
+          },
+          "absolute_drop_pr_auc": -0.0005132312256852511,
+          "relative_drop": -0.0015017483966978968,
+          "bootstrap": {
+            "point_estimate": -0.0005132312256852511,
+            "ci_low": -0.0011051716924990764,
+            "ci_high": -2.9507535816396352e-05,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_in_degree_total",
+          "feature_count_full": 35,
+          "feature_count_ablated": 34,
+          "ablated": {
+            "pr_auc": 0.3427915605186593,
+            "roc_auc": 0.8605674041888524,
+            "rows": 110016,
+            "positives": 458
+          },
+          "absolute_drop_pr_auc": -0.0010357598707184668,
+          "relative_drop": -0.0030307016552601346,
+          "bootstrap": {
+            "point_estimate": -0.0010357598707184668,
+            "ci_low": -0.0019175902790635397,
+            "ci_high": -0.0001520713516529542,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_in_degree_this_step",
+          "feature_count_full": 35,
+          "feature_count_ablated": 34,
+          "ablated": {
+            "pr_auc": 0.34135066241223916,
+            "roc_auc": 0.858795915242119,
+            "rows": 110016,
+            "positives": 458
+          },
+          "absolute_drop_pr_auc": 0.00040513823570165197,
+          "relative_drop": 0.0011854611829076296,
+          "bootstrap": {
+            "point_estimate": 0.00040513823570165197,
+            "ci_low": -0.00019980231004170892,
+            "ci_high": 0.0011366494489903766,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_distinct_senders_total",
+          "feature_count_full": 35,
+          "feature_count_ablated": 34,
+          "ablated": {
+            "pr_auc": 0.33994182080896285,
+            "roc_auc": 0.8565938354440643,
+            "rows": 110016,
+            "positives": 458
+          },
+          "absolute_drop_pr_auc": 0.0018139798389779638,
+          "relative_drop": 0.005307824579828075,
+          "bootstrap": {
+            "point_estimate": 0.0018139798389779638,
+            "ci_low": -0.001134076127955568,
+            "ci_high": 0.005010804140319699,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_age_steps",
+          "feature_count_full": 35,
+          "feature_count_ablated": 34,
+          "ablated": {
+            "pr_auc": 0.3214581198180538,
+            "roc_auc": 0.8368185430444571,
+            "rows": 110016,
+            "positives": 458
+          },
+          "absolute_drop_pr_auc": 0.020297680829887033,
+          "relative_drop": 0.059392352057826975,
+          "bootstrap": {
+            "point_estimate": 0.020297680829887033,
+            "ci_low": -0.001893446173333483,
+            "ci_high": 0.04048679886712515,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        },
+        {
+          "removed_feature": "recipient_burst_ratio",
+          "feature_count_full": 35,
+          "feature_count_ablated": 34,
+          "ablated": {
+            "pr_auc": 0.33550425221491453,
+            "roc_auc": 0.8513984058692048,
+            "rows": 110016,
+            "positives": 458
+          },
+          "absolute_drop_pr_auc": 0.006251548433026277,
+          "relative_drop": 0.01829244279445691,
+          "bootstrap": {
+            "point_estimate": 0.006251548433026277,
+            "ci_low": -0.0029239690659397274,
+            "ci_high": 0.015706728227177783,
+            "n_resamples": 2000,
+            "valid_resamples": 2000,
+            "seed": 2026,
+            "block_steps": 24,
+            "ci_level": 0.95
+          }
+        }
+      ],
+      "drop_all_six": {
+        "source": "docs/graph-ablation-raw.json",
+        "source_model": "model_b",
+        "source_estimator": "logistic",
+        "dropped_feature_count": 6,
+        "full": {
+          "pr_auc": 0.3417558006479408,
+          "roc_auc": 0.8592215835746828,
+          "rows": 110016,
+          "positives": 458
+        },
+        "ablated": {
+          "pr_auc": 0.31751746681366266,
+          "roc_auc": 0.841593386239316,
+          "rows": 110016,
+          "positives": 458
+        },
+        "absolute_drop_pr_auc": 0.024238333834278147,
+        "relative_drop": 0.0709229625022436,
+        "bootstrap": {
+          "point_estimate": 0.024238333834278147,
+          "ci_low": -0.0014992669737652002,
+          "ci_high": 0.047433665009578505,
+          "n_resamples": 2000,
+          "valid_resamples": 2000,
+          "seed": 2026,
+          "block_steps": 24,
+          "ci_level": 0.95
+        }
+      }
+    }
+  },
+  "limits": [
+    "LOO understates features that substitute for each other.",
+    "Model A validation has about 5 blocks so CIs are rough.",
+    "recipient_age_steps may proxy time.",
+    "validation only."
+  ]
+}
