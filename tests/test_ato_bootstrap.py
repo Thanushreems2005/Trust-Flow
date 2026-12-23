@@ -186,8 +186,12 @@ class AccountResampleTests(unittest.TestCase):
         for chosen_accounts, row_indices in draws:
             # Require one sampled account instance per unique account cluster.
             self.assertEqual(len(chosen_accounts), 3)
-            # Require the resampled row count to equal the original row count.
-            self.assertEqual(len(row_indices), len(accounts))
+            # Require the resampled row count to equal the sum of chosen account sizes.
+            expected_rows = int(
+                sum(int(np.sum(accounts == account)) for account in chosen_accounts.tolist())
+            )
+            # Compare the actual row count with the whole-account expected count.
+            self.assertEqual(len(row_indices), expected_rows)
             # Require every chosen account to come from the observed clusters.
             self.assertTrue(set(chosen_accounts.tolist()).issubset({3, 7, 9}))
             # Verify each account contributes all of its rows for each draw occurrence.
