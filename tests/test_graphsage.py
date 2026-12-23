@@ -4,6 +4,9 @@
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_graphsage -v
 # Used by: the A12a implementation in src/graphsage/graph_build.py, src/graphsage/sage_model.py, and src/graphsage/step_run_graphsage.py.
 
+# Use json to read frozen recorded feature-contract artifacts.
+import json
+
 # Use math for expected log1p feature values.
 import math
 
@@ -24,6 +27,130 @@ import pandas as pd
 
 # Use scipy.sparse to confirm the neighbor matrix is sparse.
 from scipy import sparse
+
+# Resolve frozen repository artifacts from this test file location.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+# Write tiny dev-only Model A feature layers and raw rows for merge-path regression tests.
+def _write_toy_dev_model_a_inputs(root):
+    # Read the frozen manifest column and layer definitions.
+    manifest = pd.read_csv(REPO_ROOT / 'data' / 'features' / 'model_a' / 'manifest.csv')
+    # Read the frozen graph-ablation 27-feature selection from dev_selection.
+    selected = json.loads(
+        (REPO_ROOT / 'models' / 'model_a' / 'dev_selection.json').read_text(encoding='utf-8')
+    )['features']
+    # Identify the frozen all-NaN training columns.
+    all_nan = {'amount_to_prior_median', 'rare_type_flag', 'off_hours_surprisal'}
+    # Create a temporary feature directory.
+    feature_dir = Path(root) / 'features'
+    feature_dir.mkdir(parents=True)
+    # Write the frozen manifest unchanged except for its temporary location.
+    manifest.to_csv(feature_dir / 'manifest.csv', index=False)
+    # Write one tiny layer CSV per manifest layer with two dev rows.
+    for layer, group in manifest.groupby('layer', sort=False):
+        # Start with aligned zero-based event keys.
+        data = {'event_sequence': [0, 1]}
+        # Add every manifest column for this layer.
+        for column in group['column'].tolist():
+            # Keep all-NaN columns all-NaN on train.
+            if column in all_nan:
+                # Use NaN for both toy rows.
+                data[column] = [np.nan, np.nan]
+            # Keep selected columns non-constant with two values.
+            elif column in selected:
+                # Use distinct numeric values.
+                data[column] = [1.0, 2.0]
+            # Keep dropped constant columns constant.
+            else:
+                # Use the same value on both rows.
+                data[column] = [0.0, 0.0]
+        # Write the toy layer table.
+        pd.DataFrame(data).to_csv(feature_dir / f'{layer}.csv', index=False)
+    # Write tiny dev-only raw rows with the real PaySim columns needed by load_dev_raw.
+    raw_path = Path(root) / 'raw_dev.csv'
+    # Use only train steps 1 and 2 and allowed Model A types.
+    pd.DataFrame(
+        {
+            'step': [1, 2],
+            'type': ['TRANSFER', 'CASH_OUT'],
+            'nameOrig': ['A', 'C'],
+            'nameDest': ['B', 'D'],
+            'amount': [10.0, 20.0],
+            'isFraud': [0, 1],
+        }
+    ).to_csv(raw_path, index=False)
+    # Return both temporary paths.
+    return feature_dir, raw_path
+
+
+# Cover the manifest/raw merge collision and exact frozen feature-column contract.
+class FeatureColumnContractTests(unittest.TestCase):
+    # Require loading dev rows to preserve the manifest amount feature name and derive both sets.
+    def test_dev_merge_preserves_amount_feature_column(self):
+        # Import the dev loader and feature-set derivation inside the test.
+        from src.graphsage.graph_build import derive_feature_sets, load_dev_model_a
+
+        # Build tiny temporary feature and raw inputs.
+        with tempfile.TemporaryDirectory() as tmp:
+            # Resolve the temporary Model A fixture.
+            feature_dir, raw_path = _write_toy_dev_model_a_inputs(tmp)
+            # Load the merged dev frame through the real loader path.
+            frame, feature_columns, _manifest = load_dev_model_a(feature_dir, raw_path)
+            # Reproduce the original failure by deriving features without any repaired frame.
+            features_27, features_21, removed_graph, _dropped = derive_feature_sets(
+                frame,
+                feature_columns,
+            )
+        # Require the manifest amount feature to survive the raw join without pandas suffixes.
+        self.assertIn('amount', frame.columns)
+        self.assertNotIn('amount_x', frame.columns)
+        self.assertNotIn('amount_y', frame.columns)
+        # Require the exact expected feature counts.
+        self.assertEqual(len(features_27), 27)
+        self.assertEqual(len(features_21), 21)
+        self.assertEqual(len(removed_graph), 6)
+
+    # Require derived 27- and 21-feature lists to match the recorded graph-ablation feature contract exactly.
+    def test_derived_feature_lists_match_graph_ablation_contract(self):
+        # Import the dev loader and feature-set derivation inside the test.
+        from src.graphsage.graph_build import derive_feature_sets, load_dev_model_a
+
+        # Read the recorded graph-ablation raw JSON counts and six removed graph features.
+        ablation = json.loads(
+            (REPO_ROOT / 'docs' / 'graph-ablation-raw.json').read_text(encoding='utf-8')
+        )
+        # Read the exact frozen 27-feature order used by the graph-ablation run.
+        recorded_full = json.loads(
+            (REPO_ROOT / 'models' / 'model_a' / 'dev_selection.json').read_text(encoding='utf-8')
+        )['features']
+        # Read the six graph features recorded in docs/graph-ablation-raw.json.
+        recorded_graph = list(ablation['graph_features'])
+        # Build the exact recorded ablated order by removing those six graph features.
+        recorded_ablated = [name for name in recorded_full if name not in set(recorded_graph)]
+        # Read the recorded full, ablated, and dropped feature counts.
+        counts = ablation['results']['model_a']['estimators']['xgboost']['feature_counts']
+        # Require the recorded counts to agree with the raw JSON graph-feature list and frozen full list.
+        self.assertEqual(counts['full'], len(recorded_full))
+        self.assertEqual(counts['ablated'], len(recorded_ablated))
+        self.assertEqual(counts['dropped'], len(recorded_graph))
+        # Build tiny temporary feature and raw inputs.
+        with tempfile.TemporaryDirectory() as tmp:
+            # Resolve the temporary Model A fixture.
+            feature_dir, raw_path = _write_toy_dev_model_a_inputs(tmp)
+            # Load the frame and manifest column order through the real loader path.
+            frame, feature_columns, _manifest = load_dev_model_a(feature_dir, raw_path)
+            # Derive the feature sets through the shared Model A selection and ablation helpers.
+            features_27, features_21, removed_graph, _dropped = derive_feature_sets(
+                frame,
+                feature_columns,
+            )
+        # Require exact ordered equality with the recorded full 27-feature list.
+        self.assertEqual(features_27, recorded_full)
+        # Require exact ordered equality with the recorded ablated 21-feature list.
+        self.assertEqual(features_21, recorded_ablated)
+        # Require exact ordered equality with the six graph features in docs/graph-ablation-raw.json.
+        self.assertEqual(removed_graph, recorded_graph)
 
 
 # Cover the test-step and time-safety guards plus graph-only node features.
