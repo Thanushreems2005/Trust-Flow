@@ -1,0 +1,141 @@
+{
+  "spec": "docs/ato-hybrid-control.md",
+  "generated_utc": "2026-12-25T04:38:52.624833+00:00",
+  "descriptive_only": true,
+  "runtime_seconds": 339.31263860000763,
+  "method": {
+    "oof_rows": 110016,
+    "positives": 458,
+    "ato_accounts": 61,
+    "folds": 3,
+    "logistic_threshold": 0.9896317955829664,
+    "if_alert_rule": "score >= q99 of each fold's training-fold anomaly scores",
+    "control_rule": "lowered logistic threshold matched to IF pooled alert volume per held-out scenario",
+    "scenario_usage": "grouping only; never a model input"
+  },
+  "gate_loso_reproduction": {
+    "passed": true,
+    "exact_match": true,
+    "scenarios_checked": 7,
+    "mismatches": [],
+    "source": "docs/ato-hybrid-raw.json"
+  },
+  "control_rows": [
+    {
+      "scenario": "ato_amount_deviation",
+      "scored_ato_accounts": 9,
+      "logistic_caught": 1,
+      "isolation_forest_caught": 3,
+      "control_caught": 5,
+      "volume_used": 1576,
+      "logistic_alert_volume": 320,
+      "if_alert_volume": 1576,
+      "control_threshold": 0.9417060820297287
+    },
+    {
+      "scenario": "ato_low_and_slow",
+      "scored_ato_accounts": 6,
+      "logistic_caught": 0,
+      "isolation_forest_caught": 3,
+      "control_caught": 0,
+      "volume_used": 1540,
+      "logistic_alert_volume": 432,
+      "if_alert_volume": 1540,
+      "control_threshold": 0.9559144939870086
+    },
+    {
+      "scenario": "ato_mixed",
+      "scored_ato_accounts": 10,
+      "logistic_caught": 10,
+      "isolation_forest_caught": 6,
+      "control_caught": 10,
+      "volume_used": 1560,
+      "logistic_alert_volume": 333,
+      "if_alert_volume": 1560,
+      "control_threshold": 0.9512772157378001
+    },
+    {
+      "scenario": "ato_off_hours",
+      "scored_ato_accounts": 8,
+      "logistic_caught": 1,
+      "isolation_forest_caught": 2,
+      "control_caught": 1,
+      "volume_used": 1515,
+      "logistic_alert_volume": 327,
+      "if_alert_volume": 1515,
+      "control_threshold": 0.9450757506227868
+    },
+    {
+      "scenario": "ato_transaction_type_deviation",
+      "scored_ato_accounts": 8,
+      "logistic_caught": 0,
+      "isolation_forest_caught": 3,
+      "control_caught": 4,
+      "volume_used": 1535,
+      "logistic_alert_volume": 250,
+      "if_alert_volume": 1535,
+      "control_threshold": 0.9332657145750287
+    },
+    {
+      "scenario": "ato_unfamiliar_recipient",
+      "scored_ato_accounts": 9,
+      "logistic_caught": 4,
+      "isolation_forest_caught": 4,
+      "control_caught": 6,
+      "volume_used": 1590,
+      "logistic_alert_volume": 382,
+      "if_alert_volume": 1590,
+      "control_threshold": 0.9556352204704591
+    },
+    {
+      "scenario": "ato_velocity_burst",
+      "scored_ato_accounts": 11,
+      "logistic_caught": 8,
+      "isolation_forest_caught": 7,
+      "control_caught": 9,
+      "volume_used": 1611,
+      "logistic_alert_volume": 334,
+      "if_alert_volume": 1611,
+      "control_threshold": 0.9493652461581055
+    }
+  ],
+  "totals": {
+    "scenarios": 7,
+    "scored_ato_accounts": 61,
+    "logistic_caught": 24,
+    "isolation_forest_caught": 28,
+    "control_caught": 35,
+    "volume_used": 10927
+  },
+  "hashes": {
+    "model_a_xgboost": {
+      "path": "models/model_a/final_xgboost.joblib",
+      "before": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "after": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "expected": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "unchanged": true
+    },
+    "model_b_logistic": {
+      "path": "models/model_b/final_logistic.joblib",
+      "before": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "after": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "expected": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "unchanged": true
+    },
+    "model_b_isolation_forest": {
+      "path": "models/model_b/if_final.joblib",
+      "before": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+      "after": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+      "expected": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+      "unchanged": true
+    }
+  },
+  "limits": [
+    "simulated data",
+    "dev OOF only; Model B test steps 1057-1560 are never scored",
+    "6-11 attacked accounts per scenario",
+    "counts unstable",
+    "descriptive only; no pass/fail rule",
+    "no test claim"
+  ]
+}
