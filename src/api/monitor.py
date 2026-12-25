@@ -140,6 +140,26 @@ class AlertMonitor:
         }
 
 
+# Build the separate Model B shadow monitor from the validated IF cut config.
+def build_shadow_monitor(if_cut_config):
+    # Require a mapping payload from configs/api_if_cut.json.
+    if not isinstance(if_cut_config, dict):
+        # Report the missing IF cut config mapping.
+        raise ValueError("IF cut config must be a mapping")
+    # Read the recorded validation sanity alert rate as the shadow baseline.
+    baseline = if_cut_config.get("validation_alert_rate")
+    # Fall back to the frozen alert fraction only when the sanity rate is zero.
+    if baseline is None or float(baseline) <= 0.0:
+        # Read the frozen alert fraction from the same config.
+        baseline = if_cut_config.get("alert_fraction")
+    # Require a baseline value before constructing the monitor.
+    if baseline is None:
+        # Report the missing baseline field.
+        raise ValueError("IF cut config missing validation_alert_rate and alert_fraction")
+    # Construct the shadow monitor with the config baseline.
+    return AlertMonitor(baseline)
+
+
 # Build one AlertMonitor per supported model from the validated monitor config.
 def build_monitors(monitor_config):
     # Require a model mapping in the validated config.

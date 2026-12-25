@@ -27,14 +27,18 @@ CREATE TABLE IF NOT EXISTS scored_events (
     scored_at TEXT NOT NULL,
     score REAL NOT NULL,
     tier TEXT NOT NULL,
-    flagged INTEGER NOT NULL
+    flagged INTEGER NOT NULL,
+    shadow_score REAL,
+    shadow_flag INTEGER
 )
 """
 
 # Insert one aggregate scored event without storing raw account IDs or input fields.
 INSERT_EVENT_SQL = """
-INSERT INTO scored_events (model, scored_at, score, tier, flagged)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO scored_events (
+    model, scored_at, score, tier, flagged, shadow_score, shadow_flag
+)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 """
 
 # Require a store object bound to one database path with startup schema creation.
@@ -57,7 +61,7 @@ class ScoreStore:
         # Return the configured connection to the caller.
         return connection
 
-    # Create the artifacts parent directory when needed and create the scored_events table.
+    # Create the artifacts parent directory when needed and create or migrate the scored_events table.
     def ensure_schema(self):
         # Create the database parent directory when it is missing.
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,13 +71,39 @@ class ScoreStore:
             with contextlib.closing(self._connect()) as connection:
                 # Create the scored_events table if it does not exist.
                 connection.execute(CREATE_TABLE_SQL)
-                # Commit the schema statement.
+                # Read existing columns so pre-A17 databases migrate safely.
+                columns = {
+                    row[1]
+                    for row in connection.execute("PRAGMA table_info(scored_events)")
+                }
+                # Add the shadow score column when an old table lacks it.
+                if "shadow_score" not in columns:
+                    # Append the nullable shadow score column.
+                    connection.execute(
+                        "ALTER TABLE scored_events ADD COLUMN shadow_score REAL"
+                    )
+                # Add the shadow flag column when an old table lacks it.
+                if "shadow_flag" not in columns:
+                    # Append the nullable shadow flag column.
+                    connection.execute(
+                        "ALTER TABLE scored_events ADD COLUMN shadow_flag INTEGER"
+                    )
+                # Commit the schema statements.
                 connection.commit()
         # Return None because schema creation has no payload.
         return None
 
     # Insert one scored-event aggregate row and return its auto-generated id.
-    def insert_scored_event(self, model, scored_at, score, tier, flagged):
+    def insert_scored_event(
+        self,
+        model,
+        scored_at,
+        score,
+        tier,
+        flagged,
+        shadow_score=None,
+        shadow_flag=None,
+    ):
         # Require a non-empty model key string.
         if not isinstance(model, str) or not model.strip():
             # Report the invalid model key.
@@ -98,6 +128,28 @@ class ScoreStore:
             raise ValueError("tier must be a non-empty string")
         # Store the flag as SQLite integer 0 or 1.
         flagged_value = 1 if bool(flagged) else 0
+        # Validate the optional shadow score when supplied.
+        if shadow_score is None:
+            # Keep NULL for Model A and old callers.
+            shadow_score_value = None
+        else:
+            # Reject boolean shadow score values before float conversion.
+            if isinstance(shadow_score, bool):
+                # Report the invalid shadow score type.
+                raise ValueError("shadow_score must be a finite number or None")
+            # Convert the shadow score to float for finite validation.
+            shadow_score_value = float(shadow_score)
+            # Require a finite shadow score value.
+            if not math.isfinite(shadow_score_value):
+                # Report the non-finite shadow score.
+                raise ValueError("shadow_score must be a finite number or None")
+        # Validate the optional shadow flag when supplied.
+        if shadow_flag is None:
+            # Keep NULL for Model A and old callers.
+            shadow_flag_value = None
+        else:
+            # Store the shadow flag as SQLite integer 0 or 1.
+            shadow_flag_value = 1 if bool(shadow_flag) else 0
         # Serialize the write with other store operations.
         with self._lock:
             # Always close the short-lived connection after the insert.
@@ -111,6 +163,8 @@ class ScoreStore:
                         score_value,
                         tier.strip().upper(),
                         flagged_value,
+                        shadow_score_value,
+                        shadow_flag_value,
                     ),
                 )
                 # Commit the inserted row before reading the generated id.

@@ -1,0 +1,17 @@
+{
+  "model": "b",
+  "model_name": "isolation_forest",
+  "percentile": 99.8,
+  "alert_fraction": 0.002,
+  "if_cut": 0.580064613153502,
+  "history_steps": "1-720",
+  "history_rows": 319680,
+  "history_alert_volume": 640,
+  "history_alert_rate": 0.002002002002002002,
+  "validation_steps": "721-1056",
+  "validation_rows": 146690,
+  "validation_alert_volume": 1528,
+  "validation_alert_rate": 0.010416524643806668,
+  "source_window": "Model B IF history steps 1-720",
+  "approximation_note": "Fixed-cut approximation of A16's per-fold training quantile rule; not a policy-study result."
+}
