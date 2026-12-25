@@ -204,7 +204,7 @@ class GuardAndGateTests(unittest.TestCase):
     def test_gate1_validates_pr_auc_counts_and_threshold(self):
         # Build binary toy labels with two positives and two negatives.
         labels = np.asarray([0, 0, 1, 1], dtype=np.int64)
-        # Build toy scores whose average precision is exactly 0.5.
+        # Build toy scores whose average precision is exactly seven-twelfths.
         scores = np.asarray([0.1, 0.9, 0.8, 0.2], dtype=np.float64)
         # Place all toy rows in dev-only OOF steps.
         steps = np.asarray([803, 804, 805, 806], dtype=np.int64)
@@ -213,7 +213,7 @@ class GuardAndGateTests(unittest.TestCase):
             labels,
             scores,
             steps,
-            recorded_pr_auc=0.5,
+            recorded_pr_auc=7.0 / 12.0,
             expected_rows=4,
             expected_positives=2,
             expected_steps=(803, 806),
@@ -233,7 +233,7 @@ class GuardAndGateTests(unittest.TestCase):
                 labels,
                 scores,
                 steps,
-                recorded_pr_auc=0.5,
+                recorded_pr_auc=7.0 / 12.0,
                 expected_rows=5,
                 expected_positives=2,
                 expected_steps=(803, 806),
@@ -388,8 +388,8 @@ class StudyHelperTests(unittest.TestCase):
         scenarios = np.asarray(["ato_mixed", "ato_mixed", "ato_off_hours", "ato_mixed"])
         # Logistic alerts account 1 for mixed and account 3 for off-hours.
         logistic_alerts = np.asarray([True, False, True, False])
-        # IF alerts account 2 for mixed but not account 1 for the negative row.
-        if_alerts = np.asarray([False, True, False, True])
+        # IF alerts account 2 for mixed and leaves the negative row unalerted.
+        if_alerts = np.asarray([False, True, False, False])
         # Evaluate only the held-out mixed scenario.
         result = loso_scenario_counts(
             labels,
