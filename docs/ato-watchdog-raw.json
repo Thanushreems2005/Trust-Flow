@@ -1,0 +1,513 @@
+{
+  "spec": "docs/ato-watchdog.md",
+  "generated_utc": "2026-12-25T06:01:00.448942+00:00",
+  "descriptive_only": true,
+  "runtime_seconds": 550.285126099945,
+  "method": {
+    "oof_rows": 110016,
+    "positives": 458,
+    "ato_accounts": 61,
+    "folds": 3,
+    "logistic_threshold": 0.9896317955829664,
+    "if_params": {
+      "max_samples": 2048,
+      "n_estimators": 300
+    },
+    "if_features": 35,
+    "if_alert_grid": "q99, q99.5, q99.8, q99.9 on each fold's training-fold anomaly scores",
+    "target_if_alert_rate": 0.003,
+    "selection_rule": "closest pooled IF actual alert rate over the 3 scored folds to 0.30% of events; chosen by volume only, never by accounts caught",
+    "matched_volume_control_rule": "lowered logistic threshold matched to union pooled alert volume",
+    "scenario_usage": "grouping only; never a model input"
+  },
+  "gate_1_logistic_oof": {
+    "recorded_pr_auc": 0.3417558006479408,
+    "recomputed_pr_auc": 0.3417558006479408,
+    "abs_diff": 0.0,
+    "tolerance": 0.001,
+    "passed": true,
+    "rows": 110016,
+    "positives": 458,
+    "steps": [
+      803,
+      1056
+    ],
+    "threshold": 0.9896317955829664,
+    "threshold_tp": 150,
+    "threshold_fp": 150
+  },
+  "gate_2_q99_reference": {
+    "passed": true,
+    "exact_match": true,
+    "if_accounts_caught": 27,
+    "expected_if_accounts_caught": 27,
+    "if_alert_volume": 1524,
+    "expected_if_alert_volume": 1524,
+    "union_accounts_caught": 39,
+    "expected_union_accounts_caught": 39,
+    "union_alert_volume": 1712,
+    "expected_union_alert_volume": 1712,
+    "loso_scenarios_checked": 7,
+    "loso_exact_match": true,
+    "mismatches": []
+  },
+  "chosen_level": "q99.8",
+  "selection": {
+    "level": "q99.8",
+    "pooled_if_alert_rate": 0.002872309482257126,
+    "pooled_if_alert_volume": 316,
+    "target_if_alert_rate": 0.003,
+    "abs_diff": 0.00012769051774287393,
+    "rule": "closest pooled IF actual alert rate to 0.30% of events; volume only"
+  },
+  "grid_levels": [
+    {
+      "level": "q99",
+      "threshold_fraction": 0.01,
+      "fold_training_thresholds": [
+        {
+          "fold_id": 1,
+          "threshold": 0.5481282692497729
+        },
+        {
+          "fold_id": 2,
+          "threshold": 0.5459589341703782
+        },
+        {
+          "fold_id": 3,
+          "threshold": 0.5454692214602487
+        }
+      ],
+      "pooled_if_alert_rate": 0.013852530541012216,
+      "pooled_if_alert_volume": 1524,
+      "logistic_accounts_caught": 28,
+      "if_accounts_caught": 27,
+      "if_only_extra_accounts": 11,
+      "union_accounts_caught": 39,
+      "union_event_precision": 0.09521028037383178,
+      "union_alert_volume": 1712,
+      "union_alert_rate": 0.015561372891215824,
+      "matched_volume_control_accounts_caught": 41,
+      "matched_volume_control_threshold": 0.9392234763130646,
+      "matched_volume_control_alert_volume": 1712,
+      "loso_rows": [
+        {
+          "scenario": "ato_amount_deviation",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 3,
+          "control_caught": 5,
+          "union_caught": 3,
+          "volume_used": 1794
+        },
+        {
+          "scenario": "ato_low_and_slow",
+          "scored_ato_accounts": 6,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 3,
+          "control_caught": 0,
+          "union_caught": 3,
+          "volume_used": 1858
+        },
+        {
+          "scenario": "ato_mixed",
+          "scored_ato_accounts": 10,
+          "logistic_caught": 10,
+          "isolation_forest_caught": 6,
+          "control_caught": 10,
+          "union_caught": 10,
+          "volume_used": 1798
+        },
+        {
+          "scenario": "ato_off_hours",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 2,
+          "control_caught": 2,
+          "union_caught": 3,
+          "volume_used": 1719
+        },
+        {
+          "scenario": "ato_transaction_type_deviation",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 3,
+          "control_caught": 4,
+          "union_caught": 3,
+          "volume_used": 1696
+        },
+        {
+          "scenario": "ato_unfamiliar_recipient",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 4,
+          "isolation_forest_caught": 4,
+          "control_caught": 6,
+          "union_caught": 5,
+          "volume_used": 1858
+        },
+        {
+          "scenario": "ato_velocity_burst",
+          "scored_ato_accounts": 11,
+          "logistic_caught": 8,
+          "isolation_forest_caught": 7,
+          "control_caught": 9,
+          "union_caught": 9,
+          "volume_used": 1840
+        }
+      ],
+      "loso_totals": {
+        "scenarios": 7,
+        "scored_ato_accounts": 61,
+        "logistic_caught": 24,
+        "isolation_forest_caught": 28,
+        "control_caught": 36,
+        "volume_used": 12563,
+        "union_caught": 36
+      }
+    },
+    {
+      "level": "q99.5",
+      "threshold_fraction": 0.005,
+      "fold_training_thresholds": [
+        {
+          "fold_id": 1,
+          "threshold": 0.5654992370956426
+        },
+        {
+          "fold_id": 2,
+          "threshold": 0.5627599295220218
+        },
+        {
+          "fold_id": 3,
+          "threshold": 0.5618212518125488
+        }
+      ],
+      "pooled_if_alert_rate": 0.0071171465968586384,
+      "pooled_if_alert_volume": 783,
+      "logistic_accounts_caught": 28,
+      "if_accounts_caught": 22,
+      "if_only_extra_accounts": 6,
+      "union_accounts_caught": 34,
+      "union_event_precision": 0.15995975855130784,
+      "union_alert_volume": 994,
+      "union_alert_rate": 0.009035049447353113,
+      "matched_volume_control_accounts_caught": 35,
+      "matched_volume_control_threshold": 0.9633438136049932,
+      "matched_volume_control_alert_volume": 994,
+      "loso_rows": [
+        {
+          "scenario": "ato_amount_deviation",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 2,
+          "control_caught": 4,
+          "union_caught": 2,
+          "volume_used": 1019
+        },
+        {
+          "scenario": "ato_low_and_slow",
+          "scored_ato_accounts": 6,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 0,
+          "control_caught": 0,
+          "union_caught": 0,
+          "volume_used": 1136
+        },
+        {
+          "scenario": "ato_mixed",
+          "scored_ato_accounts": 10,
+          "logistic_caught": 10,
+          "isolation_forest_caught": 6,
+          "control_caught": 10,
+          "union_caught": 10,
+          "volume_used": 1050
+        },
+        {
+          "scenario": "ato_off_hours",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 2,
+          "control_caught": 1,
+          "union_caught": 3,
+          "volume_used": 1011
+        },
+        {
+          "scenario": "ato_transaction_type_deviation",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 1,
+          "control_caught": 3,
+          "union_caught": 1,
+          "volume_used": 971
+        },
+        {
+          "scenario": "ato_unfamiliar_recipient",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 4,
+          "isolation_forest_caught": 3,
+          "control_caught": 4,
+          "union_caught": 4,
+          "volume_used": 1112
+        },
+        {
+          "scenario": "ato_velocity_burst",
+          "scored_ato_accounts": 11,
+          "logistic_caught": 8,
+          "isolation_forest_caught": 6,
+          "control_caught": 9,
+          "union_caught": 8,
+          "volume_used": 1048
+        }
+      ],
+      "loso_totals": {
+        "scenarios": 7,
+        "scored_ato_accounts": 61,
+        "logistic_caught": 24,
+        "isolation_forest_caught": 20,
+        "control_caught": 31,
+        "volume_used": 7347,
+        "union_caught": 28
+      }
+    },
+    {
+      "level": "q99.8",
+      "threshold_fraction": 0.002,
+      "fold_training_thresholds": [
+        {
+          "fold_id": 1,
+          "threshold": 0.5867390870515721
+        },
+        {
+          "fold_id": 2,
+          "threshold": 0.5815638327559065
+        },
+        {
+          "fold_id": 3,
+          "threshold": 0.5820002120605238
+        }
+      ],
+      "pooled_if_alert_rate": 0.002872309482257126,
+      "pooled_if_alert_volume": 316,
+      "logistic_accounts_caught": 28,
+      "if_accounts_caught": 17,
+      "if_only_extra_accounts": 3,
+      "union_accounts_caught": 31,
+      "union_event_precision": 0.283363802559415,
+      "union_alert_volume": 547,
+      "union_alert_rate": 0.004972004072134962,
+      "matched_volume_control_accounts_caught": 31,
+      "matched_volume_control_threshold": 0.9791315557395694,
+      "matched_volume_control_alert_volume": 547,
+      "loso_rows": [
+        {
+          "scenario": "ato_amount_deviation",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 2,
+          "control_caught": 3,
+          "union_caught": 2,
+          "volume_used": 582
+        },
+        {
+          "scenario": "ato_low_and_slow",
+          "scored_ato_accounts": 6,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 0,
+          "control_caught": 0,
+          "union_caught": 0,
+          "volume_used": 675
+        },
+        {
+          "scenario": "ato_mixed",
+          "scored_ato_accounts": 10,
+          "logistic_caught": 10,
+          "isolation_forest_caught": 3,
+          "control_caught": 10,
+          "union_caught": 10,
+          "volume_used": 598
+        },
+        {
+          "scenario": "ato_off_hours",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 1,
+          "control_caught": 1,
+          "union_caught": 2,
+          "volume_used": 573
+        },
+        {
+          "scenario": "ato_transaction_type_deviation",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 1,
+          "control_caught": 1,
+          "union_caught": 1,
+          "volume_used": 502
+        },
+        {
+          "scenario": "ato_unfamiliar_recipient",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 4,
+          "isolation_forest_caught": 3,
+          "control_caught": 4,
+          "union_caught": 4,
+          "volume_used": 650
+        },
+        {
+          "scenario": "ato_velocity_burst",
+          "scored_ato_accounts": 11,
+          "logistic_caught": 8,
+          "isolation_forest_caught": 6,
+          "control_caught": 9,
+          "union_caught": 8,
+          "volume_used": 594
+        }
+      ],
+      "loso_totals": {
+        "scenarios": 7,
+        "scored_ato_accounts": 61,
+        "logistic_caught": 24,
+        "isolation_forest_caught": 16,
+        "control_caught": 28,
+        "volume_used": 4174,
+        "union_caught": 27
+      }
+    },
+    {
+      "level": "q99.9",
+      "threshold_fraction": 0.001,
+      "fold_training_thresholds": [
+        {
+          "fold_id": 1,
+          "threshold": 0.6068738331322875
+        },
+        {
+          "fold_id": 2,
+          "threshold": 0.5996776315772622
+        },
+        {
+          "fold_id": 3,
+          "threshold": 0.5994535410783771
+        }
+      ],
+      "pooled_if_alert_rate": 0.0011907358929610238,
+      "pooled_if_alert_volume": 131,
+      "logistic_accounts_caught": 28,
+      "if_accounts_caught": 14,
+      "if_only_extra_accounts": 2,
+      "union_accounts_caught": 30,
+      "union_event_precision": 0.4046997389033943,
+      "union_alert_volume": 383,
+      "union_alert_rate": 0.0034813118091913905,
+      "matched_volume_control_accounts_caught": 28,
+      "matched_volume_control_threshold": 0.9863395670493671,
+      "matched_volume_control_alert_volume": 383,
+      "loso_rows": [
+        {
+          "scenario": "ato_amount_deviation",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 1,
+          "control_caught": 3,
+          "union_caught": 2,
+          "volume_used": 413
+        },
+        {
+          "scenario": "ato_low_and_slow",
+          "scored_ato_accounts": 6,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 0,
+          "control_caught": 0,
+          "union_caught": 0,
+          "volume_used": 522
+        },
+        {
+          "scenario": "ato_mixed",
+          "scored_ato_accounts": 10,
+          "logistic_caught": 10,
+          "isolation_forest_caught": 3,
+          "control_caught": 10,
+          "union_caught": 10,
+          "volume_used": 430
+        },
+        {
+          "scenario": "ato_off_hours",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 1,
+          "isolation_forest_caught": 0,
+          "control_caught": 1,
+          "union_caught": 1,
+          "volume_used": 409
+        },
+        {
+          "scenario": "ato_transaction_type_deviation",
+          "scored_ato_accounts": 8,
+          "logistic_caught": 0,
+          "isolation_forest_caught": 1,
+          "control_caught": 0,
+          "union_caught": 1,
+          "volume_used": 342
+        },
+        {
+          "scenario": "ato_unfamiliar_recipient",
+          "scored_ato_accounts": 9,
+          "logistic_caught": 4,
+          "isolation_forest_caught": 2,
+          "control_caught": 4,
+          "union_caught": 4,
+          "volume_used": 492
+        },
+        {
+          "scenario": "ato_velocity_burst",
+          "scored_ato_accounts": 11,
+          "logistic_caught": 8,
+          "isolation_forest_caught": 6,
+          "control_caught": 8,
+          "union_caught": 8,
+          "volume_used": 450
+        }
+      ],
+      "loso_totals": {
+        "scenarios": 7,
+        "scored_ato_accounts": 61,
+        "logistic_caught": 24,
+        "isolation_forest_caught": 13,
+        "control_caught": 26,
+        "volume_used": 3058,
+        "union_caught": 26
+      }
+    }
+  ],
+  "hashes": {
+    "model_a_xgboost": {
+      "path": "models/model_a/final_xgboost.joblib",
+      "before": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "after": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "expected": "cdd16fedef2e7b9e076f8dd43949b35060650598877a5b0a6163b22490973c09",
+      "unchanged": true
+    },
+    "model_b_logistic": {
+      "path": "models/model_b/final_logistic.joblib",
+      "before": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "after": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "expected": "617e70bfefc00608f0ceef8362cbd78b7842ebe22077d65c82ae2623d59175f2",
+      "unchanged": true
+    },
+    "model_b_isolation_forest": {
+      "path": "models/model_b/if_final.joblib",
+      "before": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+      "after": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+      "expected": "d5665e697fe31cbc2cb7d33c39697ad532b34bd5d3d1b24e8022c2f93c98762d",
+      "unchanged": true
+    }
+  },
+  "limits": [
+    "simulated data",
+    "dev OOF only; Model B test steps 1057-1560 are never scored",
+    "6-11 attacked accounts per scenario",
+    "counts unstable",
+    "descriptive only; no pass/fail rule",
+    "grid fixed in advance",
+    "no test claim"
+  ]
+}
