@@ -80,8 +80,25 @@ path, and the anomaly score is `-score_samples`. `would_alert` is
 fixed cut is the 99.8th percentile (`alert_fraction=0.002`) of frozen IF
 scores on the history rows IF was fit on (steps `1-720`), and it is a
 fixed-cut approximation of A16's per-fold training quantile rule, not a
-policy-study result. The validation-window alert rate in the config is a
-sanity number only and is never used to select the cut.
+policy-study result.
+
+### Alert rate
+
+The cut is the 99.8th percentile of IF scores on the rows the IF was fit on
+(history, steps `1-720`). The alert rate on those rows is 0.2%. Those rows are
+in-sample for the IF, so they score less anomalous than new rows. On the dev
+validation window (steps `721-1056`) the same cut fires on 1.04% (1,528 of
+146,690).
+
+A16 studied a per-fold training cut with a pooled rate of about 0.29%. The API
+cut fires at roughly 3.6x that volume. The A16 no-gain result was measured at
+the lower volume.
+
+The shadow monitor baseline is the validation rate 1.04%. It is a reference
+level for the monitor. It is never used to choose the cut.
+
+Shadow mode has no effect on tier, flag or reasons, so the higher volume
+changes no decision.
 
 The logistic `score`, `threshold`, `flagged`, `tier`, and `top3_reasons` come
 from the logistic model only; the IF watchdog never changes them. Each Model B
