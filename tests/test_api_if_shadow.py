@@ -887,6 +887,19 @@ class ApiShadowTests(unittest.TestCase):
         # Require the limits section wording.
         self.assertIn("limits", docs_text)
 
+    # Require docs/api.md to state the IF shadow alert rates and volume ratio.
+    def test_docs_states_if_shadow_alert_rates(self):
+        # Read the API docs text without case folding so percent strings match exactly.
+        docs_text = (REPO_ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+        # Require the history in-sample alert rate wording.
+        self.assertIn("0.2%", docs_text)
+        # Require the validation alert rate wording.
+        self.assertIn("1.04%", docs_text)
+        # Require the in-sample explanation wording.
+        self.assertIn("in-sample", docs_text)
+        # Require the A16 volume ratio wording.
+        self.assertIn("3.6", docs_text)
+
 
 # Run the unittest module directly when invoked as a script.
 if __name__ == "__main__":
