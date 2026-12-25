@@ -445,8 +445,8 @@ class BootstrapTests(unittest.TestCase):
         steps = np.repeat(np.arange(35, 40, dtype=int), 4)
         # Give each step two negative labels followed by two positive labels.
         y_true = np.tile(np.array([0, 0, 1, 1], dtype=int), 5)
-        # Build a weaker score vector where positives are mildly higher than negatives.
-        scores_weak = np.tile(np.array([0.10, 0.30, 0.55, 0.70], dtype=float), 5)
+        # Build a weaker score vector with one positive ranked below one negative in each step.
+        scores_weak = np.tile(np.array([0.10, 0.70, 0.40, 0.80], dtype=float), 5)
         # Build a stronger score vector where positives are clearly higher.
         scores_strong = np.tile(np.array([0.05, 0.20, 0.80, 0.95], dtype=float), 5)
         # Run the paired whole-step bootstrap with a small toy draw count.
