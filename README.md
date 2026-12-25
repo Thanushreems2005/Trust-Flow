@@ -1,22 +1,24 @@
 # TrustFlow: Graph-Enhanced Fraud Detection Using Behavioural Analytics
- 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)
+
+![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)
 ![Status](https://img.shields.io/badge/Project-Backend%20complete-green)
 ![Domain](https://img.shields.io/badge/Domain-Financial%20Fraud%20Detection-green)
 ![Models](https://img.shields.io/badge/Models-XGBoost%20%7C%20Logistic%20%7C%20Isolation%20Forest-informational)
 ![API](https://img.shields.io/badge/API-FastAPI-009688)
 ![Streaming](https://img.shields.io/badge/Streaming-Kafka-black)
- 
+
 **TrustFlow** is a fraud detection system that scores payment transactions using three kinds of evidence: the transaction itself, how the account has behaved over time, and the network of accounts around the recipient. It combines data analysis, graph features, machine learning, streaming, explanations, a tiered decision policy and a REST scoring service. It also ships a set of audits that state where the results can and cannot be trusted.
- 
+
 > **Read this first.** The headline numbers come from **simulated** data (PaySim and a synthetic account-takeover generator). They show the method works under controlled conditions, not that it will work on real traffic. The one real-data check (IEEE-CIS) is much weaker. See [Limitations](#22-limitations).
- 
+
+**Start with [`docs/data-guide.md`](docs/data-guide.md).** Model results are in [`docs/model-results.md`](docs/model-results.md). The earlier synthetic v1 pipeline was retired and replaced by `synthetic_ato`. Its history and recovery steps are in [`docs/synthetic-v1-baseline.md`](docs/synthetic-v1-baseline.md) and git tag `synthetic-v1-baseline`. A shorter folder guide is in [`PROJECT_STRUCTURE.md`](PROJECT_STRUCTURE.md).
+
 > **Project status:** The backend is complete: models, features, streaming, explanations, policy tiers, API, monitor and audits. Not built: authentication, persistent feature state, multi-partition Kafka and real-data validation. The front end is outside this repository's backend scope.
- 
+
 ------------------------------------------------------------------------
- 
+
 ## Table of Contents
- 
+
 1. [Project Overview](#1-project-overview)
 2. [Problem Statement](#2-problem-statement)
 3. [Project Objectives](#3-project-objectives)
@@ -44,44 +46,44 @@
 25. [License](#25-license)
 26. [Support](#26-support)
 27. [Changelog](#27-changelog)
- 
+
 ------------------------------------------------------------------------
- 
+
 ## 1. Project Overview
- 
+
 Financial fraud often involves several accounts, repeated transfers and unusual behaviour. A transaction can look legitimate on its own while the relationships and history around it show something is wrong.
- 
+
 TrustFlow tackles two fraud problems, with one model for each:
- 
+
 | | Model A: recipient risk | Model B: account takeover (ATO) |
 | --- | --- | --- |
 | Question | Is this transfer or cash-out going to a fraudulent recipient? | Has this account been taken over? |
 | Data | PaySim (TRANSFER and CASH_OUT rows) | Synthetic ATO generator built on PaySim histories |
 | Final model | XGBoost | Logistic regression (C = 0.1) |
 | Features | 27 (21 non-graph plus 6 graph) | 35 (all four layers) |
- 
+
 Transactions are also represented as a graph:
- 
+
 - **Nodes** are financial accounts.
 - **Edges** are transactions between accounts.
 - **Edge direction** is the direction money moves.
 - **Edge attributes** hold amount, type, time step and fraud label.
- 
+
 ## 2. Problem Statement
- 
+
 Traditional fraud systems judge each transaction alone, using fixed rules. That makes it hard to catch:
- 
+
 - Multiple accounts working together.
 - Unusual transaction relationships.
 - Rapid movement of money between accounts.
 - Accounts receiving funds from many different senders.
 - Suspicious transaction sequences.
 - Sudden changes in how an account normally behaves (account takeover).
- 
+
 A system that only sees the current transaction cannot see these. It needs account history and network context, and it also needs to explain its decisions and tell its operators when it stops being reliable.
- 
+
 ## 3. Project Objectives
- 
+
 1. Analyse financial transaction data.
 2. Build a directed, weighted transaction graph.
 3. Engineer transaction, velocity, behavioural and graph features.
@@ -91,9 +93,9 @@ A system that only sees the current transaction cannot see these. It needs accou
 7. Turn scores into actions (allow, verify, hold) with a tested policy.
 8. Serve scores in real time through a streaming pipeline and an API.
 9. Monitor alert volume and audit the models for leakage, drift and shortcuts.
- 
+
 ## 4. How TrustFlow Works
- 
+
 ```mermaid
 flowchart LR
     A[Transactions] --> K[Kafka topic]
@@ -108,7 +110,7 @@ flowchart LR
     API --> DB[(SQLite alert log)]
     API --> M[Alert-rate monitor]
 ```
- 
+
 | Stage | Description |
 | --- | --- |
 | Data loading | Loads PaySim, synthetic ATO and IEEE-CIS records |
@@ -122,26 +124,26 @@ flowchart LR
 | Serving | Kafka stream and FastAPI scoring service |
 | Monitoring | Rolling alert-rate monitor with a fallback flag |
 | Auditing | Leakage, drift, shortcut, ablation and bootstrap studies |
- 
+
 **Feature layers**
- 
+
 | Layer | Name | Examples |
 | --- | --- | --- |
 | M1 | Transaction | Amount, type, hour of day |
 | M2 | Velocity | Counts and amounts over recent windows |
 | M3 | Behaviour | Deviation from the account's own history |
 | M4 | Graph | Recipient in-degree (24 h, total, this step), distinct senders, recipient age, burst ratio |
- 
+
 ## 5. Datasets
- 
+
 | Dataset | Used for | Notes |
 | --- | --- | --- |
 | **PaySim** (6,362,620 rows) | Model A | Uses the 2,770,409 TRANSFER and CASH_OUT rows. Train steps 1 to 500, validation 501 to 620, test 621 to 743 |
 | **Synthetic ATO** (675,816 rows) | Model B | Seven attack scenarios. History 1 to 720, development 721 to 1056, test 1057 to 1560 |
 | **IEEE-CIS** | Real-data sanity check | Card-not-present fraud. Graph built from recipient email domain only |
- 
+
 PaySim columns used:
- 
+
 | Column | Description |
 | --- | --- |
 | `step` | Time step of the transaction |
@@ -151,13 +153,22 @@ PaySim columns used:
 | `oldbalanceOrg`, `newbalanceOrig`, `oldbalanceDest`, `newbalanceDest` | Balances before and after. **Never used as features** |
 | `isFraud` | Fraud label |
 | `isFlaggedFraud` | Existing system flag |
- 
-**Data is not in this repository.** PaySim is on [Kaggle](https://www.kaggle.com/datasets/ealaxi/paysim1). IEEE-CIS is also on Kaggle under its own licence and is not redistributed. The synthetic ATO set is generated by code in this repo.
- 
+
+**Data is not in this repository.** `data/` is gitignored, so a fresh clone has no datasets.
+
+| Model | Dataset | Location | Source |
+| --- | --- | --- | --- |
+| A: recipient risk | PaySim | `data/raw/PS_20174392719_1491204439457_log.csv` | [PaySim on Kaggle](https://www.kaggle.com/datasets/ealaxi/paysim1). Public simulator, not generated by TrustFlow |
+| B: account takeover | `synthetic_ato` | `data/synthetic_ato/` | Generated by this repo: normal histories, customer profiles, ATO attacks, lookalikes and background activity |
+
+TrustFlow generates only **one** synthetic dataset, `synthetic_ato`. `normal_account_histories.csv` and `customer_profiles.csv` are parts of Model B's data, not a separate dataset. IEEE-CIS is also on Kaggle under its own licence and is not redistributed.
+
+**Data-layer validation.** The generator is seeded and reproducible. Seed 2026 passes checks A1 to A14. Seed 2027 passes all checks. Seed 2028 fails check A8 only, on the `ato_low_and_slow` scenario. That failure is accepted and recorded in `docs/synthetic-ato-baseline.md`.
+
 **Leakage rules.** Balance columns, label columns and raw account IDs are never model inputs. The ATO scenario label is used only to group results.
- 
+
 ## 6. Technology Stack
- 
+
 | Technology | Purpose |
 | --- | --- |
 | Python | Main language |
@@ -173,172 +184,235 @@ PaySim columns used:
 | SQLite | Alert log |
 | Docker | Packaging (build not yet tested) |
 | Git and GitHub | Version control |
- 
+
 ## 7. Project Structure
- 
+
 ```text
 TrustFlow/
 ├── src/
-│   ├── data/         data loading and transaction analysis
-│   ├── graph/        graph builder and graph analysis
-│   ├── features/     feature layers M1 to M4
-│   ├── models/       training, baselines, Isolation Forest, SHAP
-│   ├── streaming/    Kafka producer, consumer, streaming features
-│   ├── policy/       tier assignment and policy studies
-│   ├── audits/       trust audits, bootstrap, hybrid and watchdog studies
-│   ├── graphsage/    GraphSAGE experiment
-│   └── api/          FastAPI service, monitor, SQLite store
-├── configs/          fixed HOLD cuts, monitor band, shadow cut
-├── docs/             one write-up and raw JSON per study, plus api.md
-├── tests/            unit and integration tests
-├── data/             not committed
-├── models/           frozen models, not committed
-├── requirements.txt
+│   ├── data/
+│   │   ├── paysim/            PaySim loading (Model A)
+│   │   └── synthetic_ato/     ATO data generator and validators (Model B)
+│   ├── feature_engineering/   feature layers M1 to M4
+│   ├── graph/                 graph building and analysis
+│   ├── models/                training, baselines, Isolation Forest
+│   ├── explainability/        SHAP explanations
+│   ├── policy/                tier assignment and policy studies
+│   ├── simulation/            simulation support
+│   ├── streaming/             Kafka producer, consumer, streaming features
+│   ├── ablation/              graph ablation and leave-one-out
+│   ├── backtest/              rolling backtest
+│   ├── graphsage/             GraphSAGE experiment
+│   ├── audits/                trust audits, bootstrap, hybrid and watchdog studies
+│   └── api/                   FastAPI service, monitor, SQLite store
+├── configs/                   fixed HOLD cuts, monitor band, shadow cut
+├── docker/                    Docker compose setup
+├── docs/                      one write-up and raw JSON per study, plus api.md
+├── tests/                     unit and integration tests
+├── data/                      local datasets (gitignored)
+├── models/                    frozen models (not committed)
+├── PROJECT_STRUCTURE.md
 ├── Dockerfile
+├── requirements.txt
 └── README.md
 ```
- 
-<!-- VERIFY: compare this tree with the real folders before publishing -->
- 
+
 **Main modules**
- 
-- `src/data/consolidated/transaction_analysis.py`: amount distributions, fraud versus non-fraud comparisons, type analysis, balance checks.
-- `src/graph/graph_builder.py`: converts transactions into a directed multigraph.
-- `src/graph/graph_analysis.py`: degree, centrality, connected components and weighted metrics.
+
+- `src/data/paysim/` and `src/data/synthetic_ato/`: data loading, the seeded ATO generator, and validators.
+- `src/feature_engineering/`: the four feature layers.
+- `src/models/`: training and baselines. Frozen models are written to `models/`.
 - `src/api/`: the scoring service (`app.py`, `scoring.py`, `monitor.py`, `store.py`, `model_loader.py`).
-- `src/audits/`: the audit and study runners, each named `step_run_*.py`.
- 
+- `src/audits/`, `src/ablation/`, `src/backtest/`, `src/graphsage/`: the research studies. Each runner is named `step_run_*.py`.
+
 ## 8. Implemented Features
- 
+
 ### Transaction analysis
-- Amount statistics and percentiles.
-- Fraud versus non-fraud comparison.
-- Transaction-type and balance-consistency analysis.
- 
-### Graph construction and analysis
-- Directed multigraph with amount, type, step and label on each edge.
-- In-degree, out-degree, centrality, weakly connected components, weighted amounts.
- 
+- Overall transaction amount statistics.
+- Mean, median, minimum and maximum transaction amounts, and amount percentiles.
+- Fraud versus non-fraud transaction comparisons.
+- Transaction-type analysis.
+- Balance consistency analysis.
+- Zero-value transaction analysis.
+
+### Transaction graph construction
+- Account nodes.
+- Directed transaction edges.
+- Multigraph support for multiple transactions between the same accounts.
+- Transaction amount, type, time step and fraud label stored as edge attributes.
+
+### Graph analysis
+
+| Feature | Purpose |
+| --- | --- |
+| In-degree | Counts incoming transactions |
+| Out-degree | Counts outgoing transactions |
+| Unique senders | Counts distinct sending accounts |
+| Unique recipients | Counts distinct receiving accounts |
+| In-degree centrality | Measures normalised incoming connectivity |
+| Out-degree centrality | Measures normalised outgoing connectivity |
+| Weakly connected components | Identifies connected account groups |
+| Component size distribution | Measures connected group sizes |
+| Total incoming amount | Calculates total money received |
+| Total outgoing amount | Calculates total money sent |
+| Average incoming amount | Calculates average received amount |
+| Average outgoing amount | Calculates average sent amount |
+| Highest transaction amount | Finds the largest single transaction involving an account |
+
 ### Modelling
 - Time-ordered train, validation and test windows. No random splits across time.
 - Model A (XGBoost) and Model B (logistic regression) with frozen, hash-verified files.
 - Baselines: logistic regression, XGBoost and Isolation Forest on every dataset.
- 
+
 ### Explanations and policy
 - SHAP top-three reasons for every score.
 - Three tiers: ALLOW, VERIFY, HOLD.
- 
+
 ### Serving and monitoring
 - Kafka streaming with exact parity to batch features.
 - REST API with health, scoring, monitoring and alert endpoints.
 - Rolling alert-rate monitor and a SQLite alert log.
 - Isolation Forest shadow watchdog for Model B.
- 
+
 ### Audits
 - Leakage, drift, shortcut, graph ablation, leave-one-out, GraphSAGE, rolling backtest, account-clustered bootstrap.
- 
+
 ## 9. Graph Theory in TrustFlow
- 
-A **graph** is nodes joined by edges. Here, nodes are accounts and edges are transactions.
- 
+
+A **graph** is a mathematical structure made up of nodes and edges. In TrustFlow, nodes are accounts and edges are transactions.
+
+### Directed graph
+
+A directed graph has edges with a direction.
+
+```text
+Account A ──────> Account B
+```
+
+This represents a transaction from Account A to Account B.
+
+### Weighted graph
+
+A weighted graph assigns a numerical value to an edge.
+
 ```text
 Account A ── 5000 ──> Account B
 ```
- 
-- **Directed:** the arrow shows which way money moved.
-- **Weighted:** the number is the transaction amount.
-- **Multigraph:** many transactions between the same two accounts stay as separate edges.
-- **Connected components:** groups of accounts linked by any transaction, ignoring direction.
-- **Degree and centrality:** how many connections an account has, and how central it is.
- 
-**Model features from the graph (recipient side):** in-degree over 24 hours, total in-degree, in-degree this step, distinct senders, recipient age and burst ratio. They answer questions like "is this recipient suddenly receiving money from many people?"
- 
-**GraphSAGE** is a neural method that learns an embedding for each account from its neighbours. Here it was trained without labels to predict links, then used as features. It recovers about 82% of what the hand-built graph features give, but stays slightly below them.
- 
+
+The weight is the transaction amount.
+
+### Multigraph
+
+A multigraph allows multiple edges between the same pair of nodes.
+
+```text
+Account A ── 1000 ──> Account B
+Account A ── 2000 ──> Account B
+Account A ── 3000 ──> Account B
+```
+
+Each transaction is kept separately.
+
+### Connected components
+
+Connected components are groups of accounts connected through transaction relationships. TrustFlow uses weakly connected components, which ignore edge direction when grouping accounts.
+
+### Degree and centrality
+
+Degree counts an account's connections. Degree centrality measures an account's connectivity relative to the other accounts in the graph. These metrics are the foundation for graph-based feature engineering.
+
+### Graph features used by the models
+
+The six recipient-side features are: in-degree over 24 hours, total in-degree, in-degree this step, distinct senders, recipient age and burst ratio. They answer questions like "is this recipient suddenly receiving money from many different people?"
+
+### GraphSAGE
+
+GraphSAGE is a neural method that learns an embedding for each account from its neighbours. Here it was trained without labels to predict links, then used as features. It recovers about 82% of what the hand-built graph features give, but stays slightly below them.
+
 ## 10. Fraud Detection Approach
- 
+
 ### Transaction level
 Amount, type, time step and hour of day.
- 
+
 ### Account level (behaviour and velocity)
 Counts and amounts over recent windows, and how far the current transaction deviates from the account's own history. This is what catches account takeover.
- 
+
 ### Graph level
 The six recipient features above. They add the most for Model A, and a small amount for Model B.
- 
+
 ### Two models, two questions
 - **Model A** answers: is the recipient fraudulent?
 - **Model B** answers: is the account behaving as if it has been taken over? It covers seven attack scenarios: amount deviation, low and slow, mixed, off-hours, transaction-type deviation, unfamiliar recipient, and velocity burst.
- 
+
 ### Why logistic regression for Model B
 On the development windows, logistic regression (OOF PR-AUC 0.342) beat both XGBoost (0.162) and Isolation Forest (0.094).
- 
+
 ## 11. Results
- 
+
 All numbers below are on held-out **test windows** that were never used to choose models or thresholds.
- 
+
 | Model | PR-AUC | Precision | Recall | Notes |
 | --- | --- | --- | --- | --- |
 | A: XGBoost (PaySim) | 0.607 (95% CI 0.518 to 0.778) | 0.575 | 0.461 | Accuracy 0.9688 against 0.9645 for "flag nothing" |
 | B: logistic (synthetic ATO) | 0.350 | 0.815 (194 of 238 alerts) | 0.204 | Precision-first threshold |
 | IEEE-CIS (real data) | about 0.12 to 0.15 | n/a | n/a | Weak. Reported for honesty |
- 
+
 **Does the graph help?** Removing the six graph features, validation window:
- 
+
 | Model | PR-AUC with graph | Without graph | Change | Verdict |
 | --- | --- | --- | --- | --- |
 | A: XGBoost | 0.5433 | 0.3872 | -28.7% | Supported |
 | A: logistic | 0.2484 | 0.1268 | -48.9% | Supported |
 | B: XGBoost | 0.1623 | 0.1250 | -23.0% | Supported |
 | B: logistic (final) | 0.3418 | 0.3175 | -7.1% | **Not supported** by the pre-registered test |
- 
+
 For Model B logistic, a later paired account-clustered check gives +0.024 (CI 0.009 to 0.040). It was run afterwards as a sensitivity check, so the pre-registered verdict stays "not supported". Both are reported.
- 
+
 **Rolling backtest** (Model A, five training cut-offs): ranking is stable (mean ROC-AUC 0.931), but alert volume at a fixed threshold swings from 0.16x to 5x. That is why the API has an alert-volume monitor.
- 
+
 **Explanations (SHAP, descriptive not causal):** Model A importance is 63% transaction, 37% graph. Model B is 57% velocity, 21% transaction, 16% behaviour, 6% graph.
- 
+
 ## 12. Decision Policy and Explanations
- 
+
 | Tier | Meaning |
 | --- | --- |
 | ALLOW | Below the frozen threshold |
 | VERIFY | At or above the threshold, below the HOLD cut |
 | HOLD | At or above the HOLD cut |
- 
+
 The HOLD cuts are fixed values (75th percentile of development alert scores). They approximate the policy study's "top 25% of alerts" rule and are **not** a policy-study result.
- 
+
 **Policy study** compared four strategies: S1 static threshold, S2 alert budget, S3 delayed recalibration and S4 oracle. Recommendation: S1 with the alert-volume monitor, and S2 as a documented fallback design. Account-level policies for Model B (hold after N alerts, escalating thresholds) added no gain over the plain threshold.
- 
+
 Every response includes `top3_reasons` from SHAP: tree SHAP for Model A, linear SHAP for Model B.
- 
+
 ## 13. Scoring API
- 
+
 FastAPI service in `src/api/`.
- 
+
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /health` | Service status and verified model hashes |
 | `POST /score` | Score one transaction with model `a` or `b` |
 | `GET /monitor` | Rolling alert rate against the development baseline |
 | `GET /alerts` | Recent logged alerts |
- 
+
 `/score` returns `score`, `threshold`, `flagged`, `tier` and `top3_reasons`. For Model B it also returns a `watchdog` block. Invalid input returns 422, an unknown model returns 400. Request fields and examples are in [`docs/api.md`](docs/api.md).
- 
+
 **Safety.** Frozen model files are SHA-256 verified at startup. A mismatch refuses to start. No raw account IDs are stored.
- 
+
 **Monitor.** Last 1,000 events per model, 200-event warm-up, band 0.5x to 2x of the development alert rate. A high rate sets `fallback_recommended`. The fallback itself is not implemented and the band is untuned.
- 
+
 **Isolation Forest shadow mode (Model B).** The frozen Isolation Forest scores every Model B request and logs it, but **never** changes the tier, flag or reasons. Logistic regression is the only decision driver. Three studies (hybrid, matched-volume control, volume-capped watchdog) showed the forest adds alert volume, not information, at matched volume, and loses on unseen attack scenarios. The shadow cut is fixed from the history window: it fires on 0.2% of history rows but about 1.04% of validation rows, because history rows are in-sample for the forest. Details in `docs/api.md`.
- 
+
 ## 14. Streaming Pipeline
- 
+
 Kafka (single partition) feeds the same feature engine used in batch. Delivery is at-least-once with de-duplication. Streaming features equal batch features exactly (max difference 0.0). Single-row latency is about 22 ms for Model A and 17 ms for Model B. Feature state is held in memory and resets on restart.
- 
+
 ## 15. Trust Audits and Research Studies
- 
+
 Each study is one-shot, aggregates-only, and recorded in `docs/` with a raw JSON file.
- 
+
 | Study | Outcome |
 | --- | --- |
 | Leakage audit | Sub-check 1a FAIL (miscalibrated), 1b and 1c PASS. A null-scorer test says leakage is "not supported", which is weaker than "no leakage" |
@@ -349,129 +423,174 @@ Each study is one-shot, aggregates-only, and recorded in `docs/` with a raw JSON
 | Rolling backtest | Stable ranking, unstable thresholded volume |
 | Bootstrap (Model B) | PR-AUC 0.342, 95% CI 0.226 to 0.450, resampled by account |
 | Isolation Forest hybrid studies | No gain at matched alert volume |
- 
+
 The audit limits are the authors' own definitions and have not been confirmed by an external reviewer. Specification: `docs/trust-audit-spec.md`.
- 
+
 ## 16. Installation
- 
+
 ### Prerequisites
-- Python 3.10 or later, Git and pip.
+- Python 3.11 or later (pandas 3.x requires it), Git and pip.
 - The PaySim dataset.
 - Optional: Docker, and a Kafka broker for the streaming demo.
- 
+
 ### Steps
- 
+
 ```bash
 git clone https://github.com/Thanushreems2005/Trust-Flow.git
 cd Trust-Flow
 python -m venv .venv
 ```
- 
+
 Activate the environment:
- 
+
 ```powershell
 # Windows PowerShell
 .venv\Scripts\Activate.ps1
 ```
- 
+
 ```bash
 # Linux or macOS
 source .venv/bin/activate
 ```
- 
+
 Install dependencies:
- 
+
 ```bash
 pip install -r requirements.txt
 ```
- 
+
 Verify:
- 
+
 ```bash
 python -c "import pandas, numpy, sklearn, xgboost, fastapi; print('TrustFlow dependencies installed successfully')"
 ```
- 
-### Prepare the dataset
-1. Download PaySim from Kaggle and extract the CSV.
-2. Place it under `data/` where the loaders in `src/models/` expect it.
-3. Confirm the filename matches the loader.
- 
+
+### Prepare the data
+
+1. Download PaySim and place it at `data/raw/PS_20174392719_1491204439457_log.csv`.
+   Expected SHA-256: `16910F90577B0D981BF8FF289714510BB89BC71BFF7D3F220F024E287E4EEA6B`.
+2. Generate the synthetic ATO data (commands in [Usage](#18-usage)).
+3. Verify the four `synthetic_ato` file hashes against `docs/synthetic-ato-baseline.md`:
+
+```powershell
+Get-FileHash -Algorithm SHA256 `
+  -LiteralPath 'data/synthetic_ato/normal_account_histories.csv', `
+               'data/synthetic_ato/customer_profiles.csv', `
+               'data/synthetic_ato/synthetic_ato_transactions.csv', `
+               'data/synthetic_ato/synthetic_ato_summary.txt'
+```
+
 ## 17. Configuration
- 
+
 Fixed values live in `configs/`:
- 
+
 | File | Holds |
 | --- | --- |
 | `api_hold_cut.json` | HOLD cut for each model |
 | `api_monitor.json` | Monitor window, warm-up and band |
 | `api_if_cut.json` | Isolation Forest shadow cut and baseline rates |
- 
+
 Recommended `.gitignore` entries:
- 
+
 ```gitignore
+# Python cache
 __pycache__/
+*.py[cod]
+
+# Virtual environments
 .venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data, models and generated artifacts
 data/
 models/
 artifacts/
 *.csv
+
+# Environment variables
 .env
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 ```
- 
+
 Do not commit private credentials, sensitive financial records or large raw datasets.
- 
+
 ## 18. Usage
- 
+
 Run commands from the project root.
- 
+
 ### Run the tests
- 
+
 ```bash
 python -m unittest discover -s tests
 ```
- 
+
 ### Start the API (needs the frozen model files in `models/`)
- 
+
 ```bash
 uvicorn src.api.app:app --host 0.0.0.0 --port 8000
 ```
- 
+
 <!-- VERIFY: confirm the app object name in src/api/app.py -->
- 
+
 ### Score a transaction
- 
+
 ```bash
 curl -X POST http://localhost:8000/score -H "Content-Type: application/json" -d @request.json
 ```
- 
+
 See `docs/api.md` for the request body.
- 
-### Run the original transaction and graph analysis
- 
+
+### Build the data (run order)
+
+Run from the repository root with your virtual environment's Python.
+
 ```bash
-python -u src/data/consolidated/transaction_analysis.py
-python -u src/graph/graph_builder.py
-python -m src.graph.graph_analysis
+# 1. Generate normal histories and customer profiles
+python -m src.data.synthetic_ato.step01_generate_normal_histories --output-dir data/synthetic_ato --seed 2026
+
+# 2. Validate the normal histories
+python -m src.data.synthetic_ato.validate_normal_histories
+
+# 3. Generate the ATO scenarios
+python -m src.data.synthetic_ato.step02_generate_ato_scenarios --normal-input data/synthetic_ato/normal_account_histories.csv --output-dir data/synthetic_ato --seed 2026
+
+# 4. Validate the ATO dataset
+python -m src.data.synthetic_ato.validate_ato_dataset
+
+# 5. Run ATO diagnostics
+python -m src.data.synthetic_ato.diagnose_ato_dataset --input data/synthetic_ato/synthetic_ato_transactions.csv --verbose
 ```
- 
+
 ### Run a study
- 
+
 ```bash
 python -m src.audits.step_run_<name>
 ```
- 
+
 Each runner refuses to run twice if its output already exists.
- 
-### Docker (files exist, build not yet tested)
- 
+
+### Command-line options
+
+Most data-generation scripts take `--seed`, `--output-dir` and input paths, as shown above. Study runners use their internal configuration and take no options.
+
+### Docker (a `Dockerfile` and a `docker/` compose setup exist; the API image build is not yet tested)
+
 ```bash
 docker build -t trustflow-api .
 ```
- 
+
 ## 19. Understanding the Outputs
- 
+
 ### A score response
- 
+
 ```text
 score:         0.9971
 threshold:     0.9764
@@ -479,27 +598,35 @@ flagged:       true
 tier:          HOLD
 top3_reasons:  the three features that pushed the score up most
 ```
- 
+
 The numbers above are illustrative. A score is a ranking value, not a probability of fraud.
- 
+
+### Transaction analysis
+
+Statistics on transaction amounts, fraud and non-fraud distributions, transaction types and balance differences.
+
 ### Graph analysis
- 
-Reports accounts, transactions, top accounts by in-degree and out-degree, centrality, components and weighted amounts.
- 
+
+Reports total accounts and transactions, top accounts by incoming and outgoing transactions, degree centrality, connected components, component size distribution and weighted amounts.
+
+### Weighted transaction analysis
+
+Ranks accounts by total incoming and outgoing amounts and by their largest single transaction. This separates accounts with similar connectivity but different financial activity.
+
 > High amounts, high degree or large components do not prove fraud. They are signals for review, not proof.
- 
+
 ### Monitor
- 
+
 `status`, `alert_rate`, `baseline_rate`, `window_size` and `fallback_recommended`. A high alert rate means the model's behaviour has shifted from development. It does not by itself mean fraud has risen.
- 
+
 ## 20. Visualizations
- 
+
 Planned: transaction network around a flagged recipient, SHAP reason charts, rolling-backtest alert-volume chart, ablation chart. Screenshots will be added here.
- 
+
 ## 21. Roadmap
- 
+
 ### Done
- 
+
 - [x] Data exploration and transaction analysis
 - [x] Graph construction and graph analytics
 - [x] Four-layer feature engineering (35 features), leakage rules
@@ -513,9 +640,9 @@ Planned: transaction network around a flagged recipient, SHAP reason charts, rol
 - [x] Trust audits, null-scorer test and account-clustered bootstrap
 - [x] FastAPI service, monitor and SQLite store
 - [x] Isolation Forest shadow mode
- 
+
 ### Remaining
- 
+
 - [ ] Docker image build and test
 - [ ] Authentication
 - [ ] Persistent feature state
@@ -524,11 +651,11 @@ Planned: transaction network around a flagged recipient, SHAP reason charts, rol
 - [ ] Implement the S2 alert-budget fallback
 - [ ] Tune the monitor band
 - [ ] Confirm audit definitions with an external reviewer
- 
+
 ## 22. Limitations
- 
+
 Stated plainly, because they matter more than the headline numbers.
- 
+
 1. **Simulated data.** PaySim and the ATO generator are synthetic. Real fraud is messier.
 2. **Weak real-data result.** On IEEE-CIS the models reach PR-AUC about 0.12 to 0.15.
 3. **Model B recall is about 20%** at the precision-first threshold.
@@ -537,60 +664,62 @@ Stated plainly, because they matter more than the headline numbers.
 6. **Some audits fail.** Drift and shortcut audits fail, and the leakage test has low power. No leakage is known. None can be proven absent.
 7. **Thresholded behaviour is unstable** across time even though ranking is stable.
 8. **Not production-grade:** no authentication, feature state resets on restart, Kafka runs on one partition, the Docker image is untested.
- 
+
 ## 23. Contributing
- 
+
 Contributions, suggestions and bug reports are welcome.
- 
+
 1. Fork the repository.
 2. Create a new branch.
 3. Make your changes and add tests.
 4. Run the full test suite.
 5. Commit with a meaningful message, staging only the files you changed.
 6. Push your branch and open a Pull Request.
- 
+
 ```bash
 git checkout -b feature/my-change
 git add path/to/changed_file.py
 git commit -m "Describe the change"
 git push origin feature/my-change
 ```
- 
+
 A Pull Request should describe the problem, the implementation, the tests run, and sample output where relevant. Do not commit datasets, virtual environments, model files or generated files.
- 
+
 ### Team Members
- 
+
 | Name | GitHub |
 | --- | --- |
 | USHA B M | [@ushabmusha](https://github.com/ushabmusha) |
 | ULLAS B R | [@ullas9525](https://github.com/ullas9525) |
 | THRISHOOL M S | [@thrishGit04](https://github.com/thrishGit04) |
 | THANUSHREE M S | [@Thanushreems2005](https://github.com/Thanushreems2005) |
- 
+
 Final-year major project, PES College of Engineering, Mandya.
- 
+
 ## 24. Code of Conduct
- 
+
 - Communicate respectfully.
 - Welcome constructive feedback.
 - Avoid harassment or discrimination.
 - Provide clear issue reports.
 - Respect maintainers and other contributors.
- 
+
 ## 25. License
- 
-A license has not yet been specified. Choose one and add its complete text to `LICENSE` before publishing as open source. Do not claim a licence until that decision is made.
- 
+
+The code in this repository is released under the [MIT License](LICENSE).
+
+The license covers TrustFlow's code only. The datasets keep their own terms: PaySim and IEEE-CIS are third-party data from Kaggle and are not redistributed here. The synthetic ATO data is generated by this repository's code.
+
 ## 26. Support
- 
+
 - Open an issue in the GitHub repository.
 - Include the error message and execution details.
 - Describe the expected behaviour and steps to reproduce.
- 
+
 ## 27. Changelog
- 
+
 Milestones, in order. Each has a git tag.
- 
+
 | Tag | What it added |
 | --- | --- |
 | `synthetic-v1-baseline`, `data-final-synthetic-ato` | Synthetic ATO data and first baselines |
@@ -605,14 +734,13 @@ Milestones, in order. Each has a git tag.
 | `graphsage-v1` | GraphSAGE experiment |
 | `ato-bootstrap-v1`, `ato-hybrid-v1`, `ato-watchdog-v1` | Bootstrap and Isolation Forest studies |
 | `api-shadow-v1` | Isolation Forest shadow mode |
- 
+
 **Initial development version (earliest work):** transaction analysis, directed multigraph construction, degree and centrality analysis, connected components, weighted transaction analysis.
- 
+
 ------------------------------------------------------------------------
- 
+
 ## Project Vision
- 
+
 TrustFlow aims to move beyond judging transactions one at a time and towards understanding the relationships and behaviour across a financial network, with explanations an analyst can read and checks that say when not to trust the score.
- 
+
 **TrustFlow: understanding the flow, identifying the risk.**
- 
