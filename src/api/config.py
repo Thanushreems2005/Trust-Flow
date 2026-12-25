@@ -35,11 +35,28 @@ from src.api.step_derive_hold_cut import (
     validate_config_payload,
 )
 
+# Reuse the A17 frozen IF artifact paths, hash constant, and aggregate config validator.
+from src.api.step_derive_if_cut import (
+    # Reuse the frozen Model B IF directory path.
+    MODEL_B_IF_DIR,
+    # Reuse the frozen Model B IF joblib path.
+    MODEL_B_IF_JOBLIB_PATH,
+    # Reuse the frozen Model B IF results JSON path.
+    MODEL_B_IF_RESULTS_PATH,
+    # Reuse the recorded Model B IF SHA-256 constant.
+    MODEL_B_IF_SHA256,
+    # Reuse the aggregate-only IF cut config validator.
+    validate_config_payload as validate_if_cut_config_payload,
+)
+
 # Resolve the repository root as two levels above src/api/config.py.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Read the derived fixed HOLD cuts from this committed configuration file.
 HOLD_CUT_CONFIG_PATH = REPO_ROOT / "configs" / "api_hold_cut.json"
+
+# Read the derived fixed IF shadow cut from this committed configuration file.
+IF_CUT_CONFIG_PATH = REPO_ROOT / "configs" / "api_if_cut.json"
 
 # Read descriptive feature reason text from this committed configuration file.
 REASON_CODES_PATH = REPO_ROOT / "configs" / "reason_codes.json"
@@ -109,6 +126,18 @@ def load_hold_cut_config(path=HOLD_CUT_CONFIG_PATH):
     # Reuse the exact A13a0 aggregate schema validation before returning values.
     validate_config_payload(payload)
     # Return the validated two-model mapping.
+    return payload
+
+
+# Load and validate the committed IF shadow-cut configuration from JSON.
+def load_if_cut_config(path=IF_CUT_CONFIG_PATH):
+    # Resolve the configuration path.
+    source = Path(path)
+    # Read the JSON text as UTF-8.
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    # Reuse the A17 aggregate schema validation before returning values.
+    validate_if_cut_config_payload(payload)
+    # Return the validated aggregate IF cut mapping.
     return payload
 
 

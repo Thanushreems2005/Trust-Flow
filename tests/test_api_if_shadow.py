@@ -369,15 +369,26 @@ class IfCutRuleTests(unittest.TestCase):
 
 # Cover the API Model B shadow watchdog response, hash refusal, and Model A omission.
 class ApiShadowTests(unittest.TestCase):
-    # Load the module-level app once and keep one TestClient for endpoint tests.
+    # Build an isolated app and keep one TestClient so shared module state cannot collide.
     @classmethod
     def setUpClass(cls):
-        # Use the module-level app that loaded the frozen models once at import.
-        cls.app = app_module.app
-        # Build a TestClient around the app.
+        # Create a class-scoped temporary directory for the isolated database.
+        cls._temp_dir = tempfile.TemporaryDirectory()
+        # Reuse the frozen loaded models from the module app with fresh service state.
+        cls.app = app_module.create_app(
+            models=app_module.app.state.models,
+            db_path=Path(cls._temp_dir.name) / "shadow-endpoints.db",
+        )
+        # Build a TestClient around the isolated app.
         cls.client = TestClient(cls.app)
         # Track per-model event sequence counters so shared state stays ordered.
         cls.counters = {"a": 0, "b": 0}
+
+    # Clean up the class-scoped temporary database directory after tests finish.
+    @classmethod
+    def tearDownClass(cls):
+        # Remove the temporary database files.
+        cls._temp_dir.cleanup()
 
     # Return the next ordered event payload for one model on the shared test app.
     def _next_payload(self, model, **overrides):

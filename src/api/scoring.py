@@ -48,6 +48,14 @@ class ScoringService:
 
     # Return the /health response dictionary with names, hashes, and loaded=true.
     def health(self):
+        # Build the hashes dictionary in fixed model-key order.
+        hashes = {
+            key: self.models[key].sha256 for key in ("a", "b")
+        }
+        # Add the verified Model B IF hash when the watchdog is loaded.
+        if self.models["b"].if_sha256 is not None:
+            # Report the IF hash under the b_if key.
+            hashes["b_if"] = self.models["b"].if_sha256
         # Build the names and hashes dictionaries in fixed model-key order.
         health_body = {
             "status": "ok",
@@ -55,9 +63,7 @@ class ScoringService:
             "model_names": {
                 key: self.models[key].name for key in ("a", "b")
             },
-            "hashes": {
-                key: self.models[key].sha256 for key in ("a", "b")
-            },
+            "hashes": hashes,
         }
         # Return the response dictionary.
         return health_body
@@ -102,14 +108,24 @@ class ScoringService:
             tier = assign_tier(score_value, model.threshold, model.hold_cut)
             # Compute the descriptive top-3 signed SHAP feature entries for this scored row.
             top3_reasons = explain_top3_reasons(model, features)
-            # Build the exact five-field /score response body.
-            return {
+            # Build the logistic /score response body without any watchdog fields yet.
+            response_body = {
                 "score": score_value,
                 "threshold": float(model.threshold),
                 "flagged": flagged,
                 "tier": tier,
                 "top3_reasons": top3_reasons,
             }
+            # Add the Model B shadow watchdog without changing any logistic output field.
+            if key == "b":
+                # Compute the shadow watchdog object when the IF estimator is loaded.
+                watchdog = _score_if_shadow(model, features)
+                # Attach the watchdog only when the IF estimator is present.
+                if watchdog is not None:
+                    # Add the shadow watchdog response object.
+                    response_body["watchdog"] = watchdog
+            # Return the response body.
+            return response_body
 
 
 # Map one score to the fixed HOLD, VERIFY, or ALLOW tier from the frozen threshold and config hold cut.
@@ -138,6 +154,46 @@ def assign_tier(score, threshold, hold_cut):
         return "VERIFY"
     # Assign ALLOW when the score sits below the frozen threshold.
     return "ALLOW"
+
+
+# Score one ordered feature mapping with the frozen IF estimator in shadow mode.
+def _score_if_shadow(model, features):
+    # Return None when the IF estimator is not loaded for this model.
+    if model.if_model is None:
+        # Signal that no shadow watchdog object should be attached.
+        return None
+    # Read the frozen ordered IF feature names.
+    feature_names = list(model.if_features)
+    # Require the recorded IF feature names to be present.
+    if not feature_names:
+        # Stop clearly if the IF feature contract was not loaded.
+        raise RuntimeError("Model B IF feature names are not loaded")
+    # Build one ordered feature row using recorded median fill for missing values.
+    row = {}
+    # Walk every IF feature in frozen order.
+    for name in feature_names:
+        # Read the streaming feature value when present.
+        value = features.get(name, np.nan)
+        # Detect missing or NaN values before median fill.
+        if value is None or bool(pd.isna(value)):
+            # Fill missing values with the recorded history median.
+            value = model.if_median_fill[name]
+        # Store the filled value under the exact IF feature name.
+        row[name] = value
+    # Build the one-row float32 frame exactly as the batch IF path does.
+    row_frame = pd.DataFrame([row], columns=feature_names).astype(np.float32)
+    # Compute the frozen IF anomaly score as -score_samples.
+    score_value = float(-model.if_model.score_samples(row_frame)[0])
+    # Require a finite IF anomaly score before returning it.
+    if not math.isfinite(score_value):
+        # Stop clearly if the IF estimator produced a non-finite score.
+        raise RuntimeError("Model B IF shadow score is not finite")
+    # Return the shadow watchdog object with the fixed-cut would_alert flag.
+    return {
+        "score": score_value,
+        "would_alert": bool(score_value >= float(model.if_cut)),
+        "mode": "shadow",
+    }
 
 
 # Score one ordered feature mapping with the frozen adapter and exact dev-batch parity for Model B.

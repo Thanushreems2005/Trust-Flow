@@ -7,8 +7,8 @@
 # Use math for finite amount checks before the feature engine sees a value.
 import math
 
-# Use Union for strict account-id values without bool coercion.
-from typing import Union
+# Use Optional and Literal for the Model B shadow watchdog response and monitor fields.
+from typing import Literal, Optional, Union
 
 # Import the Pydantic base model, strict scalar types, validators, and extra-field policy.
 from pydantic import (
@@ -92,7 +92,19 @@ class ReasonItem(BaseModel):
     reason: str
 
 
-# Define the exact /score response body.
+# Define the Model B shadow watchdog response object.
+class WatchdogResponse(BaseModel):
+    # Return the frozen IF anomaly score as a float.
+    score: float
+
+    # Return whether the IF score is at or above the fixed IF cut.
+    would_alert: bool
+
+    # Report that the watchdog is shadow-only and never changes logistic outputs.
+    mode: Literal["shadow"]
+
+
+# Define the /score response body with an optional Model B shadow watchdog.
 class ScoreResponse(BaseModel):
     # Return the frozen model positive-class probability as a float.
     score: float
@@ -108,6 +120,9 @@ class ScoreResponse(BaseModel):
 
     # Return up to three descriptive signed-SHAP feature entries.
     top3_reasons: list[ReasonItem]
+
+    # Return the Model B shadow watchdog object; omitted for Model A.
+    watchdog: Optional[WatchdogResponse] = None
 
 
 # Define the exact /health response body.
@@ -125,7 +140,22 @@ class HealthResponse(BaseModel):
     hashes: dict[str, str]
 
 
-# Define one per-model /monitor snapshot with only the five documented monitor fields.
+# Define the separate Model B shadow monitor snapshot without fallback_recommended.
+class ShadowSnapshot(BaseModel):
+    # Report WARMING_UP, LOW, HIGH, or OK from the shadow rolling alert-volume rule.
+    status: str
+
+    # Report the shadow would_alert share over the retained rolling window.
+    alert_rate: float
+
+    # Report the shadow baseline alert rate from configs/api_if_cut.json.
+    baseline_rate: float
+
+    # Report how many Model B events are currently retained in the shadow window.
+    window_size: int
+
+
+# Define one per-model /monitor snapshot with the five logistic monitor fields.
 class MonitorSnapshot(BaseModel):
     # Report WARMING_UP, LOW, HIGH, or OK from the rolling alert-volume rule.
     status: str
@@ -141,6 +171,9 @@ class MonitorSnapshot(BaseModel):
 
     # Report a HIGH-only flag; this is not an implementation of the S2 policy.
     fallback_recommended: bool
+
+    # Report the separate Model B shadow monitor snapshot; omitted for Model A.
+    shadow: Optional[ShadowSnapshot] = None
 
 
 # Define one /alerts row with only aggregate stored fields and no raw account ids.

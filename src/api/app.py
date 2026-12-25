@@ -19,11 +19,11 @@ from fastapi import FastAPI, HTTPException, Query, Request
 # Build plain JSON error bodies for unhandled exceptions without exposing tracebacks.
 from fastapi.responses import JSONResponse
 
-# Import the monitor helper that builds one rolling monitor per model from config baselines.
+# Import the monitor helpers that build logistic monitors and the separate shadow monitor.
 from src.api import config, model_loader
 
 # Import the strict request and response schemas including monitor and alert shapes.
-from src.api.monitor import build_monitors
+from src.api.monitor import build_monitors, build_shadow_monitor
 
 # Import the stateful scoring service with config-driven tiers and SHAP top reasons.
 from src.api.schemas import (
@@ -55,8 +55,12 @@ def create_app(models=None, db_path=None):
         models = model_loader.load_models()
     # Load the committed DEV-only monitor baseline and database-path config.
     monitor_config = config.load_monitor_config()
+    # Load the committed aggregate IF shadow cut config.
+    if_cut_config = config.load_if_cut_config()
     # Build one in-memory rolling monitor per model from the validated config baselines.
     monitors = build_monitors(monitor_config)
+    # Build the separate Model B shadow monitor from the IF cut config baseline.
+    shadow_monitor = build_shadow_monitor(if_cut_config)
     # Resolve the SQLite path from the explicit override or the committed config default.
     database_path = config.get_database_path(monitor_config, override=db_path)
     # Open the aggregate store and create scored_events if it is missing.
@@ -79,6 +83,8 @@ def create_app(models=None, db_path=None):
     application.state.service = service
     # Expose the per-model rolling monitors for /monitor and /score updates.
     application.state.monitors = monitors
+    # Expose the separate Model B shadow monitor for /monitor and /score updates.
+    application.state.shadow_monitor = shadow_monitor
     # Expose the aggregate SQLite store for /alerts and /score persistence.
     application.state.store = store
 
@@ -89,7 +95,7 @@ def create_app(models=None, db_path=None):
         return service.health()
 
     # Define the single-event scoring endpoint with aggregate persistence and monitor updates.
-    @application.post("/score", response_model=ScoreResponse)
+    @application.post("/score", response_model=ScoreResponse, response_model_exclude_none=True)
     def score(request: ScoreRequest):
         # Normalise the requested model selector to lowercase for lookup.
         model_key = str(request.model).strip().lower()
@@ -118,10 +124,16 @@ def create_app(models=None, db_path=None):
             raise HTTPException(status_code=422, detail=str(error)) from None
         # Update the scored model's rolling monitor before persistence so a store failure cannot skip it.
         monitors[model_key].record(bool(response_body["flagged"]))
+        # Update the separate shadow monitor only for Model B events with a watchdog object.
+        if model_key == "b" and "watchdog" in response_body:
+            # Record the shadow would_alert outcome without touching fallback logic.
+            shadow_monitor.record(bool(response_body["watchdog"]["would_alert"]))
         # Build one UTC scoring timestamp for the aggregate store row.
         scored_at = datetime.now(timezone.utc).isoformat()
         # Persist only aggregate score fields and log failures without failing the score response.
         try:
+            # Read the optional shadow fields for Model B persistence.
+            watchdog_body = response_body.get("watchdog")
             # Write one aggregate scored_event row with no raw account ids or input fields.
             store.insert_scored_event(
                 model=model_key,
@@ -129,6 +141,16 @@ def create_app(models=None, db_path=None):
                 score=float(response_body["score"]),
                 tier=str(response_body["tier"]),
                 flagged=bool(response_body["flagged"]),
+                shadow_score=(
+                    float(watchdog_body["score"])
+                    if watchdog_body is not None
+                    else None
+                ),
+                shadow_flag=(
+                    bool(watchdog_body["would_alert"])
+                    if watchdog_body is not None
+                    else None
+                ),
             )
         # Catch any store error so /score still returns the score and monitor update.
         except Exception as error:
@@ -138,13 +160,30 @@ def create_app(models=None, db_path=None):
         return response_body
 
     # Define the per-model rolling alert-volume monitor endpoint.
-    @application.get("/monitor", response_model=dict[str, MonitorSnapshot])
+    @application.get(
+        "/monitor",
+        response_model=dict[str, MonitorSnapshot],
+        response_model_exclude_none=True,
+    )
     def monitor():
+        # Build one snapshot per supported model in fixed key order.
+        snapshots = {}
+        # Walk both model keys in fixed order.
+        for key in ("a", "b"):
+            # Read the logistic monitor snapshot.
+            snapshot = monitors[key].snapshot()
+            # Add the separate shadow snapshot only for Model B.
+            if key == "b":
+                # Read the shadow monitor snapshot and omit fallback_recommended.
+                shadow_snapshot = shadow_monitor.snapshot()
+                # Remove the fallback flag so shadow stats never recommend fallback.
+                shadow_snapshot.pop("fallback_recommended", None)
+                # Attach the separate shadow snapshot.
+                snapshot["shadow"] = shadow_snapshot
+            # Store the model snapshot.
+            snapshots[key] = snapshot
         # Return exactly one snapshot per supported model in fixed key order.
-        return {
-            key: monitors[key].snapshot()
-            for key in ("a", "b")
-        }
+        return snapshots
 
     # Define the recent alert query endpoint with a capped limit and optional tier filter.
     @application.get("/alerts", response_model=list[AlertItem])
