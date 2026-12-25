@@ -155,8 +155,13 @@ class ApiEndpointTests(unittest.TestCase):
             body["hashes"]["b"],
             "617E70BFEFC00608F0CEEF8362CBD78B7842EBE22077D65C82AE2623D59175F2",
         )
+        # Require the frozen Model B IF hash to match the recorded constant.
+        self.assertEqual(
+            body["hashes"]["b_if"],
+            "D5665E697FE31CBC2CB7D33C39697AD532B34BD5D3D1B24E8022C2F93C98762D",
+        )
 
-    # Require /score to return exactly the five documented response fields with valid types.
+    # Require /score to return the documented response fields with valid types.
     def test_score_response_shape_for_both_models(self):
         # Load the derived hold-cut config to verify tier logic reads its cut.
         hold_cut_config = config_module.load_hold_cut_config()
@@ -168,11 +173,14 @@ class ApiEndpointTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             # Parse the response body.
             body = response.json()
-            # Require exactly the five required response fields.
-            self.assertEqual(
-                set(body),
-                {"score", "threshold", "flagged", "tier", "top3_reasons"},
-            )
+            # Require the five logistic fields plus the Model B shadow watchdog only.
+            expected_fields = {"score", "threshold", "flagged", "tier", "top3_reasons"}
+            # Add the watchdog field only for Model B.
+            if model == "b":
+                # Include the shadow watchdog response object.
+                expected_fields.add("watchdog")
+            # Require exactly the documented response fields for this model.
+            self.assertEqual(set(body), expected_fields)
             # Require a finite probability score.
             self.assertTrue(np.isfinite(float(body["score"])))
             # Require the response threshold to equal that model's frozen threshold.

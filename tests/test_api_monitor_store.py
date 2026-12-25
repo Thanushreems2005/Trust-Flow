@@ -224,10 +224,19 @@ class StoreTests(unittest.TestCase):
             with contextlib.closing(sqlite3.connect(db_path)) as connection:
                 # Read PRAGMA table_info rows to verify the exact schema.
                 columns = [row[1] for row in connection.execute("PRAGMA table_info(scored_events)")]
-            # Require exactly the six documented columns in order.
+            # Require exactly the eight documented columns in order.
             self.assertEqual(
                 columns,
-                ["id", "model", "scored_at", "score", "tier", "flagged"],
+                [
+                    "id",
+                    "model",
+                    "scored_at",
+                    "score",
+                    "tier",
+                    "flagged",
+                    "shadow_score",
+                    "shadow_flag",
+                ],
             )
             # Require no raw account-id or input-field columns to exist.
             forbidden = {"nameorig", "namedest", "amount", "step", "event_sequence", "type"}
@@ -405,17 +414,20 @@ class EndpointTests(unittest.TestCase):
                 for model_key in ("a", "b"):
                     # Read the model snapshot.
                     snapshot = body[model_key]
-                    # Require exactly the five documented monitor fields.
-                    self.assertEqual(
-                        set(snapshot),
-                        {
-                            "status",
-                            "alert_rate",
-                            "baseline_rate",
-                            "window_size",
-                            "fallback_recommended",
-                        },
-                    )
+                    # Require the five logistic monitor fields plus Model B shadow stats.
+                    expected_fields = {
+                        "status",
+                        "alert_rate",
+                        "baseline_rate",
+                        "window_size",
+                        "fallback_recommended",
+                    }
+                    # Add the separate shadow object only for Model B.
+                    if model_key == "b":
+                        # Include the shadow monitor snapshot.
+                        expected_fields.add("shadow")
+                    # Require exactly the documented monitor fields for this model.
+                    self.assertEqual(set(snapshot), expected_fields)
                     # Require the empty stream to be WARMING_UP.
                     self.assertEqual(snapshot["status"], "WARMING_UP")
                     # Require zero alert rate initially.
@@ -429,6 +441,15 @@ class EndpointTests(unittest.TestCase):
                     self.assertEqual(snapshot["window_size"], 0)
                     # Require no fallback recommendation initially.
                     self.assertFalse(snapshot["fallback_recommended"])
+                    # Check the separate Model B shadow snapshot when present.
+                    if model_key == "b":
+                        # Require exactly the four shadow monitor fields.
+                        self.assertEqual(
+                            set(snapshot["shadow"]),
+                            {"status", "alert_rate", "baseline_rate", "window_size"},
+                        )
+                        # Require zero shadow events initially.
+                        self.assertEqual(snapshot["shadow"]["window_size"], 0)
                 # Score one valid event for model a.
                 score_response = client.post("/score", json=_event_payload("a", 1))
                 # Require the score request to succeed.
@@ -488,10 +509,17 @@ class EndpointTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 # Require no traceback text in the response body.
                 self.assertNotIn("Traceback", response.text)
-                # Require the exact five-field score response shape.
+                # Require the five logistic fields plus the Model B shadow watchdog.
                 self.assertEqual(
                     set(response.json()),
-                    {"score", "threshold", "flagged", "tier", "top3_reasons"},
+                    {
+                        "score",
+                        "threshold",
+                        "flagged",
+                        "tier",
+                        "top3_reasons",
+                        "watchdog",
+                    },
                 )
                 # Require the log output to contain the simulated store failure.
                 self.assertTrue(
