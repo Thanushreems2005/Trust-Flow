@@ -126,19 +126,35 @@ Local uvicorn (from the repository root):
 .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
 ```
 
-Docker (image not built as part of A13b):
+Docker (verified on branch `docker-check2`):
 
 ```powershell
 docker build -t trustflow-api .
-docker run -p 8000:8000 -v models:/app/models:ro -v data:/app/data:ro trustflow-api
+docker run --rm -d --name tf-api -p 8000:8000 -v <absolute path to models>:/app/models:ro -v <absolute path to data>:/app/data:ro trustflow-api
 ```
 
-The image contains source and committed configs only; `data/` and `models/`
-are excluded from the build context and never baked in. Models are mounted
-read-only at runtime. The `data/` read-only mount is also needed at runtime
-because Model B linear SHAP loads its guarded train-window background through
-the existing loader. The SQLite database defaults to
+The image installs `requirements-api.txt`, which carries the API dependency
+pins without the unused CPU `torch` wheel, and contains source and committed
+configs only. `data/` and `models/` are excluded from the build context and
+never baked in; both are mounted read-only at runtime. The `data/` mount is
+required because Model B linear SHAP loads its guarded train-window background
+from `/app/data/synthetic_ato/synthetic_ato_transactions.csv`; a models-only
+mount failed at startup on that missing file. The SQLite database defaults to
 `artifacts/api/trustflow.db` (gitignored).
+
+Verified for A18d:
+
+- `docker build -t trustflow-api .` succeeded in `1m 54s`; image size
+  `1.42GB` (`1,424,440,746` bytes).
+- Started `tf-api` with `models/` and `data/` mounted read-only as above.
+- `GET /health` returned HTTP 200 with `status=ok`, `loaded=true`, model names
+  `Model A XGBoost` and `Model B logistic`, and the frozen hashes reported by
+  the service.
+- `POST /score` with the test-style payload (`step=1`, `event_sequence=1`,
+  `nameOrig=C100001`, `nameDest=C200001`, `type=TRANSFER`, `amount=100.0`)
+  returned HTTP 200 for model `a` (`tier=HOLD`, `flagged=true`) and model `b`
+  (`tier=ALLOW`, `flagged=false`).
+- `docker stop tf-api` stopped the container.
 
 ## Limits
 
