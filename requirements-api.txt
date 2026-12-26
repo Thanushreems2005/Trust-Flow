@@ -1,0 +1,30 @@
+# Purpose: Provide the lean API dependency pins for the Docker image without unused training dependencies.
+# Inputs: All pins copied unchanged from requirements.txt except the unused training requirement and its index comment.
+# Outputs: A requirements file installed into the API image by the Dockerfile.
+# How to run: Installed by Dockerfile with pip install --no-cache-dir -r requirements-api.txt.
+# Used by: Dockerfile, tests.test_docker_requirements, and container verification.
+
+# Pin the pure-Python Kafka client used by the streaming modules.
+kafka-python==3.0.13
+# Pin the plotting library imported by analysis modules.
+matplotlib==3.11.2
+# Pin the graph library imported by graph modules.
+networkx==3.7
+# Pin the numerical array library used across the service.
+numpy==2.5.4
+# Pin the tabular dataframe library used by feature and model loaders.
+pandas==3.1.0
+# Pin the machine-learning library used by frozen models and preprocessing.
+scikit-learn==1.7.2
+# Pin the gradient-boosted tree library used by frozen Model A.
+xgboost==3.4.1
+
+# Pin the FastAPI service framework verified in .venv.
+fastapi==0.168.4
+# Pin the HTTP client used by API clients and tests.
+httpx==0.29.0
+# Pin the ASGI server that starts the API in the container.
+uvicorn==0.58.0
+
+# Pin the direct sparse dependency verified in .venv with the source modules.
+scipy==1.18.1

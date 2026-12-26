@@ -1,5 +1,5 @@
 ﻿# Purpose: Build the A13b TrustFlow scoring API image without baking data/ or models/ into the image.
-# Inputs: requirements.txt for pinned Python dependencies, src/ for service code, and configs/ for committed configs; models are mounted read-only at runtime.
+# Inputs: requirements-api.txt for pinned Python dependencies, src/ for service code, and configs/ for committed configs; models are mounted read-only at runtime.
 # Outputs: A python:3.13-slim image that runs uvicorn on 0.0.0.0:8000; models (and data needed for the Model B SHAP background) are mounted read-only at runtime.
 # How to run: docker build -t trustflow-api . then docker run -p 8000:8000 -v models:/app/models:ro -v data:/app/data:ro trustflow-api
 # Used by: local container evaluation of the A13b API; no data/ or models/ contents are copied into the image.
@@ -10,11 +10,11 @@ FROM python:3.13-slim
 # Run the service from /app inside the container.
 WORKDIR /app
 
-# Copy only pinned dependency declarations first for layer caching.
-COPY requirements.txt ./requirements.txt
+# Copy only pinned API dependency declarations first for layer caching.
+COPY requirements-api.txt ./requirements-api.txt
 
-# Install pinned Python dependencies without caching wheel downloads.
-RUN pip install --no-cache-dir -r requirements.txt
+# Install pinned API Python dependencies without caching wheel downloads.
+RUN pip install --no-cache-dir -r requirements-api.txt
 
 # Copy service and supporting source modules without any data or model artifacts.
 COPY src ./src
