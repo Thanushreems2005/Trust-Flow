@@ -1,14 +1,17 @@
-﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory state, a rolling monitor, an aggregate SQLite store, and optional shared API key auth.
-# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, and optional TRUSTFLOW_API_KEY/X-API-Key values.
-# Outputs: JSON health metadata, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, 401 for missing or wrong API keys when configured, and no stack traces in responses.
+﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory or optionally journaled feature state, a rolling monitor, an aggregate SQLite store, and optional shared API key auth.
+# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, optional TRUSTFLOW_JOURNAL_KEY, and optional TRUSTFLOW_API_KEY/X-API-Key values.
+# Outputs: JSON health metadata, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, 503 for journal write failures, 401 for missing or wrong API keys when configured, and no stack traces in responses.
 # How to run: .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
-# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, and tests/test_api_auth.py through FastAPI TestClient.
+# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, tests/test_api_auth.py, and tests/test_api_persistence.py through FastAPI TestClient.
 
 # Use UTC timestamps for aggregate scored-event rows.
 from datetime import datetime, timezone
 
 # Use logging to record non-fatal store write failures without failing /score.
 import logging
+
+# Use os to read the optional journal key from the environment without logging it.
+import os
 
 # Use Optional and Literal so /alerts accepts only HOLD or VERIFY as a tier filter.
 from typing import Literal, Optional
@@ -24,6 +27,9 @@ from src.api.auth import log_auth_startup_status, require_api_key
 
 # Import the monitor helpers that build logistic monitors and the separate shadow monitor.
 from src.api import config, model_loader
+
+# Import the opt-in SQLite journal and the write error mapped to HTTP 503.
+from src.api.journal import EventJournal, JournalWriteError
 
 # Import the strict request and response schemas including monitor and alert shapes.
 from src.api.monitor import build_monitors, build_shadow_monitor
@@ -50,6 +56,18 @@ from src.streaming.event_contract import EventContractError, validate_event
 LOGGER = logging.getLogger(__name__)
 
 
+# Read the optional journal key bytes from the environment without logging the value.
+def _read_journal_key():
+    # Read the raw environment value without modifying or logging it.
+    raw_key = os.environ.get("TRUSTFLOW_JOURNAL_KEY")
+    # Treat unset or empty values as journal disabled.
+    if not raw_key:
+        # Return None so no journal tables are created when the key is absent.
+        return None
+    # Encode the non-empty key as UTF-8 bytes for EventJournal.
+    return raw_key.encode("utf-8")
+
+
 # Build the FastAPI app and load frozen models once unless a test supplies a registry.
 def create_app(models=None, db_path=None):
     # Log one startup warning when TRUSTFLOW_API_KEY is unset so operators know auth is disabled.
@@ -68,10 +86,18 @@ def create_app(models=None, db_path=None):
     shadow_monitor = build_shadow_monitor(if_cut_config)
     # Resolve the SQLite path from the explicit override or the committed config default.
     database_path = config.get_database_path(monitor_config, override=db_path)
+    # Read the optional journal key without logging its value.
+    journal_key = _read_journal_key()
+    # Create the journal only when the environment explicitly enables it.
+    journal = (
+        EventJournal(database_path, journal_key)
+        if journal_key is not None
+        else None
+    )
     # Open the aggregate store and create scored_events if it is missing.
     store = ScoreStore(database_path)
-    # Create the process-local scoring service with fresh in-memory state engines.
-    service = ScoringService(models)
+    # Create the process-local scoring service, replaying journal state when enabled.
+    service = ScoringService(models, journal=journal, journal_key=journal_key)
     # Construct the FastAPI application.
     application = FastAPI(
         title="TrustFlow Scoring API",
@@ -92,6 +118,8 @@ def create_app(models=None, db_path=None):
     application.state.shadow_monitor = shadow_monitor
     # Expose the aggregate SQLite store for /alerts and /score persistence.
     application.state.store = store
+    # Expose the optional journal for startup and runtime diagnostics.
+    application.state.journal = journal
 
     # Define the health endpoint returning model names, hashes, and loaded=true.
     @application.get("/health", response_model=HealthResponse)
@@ -128,6 +156,10 @@ def create_app(models=None, db_path=None):
         except EventContractError as error:
             # Return 422 with a plain detail message and no exception chain.
             raise HTTPException(status_code=422, detail=str(error)) from None
+        # Catch journal write failures and return the generic 503 before state changes.
+        except JournalWriteError:
+            # Return 503 with a generic message and no exception chain or identifiers.
+            raise HTTPException(status_code=503, detail="journal write failed") from None
         # Catch engine state/order and validation value errors and map them to 422 responses.
         except ValueError as error:
             # Return 422 with a plain detail message and no exception chain.

@@ -1,19 +1,21 @@
 ﻿# TrustFlow Scoring API (A13a / A13b)
 
 Purpose: Document the local FastAPI scoring service endpoints, optional shared
-API key authentication, tier rule, alert-volume monitor rule and caveats, Model B
-Isolation Forest shadow watchdog, run commands, and known limits.
+API key authentication, optional feature-state journal persistence, tier rule,
+alert-volume monitor rule and caveats, Model B Isolation Forest shadow watchdog,
+run commands, and known limits.
 Inputs: `configs/api_hold_cut.json`, `configs/api_if_cut.json`,
 `configs/api_monitor.json`, `configs/reason_codes.json`, frozen Model A/Model B
 logistic artifacts, the frozen Model B Isolation Forest artifact, validated
-six-field transaction events, and optional `TRUSTFLOW_API_KEY` / `X-API-Key`
-values.
+six-field transaction events, optional `TRUSTFLOW_API_KEY` / `X-API-Key` values,
+and optional `TRUSTFLOW_JOURNAL_KEY` key material.
 Outputs: A reference for running and interpreting the `/health`, `/score`,
-`/monitor`, and `/alerts` endpoints, including `401` behavior when API key
-authentication is enabled.
+`/monitor`, and `/alerts` endpoints, including `401` API-key behavior, `503`
+journal write-failure behavior, and opt-in restart restoration of feature state
+and sequence guards.
 How to run: See the uvicorn and Docker sections below.
-Used by: operators and reviewers of the A13a/A13b/A17 API service and API key
-authentication.
+Used by: operators and reviewers of the A13a/A13b/A17 API service, API key
+authentication, and the A24c feature-state journal wiring.
 
 ## Endpoints
 
@@ -28,8 +30,11 @@ authentication.
   `would_alert`, and `mode: "shadow"`; Model A responses never include it.
   Unknown models return `400`; invalid input returns `422`; responses never
   include stack traces. Each scored event also updates that model's monitor
-  and writes one aggregate row to SQLite. If the SQLite write fails, the score
-  is still returned, the monitor is still updated, and the error is logged.
+  and writes one aggregate row to SQLite. If the aggregate SQLite write fails,
+  the score is still returned, the monitor is still updated, and the error is
+  logged. When the opt-in feature-state journal is enabled and its append fails,
+  `/score` returns `503` with the generic detail `journal write failed` before
+  feature state or the sequence guard advances.
 - `GET /monitor` returns per-model `status`, `alert_rate`, `baseline_rate`,
   `window_size`, and `fallback_recommended`. Model B also includes a separate
   `shadow` object with `status`, `alert_rate`, `baseline_rate`, and
@@ -56,6 +61,44 @@ environment variable.
 - Keys are compared with `hmac.compare_digest`.
 - This is one shared key only: there is no key rotation, no users or per-user
   identity, and no rate limits. It does not add authorization roles.
+
+## Feature-state journal (opt-in)
+
+Feature-state persistence is opt-in and controlled by the
+`TRUSTFLOW_JOURNAL_KEY` environment variable.
+
+- When `TRUSTFLOW_JOURNAL_KEY` is non-empty, the API opens an `EventJournal` on
+  the same SQLite database path as `ScoreStore` (`artifacts/api/trustflow.db` by
+  default, configured by `configs/api_monitor.json`). When the variable is
+  unset or empty, the journal is off, behavior is unchanged, and no
+  `journal_meta` or `journal_events` tables are created.
+- Journal rows store HMAC-SHA256 tokens for `nameOrig` and `nameDest`, not raw
+  account IDs, plus model, event sequence, step, type, amount, and row id. The
+  key itself is not stored or logged.
+- On a successful request, the per-model lock checks the sequence guard,
+  appends and commits the journal row, and then updates the in-memory
+  `StateEngine` using the same HMAC tokens used on replay. If the journal append
+  raises `JournalWriteError`, `/score` returns `503` with the generic message
+  `journal write failed` before feature state or `last_sequences` changes; the
+  same request can be retried. Aggregate `scored_events` write failures keep
+  their existing non-fatal behavior.
+- On startup, each model's journal is replayed in row-id order through
+  `StateEngine.process_event` only, with no scoring, monitor updates, or SQLite
+  writes. Rows the engine rejects are skipped as live rejected events were, and
+  `last_sequences` is set only after the engine accepts a row, mirroring live
+  behavior. Feature state and per-model sequence guards are restored; duplicate
+  or backward sequences after restart return `422`.
+- Monitor state is not restored: logistic and shadow monitor windows reset on
+  restart. Existing aggregate `scored_events` rows and alerts remain in SQLite.
+- Startup fails clearly on `JournalKeyMismatch`, `JournalVersionError`, or
+  `JournalCorruptError`, without logging raw IDs or the key. A lost or changed
+  key makes the existing journal unusable (`journal_meta.key_check` will not
+  match); there is no key rotation or recovery path.
+- The journal is append-only and unbounded: it has one row per appended event
+  and no truncation or compaction, so disk use and restart replay cost grow
+  linearly with the number of journaled events.
+- Single process only. Multiple workers or processes are not supported because
+  feature state remains per process and one SQLite journal is shared.
 
 ## Tier rule
 
@@ -146,8 +189,12 @@ enable authentication, then send the same value in the `X-API-Key` header:
 
 ```powershell
 $env:TRUSTFLOW_API_KEY = "<your-shared-key>"
+$env:TRUSTFLOW_JOURNAL_KEY = "<your-journal-key>"
 .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
 ```
+
+Set `TRUSTFLOW_JOURNAL_KEY` only when feature-state persistence is wanted; omit
+it to keep the original in-memory-only behavior.
 
 Docker (verified on branch `docker-check2`):
 
@@ -157,6 +204,12 @@ docker run --rm -d --name tf-api -p 8000:8000 -e TRUSTFLOW_API_KEY=<your-shared-
 ```
 
 Omit `-e TRUSTFLOW_API_KEY=...` to run with authentication disabled.
+
+For the opt-in journal in Docker, also pass `-e TRUSTFLOW_JOURNAL_KEY=<key>` and
+mount a writable volume at `/app/artifacts/api` so the SQLite database survives
+container replacement. The default `artifacts/api/trustflow.db` path is not
+covered by the read-only `models/` and `data/` mounts, and a container without
+that writable volume loses the journal and aggregate SQLite store when removed.
 
 The image installs `requirements-api.txt`, which carries the API dependency
 pins without the unused CPU `torch` wheel, and contains source and committed
@@ -183,8 +236,12 @@ Verified for A18d:
 
 ## Limits
 
-- Single process only; monitor state and feature state live in memory and are
-  lost on restart. SQLite persists aggregate scored-event rows and alerts.
+- Single process only; monitor state lives in memory and resets on restart.
+  Feature state also lives in memory and is lost on restart unless the opt-in
+  `TRUSTFLOW_JOURNAL_KEY` journal is enabled, in which case feature state and
+  sequence guards are restored from SQLite. SQLite persists aggregate
+  scored-event rows and alerts. The opt-in journal is unbounded and replay cost
+  grows with journal length; a lost or changed key makes the journal unusable.
 - Optional authentication is one shared API key supplied through
   `TRUSTFLOW_API_KEY`; there is no key rotation, no users, no authorization, and
   no rate limits. `/health` remains unauthenticated.
