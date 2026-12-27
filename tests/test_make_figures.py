@@ -1,6 +1,6 @@
-# Purpose: Define the failing-first contract for the A30 paper-figure generator that reads stored aggregate result files only.
+# Purpose: Define the failing-first contract for the A30/A32 paper-figure generator that reads stored aggregate result files only.
 # Inputs: Small temporary JSON fixtures written inside tests; no model, data, or raw row files are read.
-# Outputs: Unittest pass/fail results for stored-value loading, missing file/key errors, and three PNG outputs in a temp directory.
+# Outputs: Unittest pass/fail results for stored-value loading, split-window reading, missing file/key errors, and five PNG outputs in a temp directory.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_make_figures -v
 # Used by: The A30 figure-generation step and the full repository test suite.
 
@@ -20,6 +20,14 @@ from pathlib import Path
 from scripts.make_figures import (
     # Import the figure 1 title constant so the label wording can be asserted.
     FIG1_TITLE,
+    # Import the Kafka side-box wording constant so the required A32 label can be asserted.
+    FIG4_KAFKA_SIDE_BOX,
+    # Import the figure 5 title constant so the required A32 wording can be asserted.
+    FIG5_TITLE,
+    # Import the figure 5 marker label constant so the required shift wording can be asserted.
+    FIG5_ELLIPTIC_MARKER_LABEL,
+    # Import the figure 5 footnote constant so the required Model B validation note can be asserted.
+    FIG5_FOOTNOTE,
     # Import the count helper that counts PASS and FAIL stored rows.
     count_status_rows,
     # Load the Elliptic ablation PR-AUC values from a stored JSON path.
@@ -30,7 +38,9 @@ from scripts.make_figures import (
     load_audit_statuses,
     # Load stored pass/fail row counts for audits that have row lists.
     load_audit_counts,
-    # Write the three figure PNGs from stored JSON paths into an output directory.
+    # Load all three figure 5 split-window definitions from stored files.
+    load_split_windows,
+    # Write the five figure PNGs from stored JSON paths into an output directory.
     write_figures,
 )
 
@@ -79,6 +89,22 @@ def _write_fixture(root, omit_ablation_key=False):
         "test": test_block,
         # Store the exploratory before/after segment block.
         "exploratory_test_windows": window_block,
+        # Store sentinel Elliptic split definitions for the figure 5 window reader.
+        "splits": {
+            # Store a distinct sentinel train range in stored split format.
+            "train": {"steps": [31, 34]},
+            # Store a distinct sentinel validation range in stored split format.
+            "validation": {"steps": [35, 37]},
+            # Store a distinct sentinel test range in stored split format.
+            "test": {"steps": [38, 45]},
+            # Store exploratory segment ranges so the step-43 marker is read from stored data.
+            "exploratory": {
+                # Store the pre-marker exploratory segment.
+                "steps_35_42": {"steps": [38, 41]},
+                # Store the post-marker exploratory segment whose first step defines the marker.
+                "steps_43_49": {"steps": [42, 45]},
+            },
+        },
     }
     # Build the audit fixture with mixed stored PASS/FAIL statuses at the keys the loader reads.
     audit = {
@@ -146,6 +172,49 @@ def _write_fixture(root, omit_ablation_key=False):
     audit_path.write_text(json.dumps(audit), encoding="utf-8")
     # Return both temporary fixture paths to the test.
     return elliptic_path, audit_path
+
+
+# Write small stored-style model result fixtures whose window values are unique sentinels.
+def _write_window_fixtures(root):
+    # Store the PaySim Model A window keys used by the figure 5 reader.
+    model_a_fixture = {
+        # Store a sentinel train window.
+        "train_steps": [2, 4],
+        # Store a sentinel validation window.
+        "validation_steps": [5, 7],
+        # Store a sentinel test window.
+        "test_steps": [8, 10],
+    }
+    # Write the Model A result fixture as UTF-8 JSON on disk.
+    model_a_path = root / "model_a_results_fixture.json"
+    # Encode the PaySim fixture without touching the repository models directory.
+    model_a_path.write_text(json.dumps(model_a_fixture), encoding="utf-8")
+    # Store the Model B training and test window keys used by the figure 5 reader.
+    model_b_fixture = {
+        # Store a sentinel training window that matches the stored validation window.
+        "train_steps": [21, 25],
+        # Store a sentinel test window.
+        "test_steps": [26, 30],
+    }
+    # Write the Model B result fixture into the temporary directory.
+    model_b_path = root / "model_b_results_fixture.json"
+    # Encode the Model B fixture as UTF-8 JSON on disk.
+    model_b_path.write_text(json.dumps(model_b_fixture), encoding="utf-8")
+    # Store the Model B IF metadata keys used for history and consistency checks.
+    model_b_if_fixture = {
+        # Store a sentinel history window.
+        "history_steps": [11, 20],
+        # Store the stored validation window equal to the Model B training window.
+        "validation_steps": [21, 25],
+        # Store the stored IF test window equal to the Model B test window.
+        "test_steps": [26, 30],
+    }
+    # Write the Model B IF result fixture into the temporary directory.
+    model_b_if_path = root / "model_b_if_results_fixture.json"
+    # Encode the Model B IF fixture as UTF-8 JSON on disk.
+    model_b_if_path.write_text(json.dumps(model_b_if_fixture), encoding="utf-8")
+    # Return all three temporary fixture paths to the test.
+    return model_a_path, model_b_path, model_b_if_path
 
 
 # Cover stored-value loading, explicit errors, and PNG generation in one test class.
@@ -253,6 +322,71 @@ class MakeFiguresTests(unittest.TestCase):
             # Require the helper to return exactly the fixture PASS and FAIL counts.
             self.assertEqual(count_status_rows(stored["rows"], fixture_path), {"pass": 2, "fail": 2})
 
+    # Verify the split-window reader returns exactly the temporary fixture values.
+    def test_window_reader_equals_temp_fixture(self):
+        # Create a temporary directory for the window fixture files.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Resolve the temporary root path.
+            root = Path(temp_dir)
+            # Write the sentinel Elliptic fixture that includes stored-style splits.
+            elliptic_path, _ = _write_fixture(root)
+            # Write the three sentinel model result fixtures.
+            model_a_path, model_b_path, model_b_if_path = _write_window_fixtures(root)
+            # Read every displayed split range from the temporary stored-style files.
+            windows = load_split_windows(
+                model_a_path,
+                model_b_path,
+                model_b_if_path,
+                elliptic_path,
+            )
+            # Require exact round-trip equality with the unique fixture values.
+            self.assertEqual(
+                windows,
+                {
+                    # Check every PaySim range read from the Model A fixture.
+                    "PaySim": {
+                        "train": (2, 4),
+                        "validation": (5, 7),
+                        "test": (8, 10),
+                        "marker_step": None,
+                    },
+                    # Check every synthetic ATO range read from the Model B fixtures.
+                    "Synthetic ATO": {
+                        "history": (11, 20),
+                        "train": (21, 25),
+                        "validation": (21, 25),
+                        "test": (26, 30),
+                        "marker_step": None,
+                    },
+                    # Check every Elliptic range and marker read from the Elliptic fixture.
+                    "Elliptic": {
+                        "train": (31, 34),
+                        "validation": (35, 37),
+                        "test": (38, 45),
+                        "marker_step": 42,
+                    },
+                },
+            )
+
+    # Verify the figure 4 and figure 5 required wording constants.
+    def test_fig4_fig5_wording_contracts(self):
+        # Require the Kafka side box to carry the exact requested phrase.
+        self.assertEqual(
+            FIG4_KAFKA_SIDE_BOX.replace("\n", " "),
+            "Kafka streaming demo path (separate scorer)",
+        )
+        # Require the exact figure 5 title from the A32 request.
+        self.assertEqual(FIG5_TITLE, "Chronological train/validation/test split")
+        # Require the Elliptic marker label wording from the A32 request.
+        self.assertEqual(FIG5_ELLIPTIC_MARKER_LABEL, "consistent with a shift")
+        # Require the synthetic ATO footnote wording and source reference.
+        self.assertEqual(
+            FIG5_FOOTNOTE,
+            "Model B trains on the generated validation window (docs/model-results.md:41-42)",
+        )
+        # Require the figure 5 title and labels not to use the forbidden leakage phrase.
+        self.assertNotIn("no leakage", FIG5_TITLE.lower())
+
     # Verify the figure 1 title wording omits A19 and matches the requested title.
     def test_fig1_title_has_no_a19(self):
         # Require the figure 1 title label to contain no A19 abbreviation.
@@ -292,19 +426,28 @@ class MakeFiguresTests(unittest.TestCase):
             # Check the source fixture filename appears in the error text.
             self.assertIn(elliptic_path.name, message)
 
-    # Verify the script writes exactly three PNG files into a temporary output directory.
-    def test_write_figures_writes_three_pngs_to_temp_dir(self):
+    # Verify the script writes exactly five PNG files into a temporary output directory.
+    def test_write_figures_writes_five_pngs_to_temp_dir(self):
         # Create one temporary directory for fixtures and another for figure output.
         with tempfile.TemporaryDirectory() as temp_dir:
             # Resolve the temporary root path.
             root = Path(temp_dir)
             # Write the fixture files and receive their paths.
             elliptic_path, audit_path = _write_fixture(root)
+            # Write the three window fixtures needed by the figure 5 reader.
+            model_a_path, model_b_path, model_b_if_path = _write_window_fixtures(root)
             # Choose a temporary output directory that does not exist yet.
             output_dir = root / "figures"
-            # Generate all three figures from the fixture inputs.
-            written = write_figures(elliptic_path, audit_path, output_dir)
-            # Require exactly the three documented PNG names to be returned.
+            # Generate all five figures from the fixture inputs.
+            written = write_figures(
+                elliptic_path,
+                audit_path,
+                output_dir,
+                model_a_results=model_a_path,
+                model_b_results=model_b_path,
+                model_b_if_results=model_b_if_path,
+            )
+            # Require exactly the five documented PNG names to be returned.
             self.assertEqual(
                 sorted(path.name for path in written),
                 [
@@ -314,6 +457,10 @@ class MakeFiguresTests(unittest.TestCase):
                     "fig2_elliptic_step43.png",
                     # Audit status grid filename.
                     "fig3_audit_status.png",
+                    # Verified architecture diagram filename.
+                    "fig4_architecture.png",
+                    # Stored split-window timeline filename.
+                    "fig5_split_timeline.png",
                 ],
             )
             # Require each returned path to exist on disk.
