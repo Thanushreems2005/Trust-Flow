@@ -1,12 +1,12 @@
-# Paper Figures (A30)
+# Paper Figures (A30/A32)
 
-**Purpose:** Document the three A30 paper figures generated only from stored aggregate result files.
-**Inputs:** `docs/elliptic-raw.json` and `docs/trust-audit-v2-raw.json` (with `docs/trust-audit-v2.md` as the recorded status table).
-**Outputs:** `docs/figures/fig1_elliptic_ablation.png`, `docs/figures/fig2_elliptic_step43.png`, and `docs/figures/fig3_audit_status.png`.
+**Purpose:** Document the five A30/A32 paper figures generated only from stored aggregate result files, stored split definitions, and verified code-path labels.
+**Inputs:** `docs/elliptic-raw.json`, `docs/trust-audit-v2-raw.json` (with `docs/trust-audit-v2.md` as the recorded status table), the read-only stored result definitions `models/model_a/final_results.json`, `models/model_b/final_results.json`, and `models/model_b/if_final_results.json`, and verified API/streaming source paths for figure 4.
+**Outputs:** `docs/figures/fig1_elliptic_ablation.png`, `docs/figures/fig2_elliptic_step43.png`, `docs/figures/fig3_audit_status.png`, `docs/figures/fig4_architecture.png`, and `docs/figures/fig5_split_timeline.png`.
 **How to run:** `.venv\Scripts\python.exe scripts\make_figures.py`
-**Used by:** The A30 paper figure deliverable and reviewers.
+**Used by:** The A30/A32 paper figure deliverable and reviewers.
 
-All three figures contain aggregates only. They include no raw transaction or account IDs and no raw rows. Every plotted value is read from the stored result files at generation time; no model was retrained, rescored, or loaded.
+Figures 1-3 and 5 contain aggregates and stored window definitions only. Figure 4 is a verified code-path diagram built with matplotlib patches and arrows only. None of the figures include raw transaction or account IDs or raw rows. Every plotted number and window is read from the stated stored files at generation time; no model was retrained, rescored, or loaded.
 
 ## Figure 1: Elliptic ablation
 
@@ -30,4 +30,18 @@ All three figures contain aggregates only. They include no raw transaction or ac
 - **Caption:** Pass/fail grid of the seven audit statuses stored in the declared v2 amendment (`docs/trust-audit-v2.md` status table). Each tile shows its stored status. Pass/fail row counts are read by code from the stored row lists only where those lists exist: Audit 1 (1a) from `audit_1a.estimators`, Audit 1b from `audit_1b.estimators`, and Audit 2 from `audit2.estimators`. Audit 1c, Audit 3 required, Audit 3 Model B exploratory, and Hash guard show the stored status only. The Audit 1c cell includes the footnote "passed on fake-broker evidence only", and the bottom line reads "Thresholds frozen in advance; see docs/audit-interpretation.md".
 - **Source file:** `docs/trust-audit-v2-raw.json`
 - **Source keys:** `audit_status.audit1`, `audit_1b.status`, `audit_1c.status`, `audit_status.audit2`, `audit_status.audit3`, `audit_status.audit3_exploratory`, `hash_guard.status`, `audit_1a.estimators.*.status`, `audit_1b.estimators.*.status`, and `audit2.estimators.*.status`
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_figures.py`
+
+## Figure 4: TrustFlow serving architecture
+
+- **File:** `docs/figures/fig4_architecture.png`
+- **Caption:** Verified architecture diagram titled "TrustFlow serving architecture (verified code paths)" drawn with matplotlib patches and arrows only. The HTTP chain shows `POST /score` event in, API key check when `TRUSTFLOW_API_KEY` is configured, strict six-field event contract validation, per-model monotonic sequence guard, optional journal (HMAC-SHA256 tokens, SQLite), state engine (feature state), Model A (XGBoost) and Model B (logistic), and Isolation Forest as the dashed Model B shadow watchdog. Model outputs feed tier (`HOLD` / `VERIFY` / `ALLOW`) plus top-3 SHAP reasons and the response, with the Model B watchdog attached directly to the response. The `/score` aggregate fields branch to in-memory monitors (per-model plus Model B shadow monitor) feeding `GET /monitor`, and to the aggregate SQLite store (no raw account IDs) feeding `GET /alerts` (flagged rows only). `GET /health` and `GET /ready` are shown open. A separate dashed side box reads "Kafka streaming demo path (separate scorer)" with no arrows into the HTTP chain. No Top-K box is drawn.
+- **Source files:** Verified code paths only: `src/api/app.py:66-74`, `src/api/app.py:142-152`, `src/api/app.py:176-337`; `src/api/scoring.py:79-111`, `src/api/scoring.py:141-229`, `src/api/scoring.py:233-337`; `src/api/auth.py:23-75`; `src/api/journal.py:123-141`, `src/api/journal.py:243-328`; `src/streaming/event_contract.py:51-116`; `src/feature_engineering/step01_state_engine.py:713-726`; `src/api/model_loader.py:207-272`; `src/api/monitor.py:31-140`; `src/api/store.py:23-42`, `src/api/store.py:110-226`; `src/streaming/kafka_broker.py:34-248`; `src/streaming/scorer.py:18-173`.
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_figures.py`
+
+## Figure 5: Chronological split timeline
+
+- **File:** `docs/figures/fig5_split_timeline.png`
+- **Caption:** Three horizontal timelines titled "Chronological train/validation/test split" for PaySim, Synthetic ATO, and Elliptic. All displayed ranges and tick labels are read from the stored result files at generation time. PaySim uses blue Train, vermilion Validation, and green Test segments. Synthetic ATO uses a grey History segment labelled "feature history only, no fraud labels used", followed by blue Train and green Test segments. Elliptic uses blue Train, vermilion Validation, and green Test segments with a dashed marker at the stored step-43 boundary labelled "consistent with a shift". The bottom footnote reads "Model B trains on the generated validation window (docs/model-results.md:41-42)".
+- **Source files and keys:** `models/model_a/final_results.json` (`train_steps`, `validation_steps`, `test_steps`); `models/model_b/final_results.json` (`train_steps`, `test_steps`); `models/model_b/if_final_results.json` (`history_steps`, `validation_steps`, `test_steps`); `docs/elliptic-raw.json` (`splits.train.steps`, `splits.validation.steps`, `splits.test.steps`, and `splits.exploratory.steps_43_49.steps` for the dashed boundary).
 - **Regenerate:** `.venv\Scripts\python.exe scripts\make_figures.py`
