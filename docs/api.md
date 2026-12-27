@@ -1,16 +1,19 @@
 ﻿# TrustFlow Scoring API (A13a / A13b)
 
-Purpose: Document the local FastAPI scoring service endpoints, tier rule,
-alert-volume monitor rule and caveats, Model B Isolation Forest shadow
-watchdog, run commands, and known limits.
+Purpose: Document the local FastAPI scoring service endpoints, optional shared
+API key authentication, tier rule, alert-volume monitor rule and caveats, Model B
+Isolation Forest shadow watchdog, run commands, and known limits.
 Inputs: `configs/api_hold_cut.json`, `configs/api_if_cut.json`,
 `configs/api_monitor.json`, `configs/reason_codes.json`, frozen Model A/Model B
-logistic artifacts, the frozen Model B Isolation Forest artifact, and
-validated six-field transaction events.
+logistic artifacts, the frozen Model B Isolation Forest artifact, validated
+six-field transaction events, and optional `TRUSTFLOW_API_KEY` / `X-API-Key`
+values.
 Outputs: A reference for running and interpreting the `/health`, `/score`,
-`/monitor`, and `/alerts` endpoints.
+`/monitor`, and `/alerts` endpoints, including `401` behavior when API key
+authentication is enabled.
 How to run: See the uvicorn and Docker sections below.
-Used by: operators and reviewers of the A13a/A13b/A17 API service.
+Used by: operators and reviewers of the A13a/A13b/A17 API service and API key
+authentication.
 
 ## Endpoints
 
@@ -35,6 +38,24 @@ Used by: operators and reviewers of the A13a/A13b/A17 API service.
   alerts (`id`, `model`, `scored_at`, `score`, `tier`) newest first. The limit
   is capped at 200. Any tier other than `HOLD` or `VERIFY` returns `422`.
   Raw account IDs and other input fields are never stored.
+
+## API key authentication
+
+API key authentication is optional and controlled by the `TRUSTFLOW_API_KEY`
+environment variable.
+
+- When `TRUSTFLOW_API_KEY` is set, `POST /score`, `GET /monitor`, and
+  `GET /alerts` require the key in the `X-API-Key` request header.
+- A missing or wrong `X-API-Key` returns HTTP `401` with a generic error
+  message; neither the configured key nor the supplied key is returned or
+  logged.
+- `GET /health` remains open without a key so Docker health checks continue to
+  work.
+- When `TRUSTFLOW_API_KEY` is unset or empty, authentication is off and all
+  routes work as before. Startup logs one warning: `API auth disabled`.
+- Keys are compared with `hmac.compare_digest`.
+- This is one shared key only: there is no key rotation, no users or per-user
+  identity, and no rate limits. It does not add authorization roles.
 
 ## Tier rule
 
@@ -120,9 +141,11 @@ watchdog study details.
 
 ## How to run
 
-Local uvicorn (from the repository root):
+Local uvicorn (from the repository root). Set `TRUSTFLOW_API_KEY` first to
+enable authentication, then send the same value in the `X-API-Key` header:
 
 ```powershell
+$env:TRUSTFLOW_API_KEY = "<your-shared-key>"
 .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
 ```
 
@@ -130,8 +153,10 @@ Docker (verified on branch `docker-check2`):
 
 ```powershell
 docker build -t trustflow-api .
-docker run --rm -d --name tf-api -p 8000:8000 -v <absolute path to models>:/app/models:ro -v <absolute path to data>:/app/data:ro trustflow-api
+docker run --rm -d --name tf-api -p 8000:8000 -e TRUSTFLOW_API_KEY=<your-shared-key> -v <absolute path to models>:/app/models:ro -v <absolute path to data>:/app/data:ro trustflow-api
 ```
+
+Omit `-e TRUSTFLOW_API_KEY=...` to run with authentication disabled.
 
 The image installs `requirements-api.txt`, which carries the API dependency
 pins without the unused CPU `torch` wheel, and contains source and committed
@@ -160,6 +185,8 @@ Verified for A18d:
 
 - Single process only; monitor state and feature state live in memory and are
   lost on restart. SQLite persists aggregate scored-event rows and alerts.
-- No authentication or authorization.
+- Optional authentication is one shared API key supplied through
+  `TRUSTFLOW_API_KEY`; there is no key rotation, no users, no authorization, and
+  no rate limits. `/health` remains unauthenticated.
 - Uses simulated/synthetic data and frozen research artifacts.
 - Not production-hardened or production-ready.
