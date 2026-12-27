@@ -1,27 +1,38 @@
 ﻿# TrustFlow Scoring API (A13a / A13b)
 
-Purpose: Document the local FastAPI scoring service endpoints, optional shared
-API key authentication, optional feature-state journal persistence, tier rule,
-alert-volume monitor rule and caveats, Model B Isolation Forest shadow watchdog,
-run commands, and known limits.
+Purpose: Document the local FastAPI scoring service endpoints, readiness probe,
+optional shared API key authentication, optional feature-state journal
+persistence, tier rule, alert-volume monitor rule and caveats, Model B Isolation
+Forest shadow watchdog, run commands, and known limits.
 Inputs: `configs/api_hold_cut.json`, `configs/api_if_cut.json`,
 `configs/api_monitor.json`, `configs/reason_codes.json`, frozen Model A/Model B
 logistic artifacts, the frozen Model B Isolation Forest artifact, validated
 six-field transaction events, optional `TRUSTFLOW_API_KEY` / `X-API-Key` values,
 and optional `TRUSTFLOW_JOURNAL_KEY` key material.
-Outputs: A reference for running and interpreting the `/health`, `/score`,
-`/monitor`, and `/alerts` endpoints, including `401` API-key behavior, `503`
-journal write-failure behavior, and opt-in restart restoration of feature state
-and sequence guards.
+Outputs: A reference for running and interpreting the `/health`, `/ready`,
+`/score`, `/monitor`, and `/alerts` endpoints, including `401` API-key behavior,
+`503` journal write-failure behavior, readiness `200`/`503` behavior, and opt-in
+restart restoration of feature state and sequence guards.
 How to run: See the uvicorn and Docker sections below.
 Used by: operators and reviewers of the A13a/A13b/A17 API service, API key
-authentication, and the A24c feature-state journal wiring.
+authentication, the A24c feature-state journal wiring, and the A25a readiness
+probe.
 
 ## Endpoints
 
 - `GET /health` returns `status`, `loaded=true`, frozen model names, and
   verified SHA-256 hashes for `"a"`, `"b"`, and `"b_if"`. Startup verifies the
   frozen Model B Isolation Forest hash `b_if` and refuses to start on mismatch.
+- `GET /ready` is an unauthenticated readiness probe for orchestrators. It
+  returns `200` with `ready: true` and checks for models, store, and journal
+  using only `ok`, `fail`, or `disabled` values. The models check verifies both
+  registry entries are present without re-hashing artifacts. The store check
+  runs a no-write `BEGIN IMMEDIATE` then `ROLLBACK` probe on the configured
+  SQLite path. The journal check is `disabled` when `TRUSTFLOW_JOURNAL_KEY` is
+  unset or empty and `ok` only when its enabled probe passes. Any failure
+  returns `503` with `ready: false`; responses never include paths, account IDs,
+  keys, or exception text, and failure logs include only the exception class.
+  The probe writes zero rows to `scored_events`.
 - `POST /score` accepts one transaction event plus `model` (`"a"` or `"b"`)
   and returns `score`, `threshold`, `flagged`, `tier`, and `top3_reasons`.
   `top3_reasons` lists up to three signed SHAP feature contributions with
@@ -54,8 +65,8 @@ environment variable.
 - A missing or wrong `X-API-Key` returns HTTP `401` with a generic error
   message; neither the configured key nor the supplied key is returned or
   logged.
-- `GET /health` remains open without a key so Docker health checks continue to
-  work.
+- `GET /health` and `GET /ready` remain open without a key so Docker health
+  checks and orchestrator readiness probes continue to work.
 - When `TRUSTFLOW_API_KEY` is unset or empty, authentication is off and all
   routes work as before. Startup logs one warning: `API auth disabled`.
 - Keys are compared with `hmac.compare_digest`.
@@ -244,6 +255,6 @@ Verified for A18d:
   grows with journal length; a lost or changed key makes the journal unusable.
 - Optional authentication is one shared API key supplied through
   `TRUSTFLOW_API_KEY`; there is no key rotation, no users, no authorization, and
-  no rate limits. `/health` remains unauthenticated.
+  no rate limits. `/health` and `/ready` remain unauthenticated.
 - Uses simulated/synthetic data and frozen research artifacts.
 - Not production-hardened or production-ready.
