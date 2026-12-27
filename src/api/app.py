@@ -1,8 +1,8 @@
-﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory state, a rolling monitor, and an aggregate SQLite store.
-# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, and temporary or configured SQLite paths.
-# Outputs: JSON health metadata, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, and no stack traces in responses.
+﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory state, a rolling monitor, an aggregate SQLite store, and optional shared API key auth.
+# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, and optional TRUSTFLOW_API_KEY/X-API-Key values.
+# Outputs: JSON health metadata, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, 401 for missing or wrong API keys when configured, and no stack traces in responses.
 # How to run: .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
-# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, and tests/test_api_monitor_store.py through FastAPI TestClient.
+# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, and tests/test_api_auth.py through FastAPI TestClient.
 
 # Use UTC timestamps for aggregate scored-event rows.
 from datetime import datetime, timezone
@@ -13,11 +13,14 @@ import logging
 # Use Optional and Literal so /alerts accepts only HOLD or VERIFY as a tier filter.
 from typing import Literal, Optional
 
-# Import FastAPI, HTTPException, Query, and Request for endpoints, query constraints, and controlled error statuses.
-from fastapi import FastAPI, HTTPException, Query, Request
+# Import FastAPI, Depends, HTTPException, Query, and Request for endpoints, auth dependencies, query constraints, and controlled error statuses.
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 
 # Build plain JSON error bodies for unhandled exceptions without exposing tracebacks.
 from fastapi.responses import JSONResponse
+
+# Import the optional API key dependency and startup warning helper.
+from src.api.auth import log_auth_startup_status, require_api_key
 
 # Import the monitor helpers that build logistic monitors and the separate shadow monitor.
 from src.api import config, model_loader
@@ -49,6 +52,8 @@ LOGGER = logging.getLogger(__name__)
 
 # Build the FastAPI app and load frozen models once unless a test supplies a registry.
 def create_app(models=None, db_path=None):
+    # Log one startup warning when TRUSTFLOW_API_KEY is unset so operators know auth is disabled.
+    log_auth_startup_status()
     # Load both frozen models once when the caller does not supply an already loaded registry.
     if models is None:
         # Verify hashes and load adapters/backgrounds through the loader module.
@@ -94,8 +99,13 @@ def create_app(models=None, db_path=None):
         # Return the service health dictionary built from loaded metadata.
         return service.health()
 
-    # Define the single-event scoring endpoint with aggregate persistence and monitor updates.
-    @application.post("/score", response_model=ScoreResponse, response_model_exclude_none=True)
+    # Define the single-event scoring endpoint with required optional API key auth, aggregate persistence, and monitor updates.
+    @application.post(
+        "/score",
+        response_model=ScoreResponse,
+        response_model_exclude_none=True,
+        dependencies=[Depends(require_api_key)],
+    )
     def score(request: ScoreRequest):
         # Normalise the requested model selector to lowercase for lookup.
         model_key = str(request.model).strip().lower()
@@ -159,11 +169,12 @@ def create_app(models=None, db_path=None):
         # Return the exact five-field /score response body.
         return response_body
 
-    # Define the per-model rolling alert-volume monitor endpoint.
+    # Define the per-model rolling alert-volume monitor endpoint with required optional API key auth.
     @application.get(
         "/monitor",
         response_model=dict[str, MonitorSnapshot],
         response_model_exclude_none=True,
+        dependencies=[Depends(require_api_key)],
     )
     def monitor():
         # Build one snapshot per supported model in fixed key order.
@@ -185,8 +196,12 @@ def create_app(models=None, db_path=None):
         # Return exactly one snapshot per supported model in fixed key order.
         return snapshots
 
-    # Define the recent alert query endpoint with a capped limit and optional tier filter.
-    @application.get("/alerts", response_model=list[AlertItem])
+    # Define the recent alert query endpoint with required optional API key auth, a capped limit, and optional tier filter.
+    @application.get(
+        "/alerts",
+        response_model=list[AlertItem],
+        dependencies=[Depends(require_api_key)],
+    )
     def alerts(
         limit: int = Query(default=50, ge=1),
         tier: Optional[Literal["HOLD", "VERIFY"]] = Query(default=None),
