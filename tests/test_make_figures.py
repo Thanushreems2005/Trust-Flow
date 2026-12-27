@@ -218,12 +218,12 @@ class MakeFiguresTests(unittest.TestCase):
             self.assertEqual(
                 sorted(path.name for path in written),
                 [
-                    # Audit status grid filename.
-                    "fig3_audit_status.png",
                     # Elliptic ablation grouped-bar filename.
                     "fig1_elliptic_ablation.png",
                     # Elliptic step-43 before/after filename.
                     "fig2_elliptic_step43.png",
+                    # Audit status grid filename.
+                    "fig3_audit_status.png",
                 ],
             )
             # Require each returned path to exist on disk.
