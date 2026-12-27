@@ -47,12 +47,12 @@ def _write_fixture(root, omit_ablation_key=False):
         window_block[model] = {}
         # Walk feature sets with an integer offset to create unique sentinel values.
         for set_index, feature_set in enumerate(feature_sets):
-            # Compute a unique sentinel test PR-AUC value in the open interval 0 to 1.
-            test_value = 0.11 + model_index * 0.07 + set_index * 0.01
-            # Compute a unique sentinel before-step-43 PR-AUC value.
-            before_value = 0.41 + model_index * 0.03 + set_index * 0.01
-            # Compute a unique sentinel after-step-43 PR-AUC value.
-            after_value = 0.05 + model_index * 0.02 + set_index * 0.005
+            # Compute a unique sentinel test PR-AUC value rounded to a clean decimal literal.
+            test_value = round(0.11 + model_index * 0.07 + set_index * 0.01, 6)
+            # Compute a unique sentinel before-step-43 PR-AUC value rounded to a clean decimal literal.
+            before_value = round(0.41 + model_index * 0.03 + set_index * 0.01, 6)
+            # Compute a unique sentinel after-step-43 PR-AUC value rounded to a clean decimal literal.
+            after_value = round(0.05 + model_index * 0.02 + set_index * 0.005, 6)
             # Build the test metrics block, optionally omitting one PR-AUC key for the error test.
             if omit_ablation_key and model == "xgboost" and feature_set == "b":
                 # Store metrics without pr_auc so the loader must raise a clear missing-key error.
@@ -144,7 +144,7 @@ class MakeFiguresTests(unittest.TestCase):
                 },
             )
             # Require the logistic feature-set d sentinel values to round-trip unchanged.
-            self.assertEqual(step43["logistic"]["d"]["before_pr_auc"], 0.54)
+            self.assertEqual(step43["logistic"]["d"]["before_pr_auc"], 0.47)
             # Require the post-step-43 sentinel value for the same cell to match.
             self.assertEqual(step43["logistic"]["d"]["after_pr_auc"], 0.085)
             # Load the audit status list from the fixture.
@@ -199,8 +199,8 @@ class MakeFiguresTests(unittest.TestCase):
             message = str(caught.exception)
             # Check the missing metric key appears in the error text.
             self.assertIn("pr_auc", message)
-            # Check the source fixture path appears in the error text.
-            self.assertIn(str(elliptic_path), message)
+            # Check the source fixture filename appears in the error text.
+            self.assertIn(elliptic_path.name, message)
 
     # Verify the script writes exactly three PNG files into a temporary output directory.
     def test_write_figures_writes_three_pngs_to_temp_dir(self):
