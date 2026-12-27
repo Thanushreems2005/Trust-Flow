@@ -53,6 +53,15 @@ M_EVENTS = 20
 # Use the full parity fixture length for control and restarted runs.
 TOTAL_EVENTS = N_EVENTS + M_EVENTS
 
+# Record the pre-restart event count for the long-horizon parity test.
+N_LONG = 300
+
+# Record the post-restart event count for the long-horizon parity test.
+M_LONG = 100
+
+# Use all long-horizon events for the no-journal control run.
+TOTAL_LONG = N_LONG + M_LONG
+
 
 # Build a patch.dict context that removes API auth and controls the journal key.
 def _journal_env(journal_key=None):
@@ -102,6 +111,51 @@ def _fixture_events(total=TOTAL_EVENTS):
             }
         )
     # Return the ordered event list.
+    return events
+
+
+# Build a long deterministic fixture with one distinct step per event and repeated C/M accounts.
+def _long_horizon_events(total=TOTAL_LONG):
+    # Alternate C and M prefixes across 12 repeated senders.
+    senders = tuple(
+        # Build each sender with a prefix chosen by index parity.
+        ("M" if index % 2 else "C") + f"LONGORIG{index:02d}"
+        # Cover all 12 distinct sender accounts.
+        for index in range(12)
+    )
+    # Mix C and M prefixes across 12 repeated recipients.
+    recipients = tuple(
+        # Build each recipient with an M prefix on every third index.
+        ("M" if index % 3 == 0 else "C") + f"LONGDEST{index:02d}"
+        # Cover all 12 distinct recipient accounts.
+        for index in range(12)
+    )
+    # Cycle through all three transaction types used by the existing fixture.
+    tx_types = ("TRANSFER", "PAYMENT", "CASH_OUT")
+    # Collect events in strictly increasing sequence order.
+    events = []
+    # Build exactly total events with unique steps.
+    for index in range(total):
+        # Assign one unique step per event so 400 steps exceed the 168-step window.
+        step = 1 + index
+        # Append one six-field event with deterministic rotated accounts and varying amount.
+        events.append(
+            {
+                # Store the strictly increasing step.
+                "step": step,
+                # Store the strictly increasing event sequence starting at zero.
+                "event_sequence": index,
+                # Repeat one of 12 senders across the stream.
+                "nameOrig": senders[index % len(senders)],
+                # Rotate recipients by a co-prime stride to vary sender-recipient pairs.
+                "nameDest": recipients[(index * 5) % len(recipients)],
+                # Rotate through the valid transaction types.
+                "type": tx_types[index % len(tx_types)],
+                # Vary non-negative amounts while keeping them deterministic.
+                "amount": float(25.0 + index * 1.75),
+            }
+        )
+    # Return the ordered long-horizon fixture.
     return events
 
 
@@ -521,6 +575,132 @@ class ApiPersistenceTests(unittest.TestCase):
                         ]
                     # Require only the existing aggregate store table.
                     self.assertEqual(tables, ["scored_events"])
+
+    # Test 9: long-horizon restart parity holds for both models beyond all state windows.
+    def test_long_horizon_restart_parity_both_models(self):
+        # Build 400 unique-step events that repeatedly update 12 senders and 12 recipients.
+        events = _long_horizon_events()
+        # Create an isolated directory for control and journal databases.
+        with tempfile.TemporaryDirectory() as tmp:
+            # Resolve the temporary root once.
+            tmp_path = Path(tmp)
+            # Run the no-journal control over all 400 events for both models.
+            with _journal_env():
+                # Open one control app against a separate database.
+                with TestClient(
+                    app_module.create_app(
+                        models=self.models,
+                        db_path=tmp_path / "control.db",
+                    )
+                ) as control_client:
+                    # Record all control responses for both frozen models.
+                    control = {
+                        # Score Model A over all 400 control events.
+                        "a": self._score_events(control_client, "a", events),
+                        # Score Model B over all 400 control events.
+                        "b": self._score_events(control_client, "b", events),
+                    }
+            # Use one journal database across the two journal-enabled app lifetimes.
+            journal_db = tmp_path / "journal.db"
+            # Enable the journal with the shared dummy test key.
+            with _journal_env(JOURNAL_KEY):
+                # Create the first journal app to process the 300-event prefix.
+                first_app = app_module.create_app(
+                    models=self.models,
+                    db_path=journal_db,
+                )
+                # Run the prefix requests through the first app.
+                with TestClient(first_app) as first_client:
+                    # Score the first 300 events for Model A before restart.
+                    self._score_events(first_client, "a", events[:N_LONG])
+                    # Score the first 300 events for Model B before restart.
+                    self._score_events(first_client, "b", events[:N_LONG])
+                    # Capture the live last_sequences after accepting the 300 events.
+                    live_last_sequences = dict(
+                        first_app.state.service.last_sequences
+                    )
+                # Require the live sequence guards to equal the last accepted sequence.
+                self.assertEqual(
+                    live_last_sequences,
+                    {"a": N_LONG - 1, "b": N_LONG - 1},
+                )
+                # Confirm the journal stored 300 rows per model before replay.
+                with contextlib.closing(sqlite3.connect(journal_db)) as connection:
+                    # Count stored journal rows grouped by model key.
+                    row_counts = dict(
+                        connection.execute(
+                            "SELECT model, COUNT(*) FROM journal_events GROUP BY model"
+                        )
+                    )
+                # Require exactly 300 rows for each model so replay reads 300 rows.
+                self.assertEqual(row_counts, {"a": N_LONG, "b": N_LONG})
+                # Create a fresh app against the same journal and key to trigger replay.
+                restarted_app = app_module.create_app(
+                    models=self.models,
+                    db_path=journal_db,
+                )
+                # Require replay to restore the exact live last_sequences value.
+                self.assertEqual(
+                    restarted_app.state.service.last_sequences,
+                    live_last_sequences,
+                )
+                # Run the remaining 100 events through the restarted app.
+                with TestClient(restarted_app) as restarted_client:
+                    # Score the last 100 events for both models after restart.
+                    suffix = {
+                        # Score Model A for the post-restart suffix.
+                        "a": self._score_events(
+                            restarted_client,
+                            "a",
+                            events[N_LONG:],
+                        ),
+                        # Score Model B for the post-restart suffix.
+                        "b": self._score_events(
+                            restarted_client,
+                            "b",
+                            events[N_LONG:],
+                        ),
+                    }
+            # Require exact post-restart score, tier, and flag parity for both models.
+            for model in ("a", "b"):
+                # Require all M=100 post-restart responses to be present.
+                self.assertEqual(len(suffix[model]), M_LONG)
+                # Compare each post-restart response with the same control event.
+                for offset, got in enumerate(suffix[model]):
+                    # Compute the absolute fixture index for failure messages.
+                    event_index = N_LONG + offset
+                    # Read the corresponding no-journal control response.
+                    want = control[model][event_index]
+                    # Require exact score equality and name the first differing event index and values.
+                    self.assertEqual(
+                        got["score"],
+                        want["score"],
+                        msg=(
+                            f"model={model} event_index={event_index} "
+                            f"post_restart={got['score']!r} control={want['score']!r} "
+                            f"event={events[event_index]!r}"
+                        ),
+                    )
+                    # Require exact tier equality and name event index and values.
+                    self.assertEqual(
+                        got["tier"],
+                        want["tier"],
+                        msg=(
+                            f"model={model} event_index={event_index} "
+                            f"post_restart={got['tier']!r} control={want['tier']!r} "
+                            f"event={events[event_index]!r}"
+                        ),
+                    )
+                    # Require exact flag equality and name event index and values.
+                    self.assertEqual(
+                        got["flagged"],
+                        want["flagged"],
+                        msg=(
+                            f"model={model} event_index={event_index} "
+                            f"post_restart={got['flagged']!r} control={want['flagged']!r} "
+                            f"event={events[event_index]!r}"
+                        ),
+                    )
 
 
 # Run the tests when this module is executed directly.
