@@ -13,7 +13,7 @@
 
 **Start with [`docs/data-guide.md`](docs/data-guide.md).** Model results are in [`docs/model-results.md`](docs/model-results.md). The earlier synthetic v1 pipeline was retired and replaced by `synthetic_ato`. Its history and recovery steps are in [`docs/synthetic-v1-baseline.md`](docs/synthetic-v1-baseline.md) and git tag `synthetic-v1-baseline`. A shorter folder guide is in [`PROJECT_STRUCTURE.md`](PROJECT_STRUCTURE.md).
 
-> **Project status:** The backend is complete: models, features, streaming, explanations, policy tiers, API, monitor and audits. Not built: authentication, persistent feature state, multi-partition Kafka and real-data validation. The front end is outside this repository's backend scope.
+> **Project status:** The backend is a production-style prototype: models, features, streaming, explanations, policy tiers, API, monitor and audits, with optional shared-key API authentication and an opt-in feature-state journal. Not built: multi-partition Kafka, key rotation, rate limits, TLS and real-data validation. The front end is outside this repository's backend scope.
 
 ------------------------------------------------------------------------
 
@@ -183,7 +183,7 @@ TrustFlow generates only **one** synthetic dataset, `synthetic_ato`. `normal_acc
 | Apache Kafka | Streaming transport |
 | FastAPI and Uvicorn | Scoring API |
 | SQLite | Alert log |
-| Docker | Packaging. The image builds and serves `/health` and `/score` (see `docs/api.md`) |
+| Docker | Hardened non-root image with `/ready` healthcheck (see [`docs/docker.md`](docs/docker.md)) |
 | Git and GitHub | Version control |
 
 ## 7. Project Structure
@@ -273,7 +273,8 @@ TrustFlow/
 
 ### Serving and monitoring
 - Kafka streaming with exact parity to batch features.
-- REST API with health, scoring, monitoring and alert endpoints.
+- REST API with health, readiness, scoring, monitoring and alert endpoints.
+- Optional shared API key authentication and opt-in feature-state journal.
 - Rolling alert-rate monitor and a SQLite alert log.
 - Isolation Forest shadow watchdog for Model B.
 
@@ -413,14 +414,21 @@ FastAPI service in `src/api/`.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /health` | Service status and verified model hashes |
+| `GET /health` (open) | Service status and verified model hashes |
+| `GET /ready` (open) | Readiness checks for models, store and journal |
 | `POST /score` | Score one transaction with model `a` or `b` |
 | `GET /monitor` | Rolling alert rate against the development baseline |
 | `GET /alerts` | Recent logged alerts |
 
 `/score` returns `score`, `threshold`, `flagged`, `tier` and `top3_reasons`. For Model B it also returns a `watchdog` block. Invalid input returns 422, an unknown model returns 400. Request fields and examples are in [`docs/api.md`](docs/api.md).
 
-**Safety.** Frozen model files are SHA-256 verified at startup. A mismatch refuses to start. No raw account IDs are stored.
+**Authentication.** `POST /score`, `GET /monitor` and `GET /alerts` use optional shared API key authentication through `TRUSTFLOW_API_KEY` and the `X-API-Key` request header. `GET /health` and `GET /ready` stay open without a key. If `TRUSTFLOW_API_KEY` is empty or unset, authentication is disabled and startup logs one warning (`API auth disabled`).
+
+**Feature-state journal (opt-in).** Setting `TRUSTFLOW_JOURNAL_KEY` enables the SQLite journal so feature state and per-model sequence guards survive restart. Monitor windows reset on restart. It is single process only. The journal is append-only and unbounded, with no compaction, and a lost or changed key makes the journal unusable. Details are in [`docs/api.md`](docs/api.md).
+
+**Safety.** Frozen model files are SHA-256 verified at startup. A mismatch refuses to start. No raw account IDs are stored; journal rows use HMAC-SHA256 account tokens.
+
+**Operations and security.** Runbook: [`docs/runbook.md`](docs/runbook.md). Threat model: [`docs/threat-model.md`](docs/threat-model.md).
 
 **Monitor.** Last 1,000 events per model, 200-event warm-up, band 0.5x to 2x of the development alert rate. A high rate sets `fallback_recommended`. The fallback itself is not implemented and the band is untuned.
 
@@ -428,7 +436,7 @@ FastAPI service in `src/api/`.
 
 ## 14. Streaming Pipeline
 
-Kafka (single partition) feeds the same feature engine used in batch. Delivery is at-least-once with de-duplication. Streaming features equal batch features exactly (max difference 0.0). Single-row latency is about 22 ms for Model A and 17 ms for Model B. Feature state is held in memory and resets on restart.
+Kafka (single partition) feeds the same feature engine used in batch. Delivery is at-least-once with de-duplication. Streaming features equal batch features exactly (max difference 0.0). Single-row latency is about 22 ms for Model A and 17 ms for Model B. Kafka streaming feature state is held in memory and resets on restart; the API's opt-in journal is separate (see [Scoring API](#13-scoring-api)).
 
 ## 15. Trust Audits and Research Studies
 
@@ -446,7 +454,7 @@ Each study is one-shot, aggregates-only, and recorded in `docs/` with a raw JSON
 | Isolation Forest hybrid studies | No gain at matched alert volume |
 | Elliptic real-graph study | Structural features add a small, supported gain over local features. No gain beyond the dataset's aggregates for XGBoost. Registered headline NOT SUPPORTED. All models collapse after step 43 |
 
-The audit limits are the authors' own definitions and have not been confirmed by an external reviewer. Specification: `docs/trust-audit-spec.md`.
+The audit limits are the authors' own definitions and have not been confirmed by an external reviewer. Specification: `docs/trust-audit-spec.md`. Full interpretation: [`docs/audit-interpretation.md`](docs/audit-interpretation.md).
 
 ## 16. Installation
 
@@ -554,7 +562,7 @@ Run commands from the project root.
 python -m unittest discover -s tests
 ```
 
-The suite has 681 tests. 669 run with no broker. 12 are real-Kafka tests that are skipped unless `TRUSTFLOW_KAFKA=1` is set and the broker from `docker/docker-compose.yml` is running. They pass against that broker.
+The suite has 713 tests. 12 are real-Kafka tests that skip without a broker (`TRUSTFLOW_KAFKA` unset). The last full run with a live broker passed at 681 tests, before the API additions.
 
 ### Start the API (needs the frozen model files in `models/`)
 
@@ -608,14 +616,18 @@ Most data-generation scripts take `--seed`, `--output-dir` and input paths, as s
 
 ### Docker
 
-The image installs `requirements-api.txt`, which leaves out PyTorch because the API never loads it. Build and run:
+The hardened image installs `requirements-api.txt`, which leaves out PyTorch because the API never loads it, runs as non-root uid `10001`, and uses a Python `urllib` `/ready` healthcheck. Build and run instructions with read-only `models/` and `data/` mounts, a named volume for `/app/artifacts/api`, host port `8010`, and placeholder key settings are in [`docs/docker.md`](docs/docker.md).
 
-```bash
-docker build -t trustflow-api .
-docker run --rm -p 8000:8000 -v <absolute path>/models:/app/models:ro -v <absolute path>/data:/app/data:ro trustflow-api
-```
+Both read-only mounts are required. The frozen models are not copied into the image, and Model B's explanation background sample reads `data/synthetic_ato/` at startup. Image verification details are in [`docs/api.md`](docs/api.md), and dependency audit findings are in [`docs/dependency-audit.md`](docs/dependency-audit.md).
 
-Both read-only mounts are required. The frozen models are not copied into the image, and Model B's explanation background sample reads `data/synthetic_ato/` at startup. Verified: the image builds (about 1.4 GB), `/health` returns 200 with all three model hashes, and `/score` returns 200 for model `a` and model `b`. Exact commands and what was tested are in `docs/api.md`.
+**Load test.** Single-machine, synthetic-event, localhost load-test results (not a production benchmark) are in [`docs/load-test.md`](docs/load-test.md). Both models ran in parallel with 20 warm-up events discarded and 500 measured events per model:
+
+| Journal | Model | p50 ms | p95 ms | p99 ms | max ms | mean ms | throughput req/s | non-200 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| OFF | a | 57.985 | 116.689 | 140.159 | 177.675 | 63.761 | 15.672 | 0 |
+| OFF | b | 58.568 | 121.006 | 170.923 | 182.424 | 65.459 | 15.265 | 0 |
+| ON | a | 71.182 | 145.197 | 165.850 | 209.368 | 83.547 | 11.962 | 0 |
+| ON | b | 71.310 | 149.268 | 173.277 | 202.294 | 84.212 | 11.868 | 0 |
 
 ## 19. Understanding the Outputs
 
@@ -669,14 +681,15 @@ Planned: transaction network around a flagged recipient, SHAP reason charts, rol
 - [x] Graph ablation, leave-one-out, GraphSAGE and rolling backtest
 - [x] Trust audits, null-scorer test and account-clustered bootstrap
 - [x] FastAPI service, monitor and SQLite store
+- [x] Optional shared API key authentication
+- [x] Opt-in feature-state journal
 - [x] Isolation Forest shadow mode
-- [x] Docker image built and verified (`/health` and `/score`)
+- [x] Readiness probe and hardened Docker image (`/health`, `/ready` and `/score`)
+- [x] Load test and dependency audit
 - [x] Real Bitcoin graph study (Elliptic), pre-registered and run once
 
 ### Remaining
 
-- [ ] Authentication
-- [ ] Persistent feature state
 - [ ] Multi-partition Kafka
 - [ ] Validation on real labelled bank payment data
 - [ ] Implement the S2 alert-budget fallback
@@ -692,9 +705,17 @@ Stated plainly, because they matter more than the headline numbers.
 3. **Model B recall is about 20%** at the precision-first threshold.
 4. **Model B validation is thin:** 61 attacked accounts (458 events). The effective sample is about 61, so confidence intervals are resampled by account.
 5. **Graph benefit for Model B is small** and depends on the resampling scheme.
-6. **Some audits fail.** Drift and shortcut audits fail, and the leakage test has low power. No leakage is known. None can be proven absent.
+6. **Some audits fail.** Drift and shortcut audits fail; 61 attacked accounts; the null-scorer check shows the test is miscalibrated at that sample size. No leakage is known. None can be proven absent.
 7. **Thresholded behaviour is unstable** across time even though ranking is stable.
-8. **Not production-grade:** no authentication, feature state resets on restart, Kafka runs on one partition, the container needs read-only mounts of `models/` and `data/`, and `/score` was checked with one cold-start request per model, not load-tested.
+8. **Production-style prototype:** authentication is an optional shared key, feature-state persistence is opt-in, Kafka runs on one partition, and the container needs read-only mounts of `models/` and `data/`.
+
+**Not claimed:**
+- Real bank data
+- Scale
+- Multi-partition Kafka
+- Key rotation
+- Rate limits
+- TLS
 
 ## 23. Contributing
 
@@ -767,6 +788,10 @@ Milestones, in order. Each has a git tag.
 | `api-shadow-v1` | Isolation Forest shadow mode |
 | `elliptic-v1` | Real Bitcoin graph study |
 | `docker-v1` | Lean Docker image, verified build and endpoints |
+| `api-auth-v1` | Optional shared API key authentication |
+| `api-persist-v1` | Opt-in feature-state journal |
+| `api-harden-v1` | Open readiness probe and hardened Docker image |
+| `api-bench-v1` | Load test and dependency audit |
 
 **Initial development version (earliest work):** transaction analysis, directed multigraph construction, degree and centrality analysis, connected components, weighted transaction analysis.
 
