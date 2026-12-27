@@ -18,12 +18,18 @@ from pathlib import Path
 
 # Import the loader and writer under test; this import fails RED before scripts/make_figures.py exists.
 from scripts.make_figures import (
+    # Import the figure 1 title constant so the label wording can be asserted.
+    FIG1_TITLE,
+    # Import the count helper that counts PASS and FAIL stored rows.
+    count_status_rows,
     # Load the Elliptic ablation PR-AUC values from a stored JSON path.
     load_elliptic_ablation,
     # Load the Elliptic before/after step-43 segment values from a stored JSON path.
     load_elliptic_step43,
     # Load the stored audit statuses from a raw audit JSON path.
     load_audit_statuses,
+    # Load stored pass/fail row counts for audits that have row lists.
+    load_audit_counts,
     # Write the three figure PNGs from stored JSON paths into an output directory.
     write_figures,
 )
@@ -88,9 +94,45 @@ def _write_fixture(root, omit_ablation_key=False):
             "audit3_exploratory": "PASS",
         },
         # Store the Audit 1b status nested under its raw key.
-        "audit_1b": {"status": "PASS"},
+        "audit_1b": {
+            # Store the Audit 1b overall status read by the status loader.
+            "status": "PASS",
+            # Store three passing Audit 1b rows for the count helper.
+            "estimators": {
+                # First stored Audit 1b row passes.
+                "row_pass_c": {"status": "PASS"},
+                # Second stored Audit 1b row passes.
+                "row_pass_d": {"status": "PASS"},
+                # Third stored Audit 1b row passes.
+                "row_pass_e": {"status": "PASS"},
+            },
+        },
         # Store the Audit 1c status nested under its raw key.
         "audit_1c": {"status": "FAIL"},
+        # Store the Audit 1a row list counted for the Audit 1 cell.
+        "audit_1a": {
+            # Store Audit 1a rows as a mapping keyed by row identifier.
+            "estimators": {
+                # First stored Audit 1a row passes.
+                "row_pass_a": {"status": "PASS"},
+                # Second stored Audit 1a row passes.
+                "row_pass_b": {"status": "PASS"},
+                # Third stored Audit 1a row fails.
+                "row_fail_a": {"status": "FAIL"},
+            }
+        },
+        # Store the Audit 2 row list counted for the Audit 2 cell.
+        "audit2": {
+            # Store Audit 2 rows as a mapping keyed by row identifier.
+            "estimators": {
+                # First stored Audit 2 row passes.
+                "row_pass_f": {"status": "PASS"},
+                # Second stored Audit 2 row fails.
+                "row_fail_b": {"status": "FAIL"},
+                # Third stored Audit 2 row fails.
+                "row_fail_c": {"status": "FAIL"},
+            }
+        },
         # Store the hash-guard status nested under its raw key.
         "hash_guard": {"status": "PASS"},
     }
@@ -153,8 +195,8 @@ class MakeFiguresTests(unittest.TestCase):
             self.assertEqual(
                 audits,
                 [
-                    # Audit 1 stored status.
-                    ("Audit 1", "FAIL"),
+                    # Audit 1 stored status with the row-list label.
+                    ("Audit 1 (1a)", "FAIL"),
                     # Audit 1b stored status.
                     ("Audit 1b", "PASS"),
                     # Audit 1c stored status.
@@ -169,6 +211,54 @@ class MakeFiguresTests(unittest.TestCase):
                     ("Hash guard", "PASS"),
                 ],
             )
+            # Require stored pass/fail row counts for only the audits that have row lists.
+            self.assertEqual(
+                load_audit_counts(audit_path),
+                {
+                    # Audit 1 counts its ten-style row list under audit_1a.
+                    "Audit 1 (1a)": {"pass": 2, "fail": 1},
+                    # Audit 1b counts its estimator row list.
+                    "Audit 1b": {"pass": 3, "fail": 0},
+                    # Audit 2 counts its estimator row list.
+                    "Audit 2": {"pass": 1, "fail": 2},
+                },
+            )
+
+    # Verify the count helper reads statuses from a small temporary JSON fixture.
+    def test_count_status_rows_reads_temp_fixture(self):
+        # Create a temporary directory for the count fixture.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Resolve the temporary root path.
+            root = Path(temp_dir)
+            # Choose a small fixture file path outside the repository.
+            fixture_path = root / "count_rows_fixture.json"
+            # Build a list of stored rows with known PASS and FAIL counts.
+            fixture = {
+                # Store four row records with a mix of statuses.
+                "rows": [
+                    # First row passes.
+                    {"status": "PASS"},
+                    # Second row fails.
+                    {"status": "FAIL"},
+                    # Third row fails.
+                    {"status": "FAIL"},
+                    # Fourth row passes.
+                    {"status": "PASS"},
+                ]
+            }
+            # Write the fixture as UTF-8 JSON on disk.
+            fixture_path.write_text(json.dumps(fixture), encoding="utf-8")
+            # Read the fixture back from disk to mimic stored-result loading.
+            stored = json.loads(fixture_path.read_text(encoding="utf-8"))
+            # Require the helper to return exactly the fixture PASS and FAIL counts.
+            self.assertEqual(count_status_rows(stored["rows"], fixture_path), {"pass": 2, "fail": 2})
+
+    # Verify the figure 1 title wording omits A19 and matches the requested title.
+    def test_fig1_title_has_no_a19(self):
+        # Require the figure 1 title label to contain no A19 abbreviation.
+        self.assertNotIn("A19", FIG1_TITLE)
+        # Require the exact requested figure 1 title text.
+        self.assertEqual(FIG1_TITLE, "Elliptic test PR-AUC by feature set")
 
     # Verify a missing stored result file raises a clear FileNotFoundError.
     def test_missing_file_raises_clear_error(self):
