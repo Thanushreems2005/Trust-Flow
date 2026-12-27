@@ -1,20 +1,32 @@
-﻿# Purpose: Exclude local data, artifacts, virtual environments, git metadata, and docs from the Docker build context.
+﻿# Purpose: Exclude local git metadata, virtual environments, data, models, artifacts, caches, CSVs, env files, and docs from the Docker build context.
 # Inputs: Repository workspace contents during docker build.
-# Outputs: A minimal build context containing source, configs, and requirements.txt only.
+# Outputs: A minimal build context containing source, configs, and requirements-api.txt only; data and models are runtime read-only mounts.
 # How to run: Applied automatically by docker build.
-# Used by: Dockerfile builds for the A13b API image.
-
-# Exclude raw/feature data; runtime mounts provide read-only data if needed.
-data/
-
-# Exclude local model artifacts and generated API databases; models are mounted read-only at runtime.
-artifacts/
-
-# Exclude all local virtual environment directories.
-.venv*
+# Used by: hardened Dockerfile builds for the A13b/A25b API image.
 
 # Exclude git metadata from the image context.
 .git
 
+# Exclude all local virtual environment directories.
+.venv
+
+# Exclude raw and feature data; runtime mounts provide read-only data when needed.
+data
+
+# Exclude local model artifacts; runtime mounts provide models read-only.
+models
+
+# Exclude generated API databases and local artifacts.
+artifacts
+
+# Exclude Python bytecode cache directories.
+__pycache__
+
+# Exclude CSV data files from the image build context.
+*.csv
+
+# Exclude local environment files that could contain secrets.
+.env
+
 # Exclude documentation from the runtime image context.
-docs/
+docs

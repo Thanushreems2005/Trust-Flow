@@ -1,17 +1,23 @@
-﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory or optionally journaled feature state, a rolling monitor, an aggregate SQLite store, and optional shared API key auth.
-# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, optional TRUSTFLOW_JOURNAL_KEY, and optional TRUSTFLOW_API_KEY/X-API-Key values.
-# Outputs: JSON health metadata, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, 503 for journal write failures, 401 for missing or wrong API keys when configured, and no stack traces in responses.
+﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, GET /ready, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory or optionally journaled feature state, a rolling monitor, an aggregate SQLite store, and optional shared API key auth.
+# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, optional TRUSTFLOW_JOURNAL_KEY, optional TRUSTFLOW_API_KEY/X-API-Key values, and GET /ready requests.
+# Outputs: JSON health metadata, JSON readiness check results with 200/503 status, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, 503 for journal write failures, 401 for missing or wrong API keys when configured, and no stack traces in responses.
 # How to run: .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
-# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, tests/test_api_auth.py, and tests/test_api_persistence.py through FastAPI TestClient.
+# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, tests/test_api_auth.py, tests/test_api_persistence.py, and tests/test_api_ready.py through FastAPI TestClient.
+
+# Use contextlib.closing so short-lived readiness probe connections close explicitly.
+import contextlib
 
 # Use UTC timestamps for aggregate scored-event rows.
 from datetime import datetime, timezone
 
-# Use logging to record non-fatal store write failures without failing /score.
+# Use logging to record non-fatal store write failures and readiness failure classes.
 import logging
 
 # Use os to read the optional journal key from the environment without logging it.
 import os
+
+# Use sqlite3 for the no-write journal readiness transaction probe.
+import sqlite3
 
 # Use Optional and Literal so /alerts accepts only HOLD or VERIFY as a tier filter.
 from typing import Literal, Optional
@@ -66,6 +72,52 @@ def _read_journal_key():
         return None
     # Encode the non-empty key as UTF-8 bytes for EventJournal.
     return raw_key.encode("utf-8")
+
+
+# Check that both model registry entries exist without re-hashing frozen artifacts.
+def _check_models(models):
+    # Require both supported model keys in the loaded registry.
+    for key in ("a", "b"):
+        # Treat a missing key or missing entry as a readiness failure.
+        if not isinstance(models, dict) or key not in models or models[key] is None:
+            # Raise a key error so readiness logs only the failure class name.
+            raise KeyError(key)
+    # Return True only when both registry entries are present.
+    return True
+
+
+# Probe the optional journal without changing rows or leaking paths or keys.
+def _probe_journal(journal):
+    # Report the documented disabled status immediately when the journal is off.
+    if journal is None:
+        # Return disabled without touching SQLite.
+        return "disabled"
+    # Run a rollback-only probe against the same journal database path.
+    try:
+        # Always close the short-lived probe connection after the transaction check.
+        with contextlib.closing(
+            sqlite3.connect(str(journal.db_path), timeout=5.0)
+        ) as connection:
+            # Acquire a write transaction without inserting or updating rows.
+            connection.execute("BEGIN IMMEDIATE")
+            # Read one metadata row to confirm the journal schema remains usable.
+            metadata = connection.execute(
+                "SELECT schema_version FROM journal_meta LIMIT 1"
+            ).fetchone()
+            # Roll back immediately so the probe leaves no persistent changes.
+            connection.execute("ROLLBACK")
+        # Require one metadata row so a missing journal schema fails readiness.
+        if metadata is None:
+            # Raise a SQLite error so only its class name is logged.
+            raise sqlite3.DatabaseError("missing journal metadata")
+    # Catch any probe failure and map it to the generic fail status word.
+    except Exception as error:
+        # Log only the failing exception class to avoid leaking paths, keys, or IDs.
+        LOGGER.warning("readiness journal check failed: %s", type(error).__name__)
+        # Return the documented generic failure status word.
+        return "fail"
+    # Return ok only after both the transaction probe and metadata check pass.
+    return "ok"
 
 
 # Build the FastAPI app and load frozen models once unless a test supplies a registry.
@@ -126,6 +178,49 @@ def create_app(models=None, db_path=None):
     def health():
         # Return the service health dictionary built from loaded metadata.
         return service.health()
+
+    # Define the open readiness endpoint with no API key dependency and fixed check words.
+    @application.get("/ready")
+    def ready():
+        # Collect check status words in the fixed models, store, journal order.
+        checks = {}
+        # Check model registry presence without re-hashing frozen artifacts.
+        try:
+            # Verify both registry entries are present in the loaded service registry.
+            _check_models(service.models)
+        # Map any model registry check failure to the generic fail word.
+        except Exception as error:
+            # Record the model check failure without exposing exception text.
+            checks["models"] = "fail"
+            # Log only the failing exception class for the model check.
+            LOGGER.warning("readiness models check failed: %s", type(error).__name__)
+        # Record models as ok when both entries are present.
+        else:
+            # Store the allowed success word for the model check.
+            checks["models"] = "ok"
+        # Run the store write probe that rolls back without changing rows.
+        try:
+            # Execute the no-write transaction probe on the configured store path.
+            store.probe_writable()
+        # Map any store probe failure to the generic fail word.
+        except Exception as error:
+            # Record the store check failure without exposing exception text or paths.
+            checks["store"] = "fail"
+            # Log only the failing exception class for the store check.
+            LOGGER.warning("readiness store check failed: %s", type(error).__name__)
+        # Record store as ok when the rollback probe completes.
+        else:
+            # Store the allowed success word for the store check.
+            checks["store"] = "ok"
+        # Run the optional journal readiness probe and store disabled, ok, or fail.
+        checks["journal"] = _probe_journal(journal)
+        # Overall readiness requires every check to be ok or explicitly disabled.
+        is_ready = all(value in ("ok", "disabled") for value in checks.values())
+        # Return 200 when ready and 503 when any check failed, with no extra fields.
+        return JSONResponse(
+            status_code=200 if is_ready else 503,
+            content={"ready": is_ready, "checks": checks},
+        )
 
     # Define the single-event scoring endpoint with required optional API key auth, aggregate persistence, and monitor updates.
     @application.post(

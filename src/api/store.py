@@ -1,8 +1,8 @@
-# Purpose: Provide a stdlib sqlite3 store for aggregate scored-event rows written by the A13b API.
-# Inputs: A configured database path, aggregate score fields (model, scored_at, score, tier, flagged), and alert query filters.
-# Outputs: A scored_events table created on startup if missing, inserted row ids, and recent alert rows with only id, model, scored_at, score, tier.
-# How to run: Imported by src/api/app.py, src/api/scoring.py, and tests/test_api_monitor_store.py; the default path is artifacts/api/trustflow.db.
-# Used by: POST /score persistence and GET /alerts queries; no raw account IDs or input fields are stored.
+# Purpose: Provide a stdlib sqlite3 store for aggregate scored-event rows written by the A13b API and a no-write readiness probe.
+# Inputs: A configured database path, aggregate score fields (model, scored_at, score, tier, flagged), alert query filters, and GET /ready probe calls.
+# Outputs: A scored_events table created on startup if missing, inserted row ids, recent alert rows with only id, model, scored_at, score, tier, and a rollback-only writability result.
+# How to run: Imported by src/api/app.py, src/api/scoring.py, tests/test_api_monitor_store.py, and tests/test_api_ready.py; the default path is artifacts/api/trustflow.db.
+# Used by: POST /score persistence, GET /alerts queries, and the GET /ready store check; no raw account IDs or input fields are stored.
 
 # Use contextlib.closing so every short-lived SQLite connection is explicitly closed.
 import contextlib
@@ -60,6 +60,19 @@ class ScoreStore:
         connection.row_factory = sqlite3.Row
         # Return the configured connection to the caller.
         return connection
+
+    # Probe write access without changing rows using BEGIN IMMEDIATE followed by ROLLBACK.
+    def probe_writable(self):
+        # Serialize the probe with other store operations using the same store lock.
+        with self._lock:
+            # Always close the short-lived probe connection after the transaction check.
+            with contextlib.closing(self._connect()) as connection:
+                # Acquire a write transaction on the same configured SQLite database path.
+                connection.execute("BEGIN IMMEDIATE")
+                # Roll back immediately so the probe leaves no persistent changes.
+                connection.execute("ROLLBACK")
+        # Return True only when both probe statements completed successfully.
+        return True
 
     # Create the artifacts parent directory when needed and create or migrate the scored_events table.
     def ensure_schema(self):
