@@ -24,6 +24,7 @@ from src.data.paysim.transaction_analysis import (
     analyze_amounts,
     analyze_balance_consistency,
 )
+from src.data.paysim import __file__ as paysim_package_file
 from src.data.paysim.paysim_io import dataset_path, project_root
 from src.data.paysim.validate_paysim_raw import audit_dataset, verify_dataset
 
@@ -150,7 +151,9 @@ class PaysimAnalysisTests(unittest.TestCase):
 
     def test_dataset_path_resolves_from_paysim_package_to_project_root(self) -> None:
         root = project_root()
-        self.assertEqual(root.name, "TrustFlow")
+        self.assertEqual(root, Path(paysim_package_file).resolve().parents[3])
+        self.assertTrue((root / "src").is_dir())
+        self.assertTrue((root / "tests").is_dir())
         self.assertEqual(dataset_path(), root / "data" / "raw" / "PS_20174392719_1491204439457_log.csv")
 
 

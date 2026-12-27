@@ -19,6 +19,9 @@ import itertools
 # Use json to inspect committed config payloads directly.
 import json
 
+# Use os to clear inherited API environment variables for each test.
+import os
+
 # Use sqlite3 to inspect temporary database schemas and stored shadow fields.
 import sqlite3
 
@@ -98,6 +101,20 @@ EXPECTED_A_SHA256 = "CDD16FEDEF2E7B9E076F8DD43949B35060650598877A5B0A6163B224909
 EXPECTED_B_SHA256 = "617E70BFEFC00608F0CEEF8362CBD78B7842EBE22077D65C82AE2623D59175F2"
 
 
+# Clear inherited API environment variables for one test and restore them on cleanup.
+def _clear_api_env(test_case):
+    # Patch os.environ so cleanup restores any inherited values after the test.
+    patcher = mock.patch.dict(os.environ, {}, clear=False)
+    # Apply the environment patch for the duration of the test.
+    patcher.start()
+    # Register the patch stop as cleanup so failures still restore the environment.
+    test_case.addCleanup(patcher.stop)
+    # Remove any inherited API key so protected routes stay callable during the test.
+    os.environ.pop("TRUSTFLOW_API_KEY", None)
+    # Remove any inherited journal key so tests do not open an inherited journal.
+    os.environ.pop("TRUSTFLOW_JOURNAL_KEY", None)
+
+
 # Build one valid six-field dev event payload with the requested model key.
 def _event_payload(model, sequence, step=None, tx_type="TRANSFER", amount=100.0):
     # Build the six-field event plus the API model selector.
@@ -139,6 +156,11 @@ def _first_model_b_feature_rows(feature_names, row_count=20):
 
 # Cover the fixed IF cut arithmetic, guards, aggregate schema, and one-shot behavior.
 class IfCutRuleTests(unittest.TestCase):
+    # Clear inherited API env vars before each cut-rule test so shell state cannot change behavior.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Require the cut to be the 99.8th percentile of history anomaly scores.
     def test_compute_if_cut_uses_99_8_percentile(self):
         # Build toy anomaly scores with a clear upper tail.
@@ -369,6 +391,11 @@ class IfCutRuleTests(unittest.TestCase):
 
 # Cover the API Model B shadow watchdog response, hash refusal, and Model A omission.
 class ApiShadowTests(unittest.TestCase):
+    # Clear inherited API env vars before each shadow test so shell state cannot change responses.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Build an isolated app and keep one TestClient so shared module state cannot collide.
     @classmethod
     def setUpClass(cls):

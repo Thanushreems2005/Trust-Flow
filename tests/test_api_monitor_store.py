@@ -10,6 +10,9 @@ import contextlib
 # Use json to inspect the committed monitor config directly.
 import json
 
+# Use os to clear inherited API environment variables for each test.
+import os
+
 # Use sqlite3 to inspect the temporary database schema and stored flagged values.
 import sqlite3
 
@@ -34,6 +37,20 @@ from src.api import config as config_module
 
 # Resolve the repository root as one level above tests/.
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+# Clear inherited API environment variables for one test and restore them on cleanup.
+def _clear_api_env(test_case):
+    # Patch os.environ so cleanup restores any inherited values after the test.
+    patcher = mock.patch.dict(os.environ, {}, clear=False)
+    # Apply the environment patch for the duration of the test.
+    patcher.start()
+    # Register the patch stop as cleanup so failures still restore the environment.
+    test_case.addCleanup(patcher.stop)
+    # Remove any inherited API key so protected routes stay callable during the test.
+    os.environ.pop("TRUSTFLOW_API_KEY", None)
+    # Remove any inherited journal key so tests do not open an inherited journal.
+    os.environ.pop("TRUSTFLOW_JOURNAL_KEY", None)
 
 
 # Build one valid six-field event payload for endpoint tests.
@@ -68,6 +85,11 @@ def _feed_events(monitor, total_events, flagged_count):
 
 # Cover monitor status transitions, rolling window behavior, and fallback flag rules.
 class MonitorTests(unittest.TestCase):
+    # Clear inherited API env vars before each monitor test so shell state cannot change behavior.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Require WARMING_UP, OK, LOW, HIGH, and fallback_recommended to follow the documented rule.
     def test_status_transitions_on_toy_streams(self):
         # Import the monitor module under test inside the test so the red run reports the missing implementation.
@@ -209,6 +231,11 @@ class MonitorTests(unittest.TestCase):
 
 # Cover SQLite store schema, round trip, and alert filtering behavior.
 class StoreTests(unittest.TestCase):
+    # Clear inherited API env vars before each store test so shell state cannot change behavior.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Require the table to have exactly the allowed columns and round-trip inserted rows.
     def test_store_round_trip_and_no_raw_id_columns(self):
         # Import the store class under test.
@@ -389,6 +416,11 @@ class StoreTests(unittest.TestCase):
 
 # Cover endpoint integration and store-failure resilience.
 class EndpointTests(unittest.TestCase):
+    # Clear inherited API env vars before each endpoint test so shell state cannot change responses.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Require /monitor to report the documented per-model fields and update after /score.
     def test_monitor_endpoint_shape_and_updates_on_score(self):
         # Create a temporary directory for an isolated app database.
@@ -543,6 +575,11 @@ class EndpointTests(unittest.TestCase):
 
 # Cover config-derived default paths and static Docker ignore contract.
 class ConfigAndProcessTests(unittest.TestCase):
+    # Clear inherited API env vars before each config test so shell state cannot change behavior.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Require the default SQLite path and monitor config source note to come from config.
     def test_database_path_and_monitor_config_defaults(self):
         # Load the committed monitor config through the config module.
