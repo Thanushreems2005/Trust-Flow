@@ -139,7 +139,7 @@ Using the exact stored prevalence ratio `2.3785461869061226` gives `3.0289804372
 
 ## 7. Limits of this audit
 
-- Pass/fail limits and audit definitions are the author's proposal, not the handbook, and were not externally reviewed; they are “to be confirmed with the guide” (`docs/trust-audit-results.md:156`).
+- Pass/fail limits and audit definitions are the author's proposal, not the handbook, and were not externally reviewed; they are “to be confirmed with the guide” (`docs/trust-audit-results.md:156`). Update, 2026-12-27: the project guide has not reviewed the audit definitions or limits. They remain the author's proposal and were not externally reviewed.
 - Thresholds and models are frozen; no retuning or threshold change is permitted (`docs/trust-audit-spec.md:193`). The freeze rule requires a dated amendment before an affected run for changes to scope, pass rules, statuses, seeds, thresholds, inputs, outputs, run count, or no-test-use/no-refit rules (`docs/trust-audit-spec.md:13`), and the recorded amendments state that no pass rule or threshold in prior sections changed (`docs/trust-audit-spec.md:218,240`; `docs/trust-audit-v2.md:33-35`).
 - v2 is a declared amendment made after seeing v1 and does not rewrite v1 evidence or statuses (`docs/trust-audit-v2.md:14-19,224-225`). Its Model B multi-seed rule is descriptive and does not replace the frozen seed-2026 status rule (`docs/trust-audit-v2.md:227-228`); the positives-per-account diagnostic is descriptive only, not a leakage rule (`docs/trust-audit-v2.md:229-230`).
 - No confidence intervals are reported (`docs/trust-audit-results.md:163`; `docs/trust-audit-v2.md:233`). v1 Audit 1a used a single shuffle seed `2026` per estimator (`docs/trust-audit-results.md:161`); v2 adds the ten-seed descriptive check (`docs/trust-audit-v2.md:30-35`).
@@ -149,3 +149,11 @@ Using the exact stored prevalence ratio `2.3785461869061226` gives `3.0289804372
 ## 8. Not claimed
 
 No claim is made that leakage is absent. The null-scorer check supports only its recorded outcome: `M <= q95` yields `null reproduces; test miscalibrated, leakage not supported` (`docs/trust-audit-null.md:22`), and the null distribution “does not prove absence of leakage” (`docs/trust-audit-null.md:81`). A `FAIL` means a rule fixed before the run was not met; it does not by itself prove leakage, and a `PASS` does not prove leakage's absence (`docs/trust-audit-v2.md:236-237`; `docs/trust-audit-results.md:164`). The audits are diagnostics and cannot prove the absence of all leakage, shortcuts, or drift (`docs/trust-audit-spec.md:177`; Audit 1b checks names/contracts, not whether a permitted feature proxies the label, `docs/trust-audit-spec.md:178`). Nothing here asserts a cause where none is stored; rows without a stored cause say `no cause stated`.
+
+## 9. Dated updates
+
+- 2026-12-26: 12 real-broker Kafka tests that were skipped by default (6 in `test_kafka_adapter`, 6 in `test_kafka_integration`) ran against the broker from `docker/docker-compose.yml` (`apache/kafka` 4.4.0, container `trustflow-kafka`) and passed. The run of `test_kafka*.py` had 33 tests, OK, 0 skipped; only those 12 need a broker.
+- 2026-12-27: the full suite ran with `TRUSTFLOW_KAFKA=1` and the broker up: 681 tests, OK, 0 skipped, 546.032 s.
+- These are test runs. They are not a rerun of Audit 1c. The stored Audit 1c record, including `fake_broker_only=true` and `real_kafka_broker=false`, is unchanged and is not edited.
+- During those runs a background Kafka thread printed `OSError` `WinError 10038` while the test still passed. Cause not investigated.
+- No claim is made about load, multi-partition behaviour or production readiness.
