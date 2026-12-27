@@ -1,8 +1,8 @@
-# Purpose: Provide the stateful API scoring service, config-driven tier rule, in-memory streaming state, and descriptive top-3 SHAP reasons.
-# Inputs: A loaded two-model registry from src/api/model_loader.py and validated six-field events; state stays in memory per process and is never persisted.
+# Purpose: Provide the stateful API scoring service, config-driven tier rule, in-memory or optionally journaled streaming state, and descriptive top-3 SHAP reasons.
+# Inputs: A loaded two-model registry from src/api/model_loader.py, validated six-field events, and an optional EventJournal plus key bytes; state stays in memory unless the optional journal is enabled.
 # Outputs: /health metadata, per-request scores, frozen thresholds, flags, tier labels, and top-3 signed-SHAP feature entries with descriptive non-causal reason text.
 # How to run: Imported by src/api/app.py and tests/test_api_service.py; uses StateEngine.process_event and existing SHAP contribution helpers.
-# Used by: the A13a FastAPI scoring service.
+# Used by: the A13a FastAPI scoring service and the A24c opt-in persistence wiring.
 
 # Use finite checks for the pure tier function.
 import math
@@ -15,6 +15,9 @@ import numpy as np
 
 # Use pandas for the one-row ordered feature frame passed to frozen models and SHAP helpers.
 import pandas as pd
+
+# Reuse the journal's HMAC token function so live and replay engines see identical account tokens.
+from src.api.journal import _token_for
 
 # Reuse the existing streaming state engine used by the K2-K6 streaming scorer.
 from src.feature_engineering.step01_state_engine import StateEngine
@@ -33,18 +36,79 @@ from src.models.shap_explain import (
 PARITY_BATCH_ROWS = 20
 
 
+# Build one six-field event whose account IDs are deterministic journal tokens.
+def _tokenized_event(journal_key_bytes, event):
+    # Return a new mapping so the validated request event is never mutated.
+    return {
+        # Preserve the validated step value.
+        "step": event["step"],
+        # Preserve the validated event sequence.
+        "event_sequence": event["event_sequence"],
+        # Replace the sender with the same keyed token stored by EventJournal.
+        "nameOrig": _token_for(journal_key_bytes, event["nameOrig"]),
+        # Replace the recipient with the same keyed token stored by EventJournal.
+        "nameDest": _token_for(journal_key_bytes, event["nameDest"]),
+        # Preserve the validated transaction type.
+        "type": event["type"],
+        # Preserve the validated amount value.
+        "amount": event["amount"],
+    }
+
+
 # Map each supported model key to its in-memory streaming engine and last accepted sequence.
 class ScoringService:
-    # Capture the loaded model registry and create fresh in-memory engines for this process.
-    def __init__(self, models):
+    # Capture the loaded model registry, optional journal, and fresh in-memory engines for this process.
+    def __init__(self, models, journal=None, journal_key=None):
         # Store a shallow copy of the two-model registry.
         self.models = dict(models)
+        # Keep the optional journal reference; None preserves the original in-memory-only behavior.
+        self.journal = journal
+        # Keep key bytes only when a journal is enabled so live tokenization matches replay.
+        if journal is not None:
+            # Require non-empty byte key material when the journal is enabled.
+            if not isinstance(journal_key, (bytes, bytearray)) or not journal_key:
+                # Reject missing key material before any replay can run.
+                raise ValueError("journal_key must be non-empty bytes when journal is enabled")
+            # Store an immutable key copy for live HMAC tokenization.
+            self._journal_key_bytes = bytes(journal_key)
+        else:
+            # Leave key bytes unset when no journal is enabled.
+            self._journal_key_bytes = None
         # Create one fresh state engine per model so each model stream keeps its own state.
         self.engines = {key: StateEngine() for key in self.models}
         # Track the last accepted event sequence per model to reject duplicate or backward events.
         self.last_sequences = {key: -1 for key in self.models}
         # Create one reentrant lock per model to serialize state updates and scoring.
         self.locks = {key: threading.RLock() for key in self.models}
+        # Rebuild journaled feature state and sequence guards without scoring or SQLite writes.
+        self._replay_journal()
+
+    # Rebuild feature state and sequence guards from the optional journal in stored id order.
+    def _replay_journal(self):
+        # Do nothing when the journal is disabled so behavior matches the original service.
+        if self.journal is None:
+            # Return without reading or writing SQLite.
+            return
+        # Replay each model key against its own independent engine and sequence guard.
+        for key in self.models:
+            # Read rows for this model in id order and validate every stored row.
+            for event in self.journal.replay(key):
+                # Read the stored sequence used by the live duplicate/backward guard.
+                sequence = int(event["event_sequence"])
+                # Skip a sequence the live guard would have rejected before journal append.
+                if sequence <= self.last_sequences[key]:
+                    # Continue to the next stored row without changing state.
+                    continue
+                # Replay through the public engine path only and skip rows the engine rejects.
+                try:
+                    # Feed the already-tokenized journal event directly to the engine.
+                    self.engines[key].process_event(event)
+                # Mirror live behavior for engine-rejected rows without updating the sequence guard.
+                except ValueError:
+                    # Skip engine-rejected rows; no scoring, monitor, or store write occurs.
+                    continue
+                # Set the sequence guard only after the engine accepts the event, exactly as live does.
+                self.last_sequences[key] = sequence
 
     # Return the /health response dictionary with names, hashes, and loaded=true.
     def health(self):
@@ -94,8 +158,17 @@ class ScoringService:
                     f"event_sequence must increase monotonically per model: got {sequence} "
                     f"after {self.last_sequences[key]}"
                 )
+            # Journal the validated raw event before any engine state can change.
+            if self.journal is not None:
+                # Persist the row and commit before the engine updates in-memory state.
+                self.journal.append(key, validated_event)
+                # Build the tokenized event so the live engine sees the same tokens as replay.
+                engine_event = _tokenized_event(self._journal_key_bytes, validated_event)
+            else:
+                # Preserve the original raw event path when the journal is disabled.
+                engine_event = validated_event
             # Compute features through the public StateEngine path; state advances inside this call.
-            features = self.engines[key].process_event(validated_event)
+            features = self.engines[key].process_event(engine_event)
             # Remember the accepted sequence after the engine succeeds.
             self.last_sequences[key] = sequence
             # Read the loaded model metadata for this key.
