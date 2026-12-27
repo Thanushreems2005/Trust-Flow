@@ -13,6 +13,9 @@ import itertools
 # Use json to build a mutable payload copy for invalid-input tests.
 import json
 
+# Use os to clear inherited API environment variables for each test.
+import os
+
 # Use unittest to match the repository test style.
 import unittest
 
@@ -61,6 +64,20 @@ RAW_SPECS = {
 }
 
 
+# Clear inherited API environment variables for one test and restore them on cleanup.
+def _clear_api_env(test_case):
+    # Patch os.environ so cleanup restores any inherited values after the test.
+    patcher = mock.patch.dict(os.environ, {}, clear=False)
+    # Apply the environment patch for the duration of the test.
+    patcher.start()
+    # Register the patch stop as cleanup so failures still restore the environment.
+    test_case.addCleanup(patcher.stop)
+    # Remove any inherited API key so protected routes stay callable during the test.
+    os.environ.pop("TRUSTFLOW_API_KEY", None)
+    # Remove any inherited journal key so tests do not open an inherited journal.
+    os.environ.pop("TRUSTFLOW_JOURNAL_KEY", None)
+
+
 # Build one valid six-field dev event payload with the requested model key.
 def _event_payload(model, sequence, step=None, tx_type="TRANSFER", amount=100.0):
     # Build the six-field event plus the API model selector.
@@ -102,6 +119,11 @@ def _first_feature_rows(model_key, feature_names, row_count=20):
 
 # Cover health, score shape, config-driven tiering, and input errors through TestClient.
 class ApiEndpointTests(unittest.TestCase):
+    # Clear inherited API env vars before each endpoint test so shell state cannot change responses.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Load the module-level app once and keep one TestClient for endpoint tests.
     @classmethod
     def setUpClass(cls):
@@ -298,6 +320,11 @@ class ApiEndpointTests(unittest.TestCase):
 
 # Cover startup refusal when a frozen model hash does not match its recorded constant.
 class StartupGuardTests(unittest.TestCase):
+    # Clear inherited API env vars before each startup test so shell state cannot change startup.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Require a patched hash mismatch to refuse app startup before loading models.
     def test_patched_hash_mismatch_refuses_startup(self):
         # Patch the artifact hashing function to simulate a changed frozen file.
@@ -314,6 +341,11 @@ class StartupGuardTests(unittest.TestCase):
 
 # Cover exact score parity between API requests and batch scoring on dev feature rows.
 class ParityTests(unittest.TestCase):
+    # Clear inherited API env vars before each parity test so shell state cannot change responses.
+    def setUp(self):
+        # Restore inherited values after the test and clear both API keys during it.
+        _clear_api_env(self)
+
     # Score 20 dev rows per model through fresh API state and compare to batch model scores.
     def test_api_score_matches_batch_score_on_20_dev_rows(self):
         # Reuse the already loaded model registry but build fresh engines in a new app.
