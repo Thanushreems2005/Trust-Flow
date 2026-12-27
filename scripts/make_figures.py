@@ -37,13 +37,16 @@ MODELS = ("xgboost", "logistic")
 # Define the four stored feature-set keys in their report order.
 FEATURE_SETS = ("a", "b", "c", "d")
 
+# Define the exact figure 1 title requested for the paper figure.
+FIG1_TITLE = "Elliptic test PR-AUC by feature set"
+
 # Map stored model keys to human-readable figure labels without changing any stored value.
 MODEL_LABELS = {"xgboost": "XGBoost", "logistic": "Logistic"}
 
 # Map the seven stored audit status keys to figure labels in the documented status-table order.
 AUDIT_SPECS = (
-    # Audit 1 overall status lives under the raw audit_status block.
-    ("Audit 1", ("audit_status", "audit1")),
+    # Audit 1 status is the overall status; its row count uses the Audit 1a estimator list.
+    ("Audit 1 (1a)", ("audit_status", "audit1")),
     # Audit 1b status lives under its raw audit block.
     ("Audit 1b", ("audit_1b", "status")),
     # Audit 1c status lives under its raw audit block.
@@ -57,6 +60,22 @@ AUDIT_SPECS = (
     # Hash-guard status lives under its raw guard block.
     ("Hash guard", ("hash_guard", "status")),
 )
+
+# Map only the audits with stored row lists to those stored list paths.
+AUDIT_COUNT_SPECS = (
+    # Audit 1 row counts come from the stored Audit 1a estimator rows.
+    ("Audit 1 (1a)", ("audit_1a", "estimators")),
+    # Audit 1b row counts come from the stored Audit 1b estimator rows.
+    ("Audit 1b", ("audit_1b", "estimators")),
+    # Audit 2 row counts come from the stored Audit 2 estimator rows.
+    ("Audit 2", ("audit2", "estimators")),
+)
+
+# Store the footnote required inside the Audit 1c grid cell.
+AUDIT_1C_FOOTNOTE = "passed on fake-broker evidence only"
+
+# Store the required bottom line beneath the audit status grid.
+AUDIT_BOTTOM_LINE = "Thresholds frozen in advance; see docs/audit-interpretation.md"
 
 # Use Okabe-Ito colourblind-safe colours for every figure encoding.
 COLOURS = {
@@ -116,6 +135,58 @@ def _get_required(root, keys, source):
         current = current[key]
     # Return the stored value at the full key path.
     return current
+
+
+# Count stored PASS and FAIL statuses from a stored row mapping or row list.
+def count_status_rows(rows, source):
+    # Treat mappings as their stored row values and keep lists as their stored rows.
+    row_values = rows.values() if isinstance(rows, dict) else rows
+    # Initialise counters for stored PASS and FAIL statuses.
+    pass_count = 0
+    # Initialise counters for stored FAIL statuses.
+    fail_count = 0
+    # Visit every stored row without inventing or recomputing a status.
+    for row in row_values:
+        # Refuse a row that is not a stored object containing a status key.
+        if not isinstance(row, dict) or "status" not in row:
+            # Name the source file so incomplete stored rows fail loudly.
+            raise KeyError(f"Missing key 'status' in stored result file: {source}")
+        # Read the row status exactly as stored in the JSON file.
+        status = row["status"]
+        # Count only statuses equal to the stored PASS value.
+        if status == "PASS":
+            # Add one stored passing row.
+            pass_count += 1
+        # Count only statuses equal to the stored FAIL value.
+        elif status == "FAIL":
+            # Add one stored failing row.
+            fail_count += 1
+        # Refuse any row status outside the pass/fail count vocabulary.
+        else:
+            # Raise a clear error naming the unexpected status and source.
+            raise ValueError(f"Unexpected audit row status {status!r} in stored result file: {source}")
+    # Return the counts derived solely from stored row statuses.
+    return {"pass": pass_count, "fail": fail_count}
+
+
+# Load stored PASS and FAIL row counts only for audits that have stored row lists.
+def load_audit_counts(path):
+    # Parse the stored audit JSON file.
+    data = _load_json(path)
+    # Build row counts keyed by the figure cell label.
+    counts = {}
+    # Read only the audits whose raw JSON stores a row list.
+    for label, keys in AUDIT_COUNT_SPECS:
+        # Read the stored row mapping or list for this audit.
+        rows = _get_required(data, keys, path)
+        # Refuse to iterate anything other than a stored row collection.
+        if not isinstance(rows, (dict, list)):
+            # Raise a clear error naming the malformed row collection and source.
+            raise ValueError(f"Stored audit rows for {label} are not a row list in {path}")
+        # Count the stored PASS and FAIL statuses for this audit.
+        counts[label] = count_status_rows(rows, path)
+    # Return the stored counts for only the audits with row lists.
+    return counts
 
 
 # Load the eight stored Elliptic ablation test PR-AUC values from a JSON file.
@@ -214,26 +285,28 @@ def _plot_elliptic_ablation(ablation, output_path):
         series = [ablation[model][feature_set] for feature_set in FEATURE_SETS]
         # Offset each model series around the category centre.
         offsets = x_positions + (model_index - 0.5) * bar_width
-        # Draw the bars with a colourblind-safe model colour.
-        ax.bar(
+        # Capture the bar container so stored values can be printed above each bar.
+        bars = ax.bar(
             offsets,
             series,
             width=bar_width,
             label=MODEL_LABELS[model],
             color=COLOURS["blue"] if model == "xgboost" else COLOURS["vermilion"],
         )
+        # Print each stored PR-AUC bar value above its bar with three decimal places.
+        ax.bar_label(bars, labels=[f"{value:.3f}" for value in series], padding=1.5, fontsize=5.8)
     # Label the four feature-set ticks with their stored keys.
     ax.set_xticks(x_positions)
     # Show the stored feature-set letters on the x axis.
     ax.set_xticklabels(FEATURE_SETS)
-    # Start the PR-AUC y axis at zero per the task requirement and cap it at one.
-    ax.set_ylim(0.0, 1.0)
+    # Start the PR-AUC y axis at zero and leave headroom for bar labels and legend.
+    ax.set_ylim(0.0, 1.15)
     # Label the x axis with the stored feature-set descriptions from the report.
     ax.set_xlabel("Feature set (a=local, b=+structural, c=+aggregate, d=all)", fontsize=6.5)
     # Label the y axis with the metric name and its unitless 0-1 range.
     ax.set_ylabel("PR-AUC (0-1, unitless)", fontsize=7)
-    # Title the figure with the study and metric.
-    ax.set_title("Elliptic A19 ablation: PR-AUC by feature set", fontsize=8)
+    # Title the figure with the stored study metric wording requested for the paper.
+    ax.set_title(FIG1_TITLE, fontsize=8)
     # Set readable tick label sizes for half-column rendering.
     ax.tick_params(axis="both", labelsize=7)
     # Legend the two model families without a frame to save space.
@@ -270,21 +343,37 @@ def _plot_elliptic_step43(step43, output_path):
     x_positions = np.arange(len(combinations))
     # Set each grouped bar width to half of one category slot.
     bar_width = 0.38
-    # Draw the stored before-step-43 segment bars in blue.
-    ax.bar(
+    # Capture the before-segment bars so stored values can be printed above each bar.
+    before_bars = ax.bar(
         x_positions - bar_width / 2.0,
         before_values,
         width=bar_width,
         label=f"Before (steps {before_start}-{before_end})",
         color=COLOURS["blue"],
     )
-    # Draw the stored after-step-43 segment bars in vermilion.
-    ax.bar(
+    # Print each stored before-segment PR-AUC value above its bar with three decimal places.
+    ax.bar_label(
+        before_bars,
+        labels=[f"{value:.3f}" for value in before_values],
+        padding=2.0,
+        fontsize=5.0,
+        rotation=90,
+    )
+    # Capture the after-segment bars so stored values can be printed above each bar.
+    after_bars = ax.bar(
         x_positions + bar_width / 2.0,
         after_values,
         width=bar_width,
         label=f"After (steps {after_start}-{after_end})",
         color=COLOURS["vermilion"],
+    )
+    # Print each stored after-segment PR-AUC value above its bar with three decimal places.
+    ax.bar_label(
+        after_bars,
+        labels=[f"{value:.3f}" for value in after_values],
+        padding=2.0,
+        fontsize=5.0,
+        rotation=90,
     )
     # Label each x tick with a short model and feature-set identifier.
     ax.set_xticks(x_positions)
@@ -295,8 +384,8 @@ def _plot_elliptic_step43(step43, output_path):
         ha="right",
         fontsize=6.5,
     )
-    # Start the PR-AUC axis at zero and cap it at one.
-    ax.set_ylim(0.0, 1.0)
+    # Start the PR-AUC axis at zero and leave headroom for rotated bar labels.
+    ax.set_ylim(0.0, 1.08)
     # Label the x axis with the grouping dimensions.
     ax.set_xlabel("Model and feature set", fontsize=7)
     # Label the y axis with the metric name and its unitless 0-1 range.
@@ -322,14 +411,14 @@ def _plot_elliptic_step43(step43, output_path):
     plt.close(fig)
 
 
-# Draw figure 3: pass/fail grid of stored audit statuses only.
-def _plot_audit_status(audits, output_path):
+# Draw figure 3: pass/fail grid of stored audit statuses and stored row counts only.
+def _plot_audit_status(audits, counts, output_path):
     # Arrange the stored audit tiles in two columns.
     column_count = 2
     # Compute the number of tile rows needed for all stored audits.
     row_count = int(np.ceil(len(audits) / column_count))
-    # Create a half-column-width figure whose height fits the tile rows.
-    fig, ax = plt.subplots(figsize=(HALF_COLUMN_WIDTH, 0.62 * row_count + 0.55))
+    # Create a half-column-width figure tall enough for row counts and the bottom line.
+    fig, ax = plt.subplots(figsize=(HALF_COLUMN_WIDTH, 0.70 * row_count + 0.95))
     # Set the x axis to tile-column coordinates.
     ax.set_xlim(0, column_count)
     # Set the y axis to tile-row coordinates.
@@ -360,17 +449,17 @@ def _plot_audit_status(audits, output_path):
         # Write the audit label in white inside the upper part of the tile.
         ax.text(
             column + 0.5,
-            row + 0.63,
+            row + 0.68,
             display_label,
             ha="center",
             va="center",
             color="white",
             fontsize=6.3,
         )
-        # Write the unmodified stored status in bold white inside the lower tile part.
+        # Write the unmodified stored status in bold white inside the middle tile part.
         ax.text(
             column + 0.5,
-            row + 0.30,
+            row + 0.40,
             status,
             ha="center",
             va="center",
@@ -378,10 +467,40 @@ def _plot_audit_status(audits, output_path):
             fontsize=8,
             fontweight="bold",
         )
+        # Show stored pass/fail row counts only for audits with stored row lists.
+        if label in counts:
+            # Read this audit's stored passing and failing row counts.
+            count_record = counts[label]
+            # Build the count label solely from code-read stored row counts.
+            count_text = f"{count_record['pass']} pass / {count_record['fail']} fail"
+            # Write the stored row count in white below the stored status.
+            ax.text(
+                column + 0.5,
+                row + 0.19,
+                count_text,
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=6.0,
+            )
+        # Add the mandated Audit 1c footnote inside its own cell only.
+        if label == "Audit 1c":
+            # Write the required footnote in white below the Audit 1c status.
+            ax.text(
+                column + 0.5,
+                row + 0.18,
+                AUDIT_1C_FOOTNOTE,
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=4.8,
+            )
     # Title the grid with the stored-results basis.
     ax.set_title("Trust audit statuses (stored v2 results)", fontsize=8)
-    # Use tight layout so tiles and title fit within the half-column figure box.
-    fig.tight_layout()
+    # Reserve bottom space for the required threshold-freeze note.
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    # Write the required bottom line beneath the audit grid.
+    fig.text(0.5, 0.015, AUDIT_BOTTOM_LINE, ha="center", va="bottom", fontsize=5.0)
     # Save the figure at 200 dpi to the requested PNG path.
     fig.savefig(output_path, dpi=DPI)
     # Close the figure to release memory after writing.
@@ -400,6 +519,8 @@ def write_figures(elliptic_path, audit_path, output_dir):
     step43 = load_elliptic_step43(elliptic_path)
     # Load the stored audit statuses before plotting.
     audits = load_audit_statuses(audit_path)
+    # Load the stored pass/fail row counts only for audits with stored row lists.
+    audit_counts = load_audit_counts(audit_path)
     # Resolve the exact figure 1 output path.
     figure1_path = destination / "fig1_elliptic_ablation.png"
     # Resolve the exact figure 2 output path.
@@ -410,8 +531,8 @@ def write_figures(elliptic_path, audit_path, output_dir):
     _plot_elliptic_ablation(ablation, figure1_path)
     # Render and save figure 2 from the stored segment values.
     _plot_elliptic_step43(step43, figure2_path)
-    # Render and save figure 3 from the stored audit statuses.
-    _plot_audit_status(audits, figure3_path)
+    # Render and save figure 3 from the stored audit statuses and stored row counts.
+    _plot_audit_status(audits, audit_counts, figure3_path)
     # Return the three generated PNG paths for callers and tests.
     return [figure1_path, figure2_path, figure3_path]
 
