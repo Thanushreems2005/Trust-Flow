@@ -2,16 +2,17 @@
 
 Purpose: State the TrustFlow scoring API assets, trust boundaries, existing
 security controls, and absent controls for the current local service.
-Inputs: `src/api/auth.py`, `src/api/app.py`, `src/api/journal.py`,
-`src/api/store.py`, `src/api/scoring.py`, `src/api/schemas.py`, `Dockerfile`,
-`docs/api.md`, and `docs/docker.md`, with grep verification where a control is
-listed as absent.
+Inputs: `src/api/auth.py`, `src/api/cors.py`, `src/api/app.py`,
+`src/api/journal.py`, `src/api/store.py`, `src/api/scoring.py`,
+`src/api/schemas.py`, `Dockerfile`, `docs/api.md`, and `docs/docker.md`, with
+grep verification where a control is listed as absent.
 Outputs: An assets-boundary-controls summary with file:line citations and
-explicit "not found" or documented-absence notes.
+explicit "not found" or documented-absence notes, including opt-in exact-origin
+CORS behavior.
 How to run: Review against the cited source and documentation; verification
 commands are recorded in the relevant sections.
 Used by: reviewers and operators assessing the current security scope of the
-scoring API and its container.
+scoring API and its container, including A31 opt-in CORS configuration.
 
 ## Assets
 
@@ -79,6 +80,22 @@ scoring API and its container.
 - **Readiness responses avoid sensitive details:** `/ready` returns only
   `ready` and fixed check words, and failure logs include only exception class
   names. Source: `src/api/app.py:182-223`; `docs/api.md:26-35`.
+
+## CORS (opt-in)
+
+- CORS is off when `TRUSTFLOW_CORS_ORIGINS` is unset or empty. When set, only
+  exact `http://` or `https://` origins are accepted; `*` and malformed entries
+  are rejected at startup. Allowed-origin `OPTIONS` preflight succeeds without
+  the API key, while real requests to `POST /score`, `GET /monitor`, and
+  `GET /alerts` still require `X-API-Key` when configured. `/health` and
+  `/ready` remain open. Disallowed origins receive no
+  `Access-Control-Allow-Origin` header, and `allow_credentials=False` means no
+  `Access-Control-Allow-Credentials` header is sent. Startup logs one line
+  listing configured origins and never logs keys.
+  Source: `src/api/cors.py`; `src/api/app.py`; `docs/api.md`.
+- A shared key placed in browser JavaScript is readable by any visitor, so use
+  a server-side proxy for anything beyond a local demo. CORS is not a substitute
+  for keeping `TRUSTFLOW_API_KEY` server-side. Streamlit does not need CORS.
 
 ## What does not exist
 

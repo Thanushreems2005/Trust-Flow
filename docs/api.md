@@ -8,15 +8,17 @@ Inputs: `configs/api_hold_cut.json`, `configs/api_if_cut.json`,
 `configs/api_monitor.json`, `configs/reason_codes.json`, frozen Model A/Model B
 logistic artifacts, the frozen Model B Isolation Forest artifact, validated
 six-field transaction events, optional `TRUSTFLOW_API_KEY` / `X-API-Key` values,
-and optional `TRUSTFLOW_JOURNAL_KEY` key material.
+optional `TRUSTFLOW_JOURNAL_KEY` key material, and optional
+`TRUSTFLOW_CORS_ORIGINS` exact origins.
 Outputs: A reference for running and interpreting the `/health`, `/ready`,
 `/score`, `/monitor`, and `/alerts` endpoints, including `401` API-key behavior,
-`503` journal write-failure behavior, readiness `200`/`503` behavior, and opt-in
+`503` journal write-failure behavior, readiness `200`/`503` behavior, opt-in
+exact-origin CORS headers and key-free preflight behavior, and opt-in
 restart restoration of feature state and sequence guards.
 How to run: See the uvicorn and Docker sections below.
 Used by: operators and reviewers of the A13a/A13b/A17 API service, API key
-authentication, the A24c feature-state journal wiring, and the A25a readiness
-probe.
+authentication, the A24c feature-state journal wiring, the A25a readiness
+probe, and the A31 opt-in CORS configuration.
 
 ## Endpoints
 
@@ -72,6 +74,31 @@ environment variable.
 - Keys are compared with `hmac.compare_digest`.
 - This is one shared key only: there is no key rotation, no users or per-user
   identity, and no rate limits. It does not add authorization roles.
+
+## CORS (opt-in)
+
+CORS is opt-in and controlled by the `TRUSTFLOW_CORS_ORIGINS` environment
+variable.
+
+- When `TRUSTFLOW_CORS_ORIGINS` is unset or empty, CORS is off and responses
+  are identical to the existing service: no `Access-Control-*` headers are added.
+- The value is a comma-separated list of exact origins such as
+  `http://localhost:3000,https://example.test`. Startup rejects `*` and any
+  entry that does not start with `http://` or `https://` with a clear error.
+- When enabled, the service uses Starlette/FastAPI `CORSMiddleware` with
+  `allow_methods=["GET", "POST", "OPTIONS"]`,
+  `allow_headers=["X-API-Key", "Content-Type"]`, and
+  `allow_credentials=False`. Startup logs one line listing the configured
+  origins and never logs key material.
+- `OPTIONS` preflight requests from an allowed origin succeed without the API
+  key. Real requests to `POST /score`, `GET /monitor`, and `GET /alerts` still
+  require `X-API-Key` when `TRUSTFLOW_API_KEY` is set; `/health` and `/ready`
+  remain open. A disallowed origin gets no `Access-Control-Allow-Origin` header,
+  and `allow_credentials=False` means no `Access-Control-Allow-Credentials`
+  header is sent.
+- A shared key placed in browser JavaScript is readable by any visitor, so use
+  a server-side proxy for anything beyond a local demo. CORS does not make a
+  shared key secret in the browser. Streamlit does not need CORS.
 
 ## Feature-state journal (opt-in)
 
