@@ -3,6 +3,7 @@
 // Outputs: Pass/fail assertions for proxy target, path rewrite, optional header injection, and config env loading.
 // How to run: Run `npm test` from frontend/, or `npx vitest run tests/viteProxy.test.ts`.
 // Used by: the frontend test suite and the server-side key containment check.
+// Import Vitest assertions for the proxy configuration tests.
 import { describe, expect, it } from 'vitest';
 // Read vite.config.ts text to check loadEnv usage without executing Vite dev server startup.
 import { readFileSync } from 'node:fs';

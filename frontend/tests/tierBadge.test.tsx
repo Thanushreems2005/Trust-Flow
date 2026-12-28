@@ -3,6 +3,7 @@
 // Outputs: Pass/fail assertions for monochrome tier styling hooks and rendered labels.
 // How to run: Run `npm test` from frontend/, or `npx vitest run tests/tierBadge.test.tsx`.
 // Used by: the frontend test suite and the GREEN verification for tier styling.
+// Import Vitest assertions for the badge mapping tests.
 import { describe, expect, it } from 'vitest';
 // Render the badge to static HTML so the mapping is checked without a DOM environment.
 import { renderToStaticMarkup } from 'react-dom/server';

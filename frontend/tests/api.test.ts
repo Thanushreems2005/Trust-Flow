@@ -3,6 +3,7 @@
 // Outputs: Pass/fail assertions for src/api.ts result-union behavior and 5-second timeout handling.
 // How to run: Run `npm test` from frontend/, or `npx vitest run tests/api.test.ts`.
 // Used by: the frontend test suite and the GREEN verification for the API layer.
+// Import Vitest hooks and assertions for mocked-fetch API tests.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // Import the wrappers under test so every endpoint helper is exercised through the shared request path.
 import { getAlerts, getHealth, getMonitor, getReady, scoreEvent } from '../src/api';

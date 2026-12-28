@@ -3,6 +3,7 @@
 // Outputs: Pass/fail assertions that browser code never handles the proxy-injected credential.
 // How to run: Run `npm test` from frontend/, or `npx vitest run tests/srcHygiene.test.ts`.
 // Used by: the frontend test suite and the security check for key containment.
+// Import Vitest assertions for the source scanning tests.
 import { describe, expect, it } from 'vitest';
 // Read directory entries recursively to inspect every source file.
 import { readdirSync, readFileSync } from 'node:fs';
