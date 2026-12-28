@@ -22,6 +22,7 @@ Docker image.
   journal. If unset or empty, the journal is off and no `journal_meta` or
   `journal_events` tables are created.
   Source: `docs/api.md:76-88`; `src/api/app.py:68`; `src/api/journal.py:173-185`.
+- `TRUSTFLOW_CORS_ORIGINS`: optional comma-separated exact `http://` or `https://` origins; unset means CORS is off, and `*` is rejected at startup (`docs/api.md`).
 
 Do not place real key values in committed files, logs, or documentation.
 

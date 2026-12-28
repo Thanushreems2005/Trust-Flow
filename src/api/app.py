@@ -1,8 +1,8 @@
-﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, GET /ready, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory or optionally journaled feature state, a rolling monitor, an aggregate SQLite store, and optional shared API key auth.
-# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, optional TRUSTFLOW_JOURNAL_KEY, optional TRUSTFLOW_API_KEY/X-API-Key values, and GET /ready requests.
-# Outputs: JSON health metadata, JSON readiness check results with 200/503 status, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, 400 for unknown models, 422 for invalid input, 503 for journal write failures, 401 for missing or wrong API keys when configured, and no stack traces in responses.
+﻿# Purpose: Build the A13a/A13b FastAPI application with GET /health, GET /ready, POST /score, GET /monitor, and GET /alerts using frozen models, in-memory or optionally journaled feature state, a rolling monitor, an aggregate SQLite store, optional shared API key auth, and opt-in exact-origin CORS.
+# Inputs: Frozen model/config registry loaded once at app creation, strict JSON request bodies, six-field events validated by the streaming contract, DEV-only monitor baselines, temporary or configured SQLite paths, optional TRUSTFLOW_JOURNAL_KEY, optional TRUSTFLOW_API_KEY/X-API-Key values, optional TRUSTFLOW_CORS_ORIGINS exact origins, and GET /ready requests.
+# Outputs: JSON health metadata, JSON readiness check results with 200/503 status, JSON score responses with tier and descriptive top-3 SHAP reasons, per-model monitor snapshots, recent alert lists, opt-in CORS response headers and key-free preflight responses, 400 for unknown models, 422 for invalid input, 503 for journal write failures, 401 for missing or wrong API keys when configured, startup ValueError for invalid CORS origins, and no stack traces in responses.
 # How to run: .venv\Scripts\python.exe -m uvicorn src.api.app:app --host 127.0.0.1 --port 8000
-# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, tests/test_api_auth.py, tests/test_api_persistence.py, and tests/test_api_ready.py through FastAPI TestClient.
+# Used by: the A13a/A13b FastAPI scoring service, tests/test_api_service.py, tests/test_api_monitor_store.py, tests/test_api_auth.py, tests/test_api_cors.py, tests/test_api_persistence.py, and tests/test_api_ready.py through FastAPI TestClient.
 
 # Use contextlib.closing so short-lived readiness probe connections close explicitly.
 import contextlib
@@ -30,6 +30,12 @@ from fastapi.responses import JSONResponse
 
 # Import the optional API key dependency and startup warning helper.
 from src.api.auth import log_auth_startup_status, require_api_key
+
+# Import the opt-in CORS origin parser so startup rejects wildcard and malformed values.
+from src.api.cors import load_cors_origins
+
+# Import Starlette's CORS middleware for opt-in exact-origin browser access.
+from starlette.middleware.cors import CORSMiddleware
 
 # Import the monitor helpers that build logistic monitors and the separate shadow monitor.
 from src.api import config, model_loader
@@ -124,6 +130,12 @@ def _probe_journal(journal):
 def create_app(models=None, db_path=None):
     # Log one startup warning when TRUSTFLOW_API_KEY is unset so operators know auth is disabled.
     log_auth_startup_status()
+    # Read and validate opt-in CORS origins before any middleware is attached.
+    cors_origins = load_cors_origins()
+    # Emit one startup log line only when CORS is configured with exact origins.
+    if cors_origins:
+        # List only validated origin strings here so no key material is ever logged.
+        LOGGER.info("CORS enabled for origins: %s", ", ".join(cors_origins))
     # Load both frozen models once when the caller does not supply an already loaded registry.
     if models is None:
         # Verify hashes and load adapters/backgrounds through the loader module.
@@ -160,6 +172,16 @@ def create_app(models=None, db_path=None):
             "monitoring, and aggregate SQLite alert history."
         ),
     )
+    # Attach opt-in CORS middleware only when at least one exact origin is configured.
+    if cors_origins:
+        # Use the required methods, headers, and non-credentialed exact-origin policy.
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(cors_origins),
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["X-API-Key", "Content-Type"],
+            allow_credentials=False,
+        )
     # Expose the loaded registry for the API parity test and startup diagnostics.
     application.state.models = models
     # Expose the scoring service for endpoint handlers.
