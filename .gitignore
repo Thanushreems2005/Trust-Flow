@@ -70,3 +70,8 @@ tmp/
 # A13b API SQLite aggregate store stays local and is never committed
 /artifacts/api/
 
+# Frontend dependencies stay local and are restored from package-lock.json
+frontend/node_modules/
+# Frontend local proxy credentials stay untracked and are never bundled
+frontend/.env.local
+
