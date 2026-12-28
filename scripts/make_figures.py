@@ -1,8 +1,8 @@
-# Purpose: Generate the five A30/A32 paper figures from stored aggregate result JSON files and verified code-defined architecture labels only.
+# Purpose: Generate the five A30/A32/A33 paper figures from stored aggregate result JSON files and verified code-defined architecture labels only.
 # Inputs: docs/elliptic-raw.json; docs/trust-audit-v2-raw.json; the listed read-only models/model_a and models/model_b result JSON files; verified API code for figure 4 labels.
 # Outputs: docs/figures/fig1_elliptic_ablation.png through docs/figures/fig5_split_timeline.png at 200 dpi.
 # How to run: .venv\Scripts\python.exe scripts\make_figures.py
-# Used by: docs/figures.md, the A30/A32 paper figure deliverable, and tests/test_make_figures.py.
+# Used by: docs/figures.md, the A30/A32/A33 paper figure deliverable, and tests/test_make_figures.py.
 
 # Use argparse for explicit input and output path overrides.
 import argparse
@@ -89,14 +89,20 @@ COLOURS = {
     "grey": "#6E6E6E",
 }
 
-# Store the required A32 wording constants so tests can assert the exact labels.
+# Store the required A32/A33 wording constants so tests can assert the exact labels.
 FIG4_KAFKA_SIDE_BOX = "Kafka streaming demo path\n(separate scorer)"
+
+# Store the merged A33 request-guards label wrapped for the landscape architecture box.
+FIG4_REQUEST_GUARDS_LABEL = "Request guards:\nAPI key (if set),\ncontract\nvalidation,\nsequence guard"
 
 # Store the required figure 5 title exactly as requested.
 FIG5_TITLE = "Chronological train/validation/test split"
 
-# Store the required causal-neutral Elliptic marker label exactly as requested.
+# Store the required causal-neutral Elliptic marker label suffix exactly as requested.
 FIG5_ELLIPTIC_MARKER_LABEL = "consistent with a shift"
+
+# Store the moved synthetic history note for the figure 5 bottom footnote.
+FIG5_HISTORY_NOTE = "feature history only, no fraud labels used"
 
 # Store the required synthetic ATO footnote with its stored-document source reference.
 FIG5_FOOTNOTE = "Model B trains on the generated validation window (docs/model-results.md:41-42)"
@@ -269,6 +275,14 @@ def load_split_windows(model_a_results, model_b_results, model_b_if_results, ell
     }
     # Return all three dataset records keyed by their figure row labels.
     return {"PaySim": paysim, "Synthetic ATO": synthetic_ato, "Elliptic": elliptic}
+
+
+# Format the Elliptic dashed-marker label from the stored marker step without retyping the step.
+def format_elliptic_marker_label(marker_step):
+    # Convert the stored marker boundary to an integer for the displayed label.
+    step = int(marker_step)
+    # Prefix the causal-neutral suffix with the code-read stored step value.
+    return f"step {step}: {FIG5_ELLIPTIC_MARKER_LABEL}"
 
 
 # Count stored PASS and FAIL statuses from a stored row mapping or row list.
@@ -642,14 +656,14 @@ def _plot_audit_status(audits, counts, output_path):
 
 
 # Draw one rounded architecture box with centred text using matplotlib patches only.
-def _draw_architecture_box(ax, x, y, width, height, text, edge_colour, face_colour, linestyle="-", fontsize=6.4):
-    # Add one rounded patch using only matplotlib patch primitives.
+def _draw_architecture_box(ax, x, y, width, height, text, edge_colour, face_colour, linestyle="-", fontsize=7.0):
+    # Add one rounded patch scaled for the inch-based landscape architecture canvas.
     patch = FancyBboxPatch(
         (x, y),
         width,
         height,
-        boxstyle="round,pad=0.0,rounding_size=0.8",
-        linewidth=0.9,
+        boxstyle="round,pad=0.0,rounding_size=0.04",
+        linewidth=0.8,
         edgecolor=edge_colour,
         facecolor=face_colour,
         linestyle=linestyle,
@@ -666,6 +680,7 @@ def _draw_architecture_box(ax, x, y, width, height, text, edge_colour, face_colo
         va="center",
         fontsize=fontsize,
         color="#1A1A1A",
+        linespacing=1.05,
         zorder=3,
     )
 
@@ -677,8 +692,8 @@ def _draw_architecture_arrow(ax, start, end, dashed=False):
         start,
         end,
         arrowstyle="-|>",
-        mutation_scale=8,
-        linewidth=0.9,
+        mutation_scale=7,
+        linewidth=0.8,
         color="#333333",
         linestyle="--" if dashed else "-",
         shrinkA=0,
@@ -689,14 +704,16 @@ def _draw_architecture_arrow(ax, start, end, dashed=False):
     ax.add_patch(arrow)
 
 
-# Draw figure 4: verified HTTP /score architecture with separate dashed side boxes.
+# Draw figure 4: verified left-to-right HTTP /score architecture with lower-row branches.
 def _plot_architecture(output_path):
-    # Create a wide figure sized for readable component labels and side branches.
-    fig, ax = plt.subplots(figsize=(7.6, 6.8))
-    # Set fixed canvas limits so the diagram layout is deterministic.
-    ax.set_xlim(0, 100)
-    # Reserve top space for the title and bottom space for the footer note.
-    ax.set_ylim(0, 105)
+    # Create the requested landscape 7.0 x 3.2 inch figure at 200 dpi.
+    fig = plt.figure(figsize=(7.0, 3.2))
+    # Use the full canvas in inch coordinates so box and text sizing are deterministic.
+    ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
+    # Set horizontal limits to the literal 7.0 inch figure width.
+    ax.set_xlim(0.0, 7.0)
+    # Set vertical limits to the literal 3.2 inch figure height.
+    ax.set_ylim(0.0, 3.2)
     # Hide axes because the diagram uses only patches, arrows, and labels.
     ax.axis("off")
     # Define the shared main-chain edge colour from the colourblind-safe palette.
@@ -707,275 +724,233 @@ def _plot_architecture(output_path):
     open_face = "#E8F5EF"
     # Use a light neutral fill for the monitor and store branch boxes.
     branch_face = "#F4F4F4"
-    # Draw the verified HTTP event entry box.
+    # Draw the verified HTTP event entry box at the left of the top main row.
     _draw_architecture_box(
         ax,
-        3.0,
-        92.0,
-        55.0,
-        7.0,
-        "Event in: POST /score\n(HTTP single-event JSON)",
+        0.06,
+        2.12,
+        0.82,
+        0.60,
+        "Event in:\nPOST /score\n(HTTP single-\nevent JSON)",
         main_edge,
         main_face,
     )
-    # Draw the optional API key check box for configured deployments.
+    # Draw the merged API key, contract validation, and sequence guard box.
     _draw_architecture_box(
         ax,
-        3.0,
-        83.0,
-        55.0,
-        7.0,
-        "API key check\n(when TRUSTFLOW_API_KEY is set)",
-        main_edge,
-        main_face,
-    )
-    # Draw the strict six-field event contract validation box.
-    _draw_architecture_box(
-        ax,
-        3.0,
-        74.0,
-        55.0,
-        7.0,
-        "Event contract validation\n(strict six-field event)",
-        main_edge,
-        main_face,
-    )
-    # Draw the per-model monotonic sequence guard box.
-    _draw_architecture_box(
-        ax,
-        3.0,
-        65.0,
-        55.0,
-        7.0,
-        "Per-model sequence guard\n(monotonic event_sequence)",
+        0.94,
+        2.04,
+        1.10,
+        0.76,
+        FIG4_REQUEST_GUARDS_LABEL,
         main_edge,
         main_face,
     )
     # Draw the optional journal box with its verified HMAC and SQLite summary.
     _draw_architecture_box(
         ax,
-        3.0,
-        56.0,
-        55.0,
-        7.0,
-        "Optional journal\n(HMAC-SHA256 tokens, SQLite)",
+        2.10,
+        2.04,
+        0.82,
+        0.76,
+        "Optional\njournal\n(HMAC-SHA256\ntokens,\nSQLite)",
         main_edge,
         main_face,
     )
-    # Draw the state engine feature-state box.
+    # Draw the state engine feature-state box on the top main row.
     _draw_architecture_box(
         ax,
-        3.0,
-        47.0,
-        55.0,
-        7.0,
-        "State engine\n(feature state)",
+        2.98,
+        2.12,
+        0.60,
+        0.60,
+        "State\nengine\n(feature\nstate)",
         main_edge,
         main_face,
     )
     # Draw Model A as the frozen XGBoost estimator box.
     _draw_architecture_box(
         ax,
-        4.0,
-        36.5,
-        16.0,
-        6.5,
+        3.64,
+        2.55,
+        1.12,
+        0.30,
         "Model A\n(XGBoost)",
         main_edge,
         main_face,
-        fontsize=6.1,
     )
-    # Draw Model B as the frozen logistic estimator box.
+    # Draw Model B as the frozen logistic estimator box below Model A.
     _draw_architecture_box(
         ax,
-        21.0,
-        36.5,
-        17.0,
-        6.5,
+        3.64,
+        2.19,
+        1.12,
+        0.30,
         "Model B\n(logistic)",
         main_edge,
         main_face,
-        fontsize=6.1,
     )
     # Draw the Isolation Forest watchdog as a dashed Model B-only shadow box.
     _draw_architecture_box(
         ax,
-        39.5,
-        36.5,
-        17.0,
-        6.5,
+        3.64,
+        1.66,
+        1.12,
+        0.42,
         "Isolation Forest\n(Model B shadow\nwatchdog)",
         COLOURS["vermilion"],
         "white",
         linestyle="--",
-        fontsize=5.6,
     )
     # Draw the tier and top-3 SHAP reasons box with all three verified tier labels.
     _draw_architecture_box(
         ax,
-        3.0,
-        26.0,
-        34.0,
-        7.0,
-        "Tier (HOLD / VERIFY / ALLOW)\n+ top-3 SHAP reasons",
+        4.82,
+        2.12,
+        0.98,
+        0.60,
+        "tier (HOLD /\nVERIFY / ALLOW)\n+ top-3 SHAP\nreasons",
         main_edge,
         main_face,
-        fontsize=6.0,
     )
     # Draw the score response box including the optional Model B watchdog field.
     _draw_architecture_box(
         ax,
-        3.0,
-        16.0,
-        55.0,
-        8.0,
-        "Response\nscore, threshold, flagged, tier, top3_reasons\n(+ watchdog for Model B)",
+        5.86,
+        2.01,
+        1.06,
+        0.82,
+        "Response\nscore, threshold,\nflagged, tier,\ntop3_reasons\n(+ watchdog for\nModel B)",
         main_edge,
         main_face,
-        fontsize=6.0,
     )
-    # Draw the separate Kafka side box with a dashed border and no incoming arrows.
+    # Draw the separate Kafka side box with a dashed border and no arrows into the chain.
     _draw_architecture_box(
         ax,
-        63.0,
-        86.0,
-        34.0,
-        9.0,
+        0.10,
+        1.25,
+        2.00,
+        0.42,
         FIG4_KAFKA_SIDE_BOX,
         COLOURS["grey"],
         "white",
         linestyle="--",
-        fontsize=6.4,
     )
-    # Draw the in-memory monitor branch box fed by /score aggregate fields.
+    # Draw the in-memory monitor branch box on the lower row below the response.
     _draw_architecture_box(
         ax,
-        63.0,
-        68.0,
-        34.0,
-        10.0,
-        "In-memory monitors\n(per-model + Model B shadow)",
+        5.50,
+        1.08,
+        1.40,
+        0.44,
+        "In-memory monitors\n(per-model + Model B\nshadow)",
         main_edge,
         branch_face,
-        fontsize=6.1,
     )
     # Draw the /monitor endpoint box showing its configured-key access rule.
     _draw_architecture_box(
         ax,
-        63.0,
-        55.0,
-        34.0,
-        8.0,
-        "GET /monitor\n(API key when configured)",
+        5.50,
+        0.52,
+        1.40,
+        0.44,
+        "GET /monitor\n(API key when\nconfigured)",
         main_edge,
         branch_face,
-        fontsize=6.0,
     )
-    # Draw the aggregate SQLite store branch box.
+    # Draw the aggregate SQLite store branch box on the lower row below the response.
     _draw_architecture_box(
         ax,
-        63.0,
-        39.0,
-        34.0,
-        10.0,
-        "Aggregate SQLite store\n(no raw account IDs)",
+        4.02,
+        1.08,
+        1.30,
+        0.44,
+        "Aggregate SQLite\nstore\n(no raw account IDs)",
         main_edge,
         branch_face,
-        fontsize=6.1,
     )
     # Draw the /alerts endpoint box limited to flagged stored rows.
     _draw_architecture_box(
         ax,
-        63.0,
-        26.0,
-        34.0,
-        8.0,
-        "GET /alerts\n(flagged rows only; API key when configured)",
+        4.02,
+        0.40,
+        1.30,
+        0.56,
+        "GET /alerts\n(flagged rows only;\nAPI key when\nconfigured)",
         main_edge,
         branch_face,
-        fontsize=5.4,
     )
     # Draw the open /health readiness-independent health endpoint box.
     _draw_architecture_box(
         ax,
-        63.0,
-        10.0,
-        16.5,
-        8.0,
+        0.10,
+        0.55,
+        0.95,
+        0.40,
         "GET /health\nopen",
         COLOURS["green"],
         open_face,
-        fontsize=6.0,
     )
     # Draw the open /ready endpoint box without any API key dependency.
     _draw_architecture_box(
         ax,
-        80.5,
-        10.0,
-        16.5,
-        8.0,
+        1.15,
+        0.55,
+        0.95,
+        0.40,
         "GET /ready\nopen",
         COLOURS["green"],
         open_face,
-        fontsize=6.0,
     )
-    # Connect POST /score down to the API key check box.
-    _draw_architecture_arrow(ax, (30.5, 92.0), (30.5, 90.0))
-    # Connect the API key check down to event contract validation.
-    _draw_architecture_arrow(ax, (30.5, 83.0), (30.5, 81.0))
-    # Connect event contract validation down to the sequence guard.
-    _draw_architecture_arrow(ax, (30.5, 74.0), (30.5, 72.0))
-    # Connect the sequence guard down to the optional journal.
-    _draw_architecture_arrow(ax, (30.5, 65.0), (30.5, 63.0))
-    # Connect the optional journal down to the state engine.
-    _draw_architecture_arrow(ax, (30.5, 56.0), (30.5, 54.0))
-    # Connect the state engine to Model A scoring.
-    _draw_architecture_arrow(ax, (30.5, 47.0), (12.0, 43.0))
-    # Connect the state engine to Model B scoring.
-    _draw_architecture_arrow(ax, (30.5, 47.0), (29.5, 43.0))
-    # Connect the state engine to the Model B shadow watchdog with a dashed arrow.
-    _draw_architecture_arrow(ax, (30.5, 47.0), (48.0, 43.0), dashed=True)
-    # Connect Model A scoring down to tier and SHAP reasons.
-    _draw_architecture_arrow(ax, (12.0, 36.5), (12.0, 33.0))
-    # Connect Model B scoring down to tier and SHAP reasons.
-    _draw_architecture_arrow(ax, (29.5, 36.5), (29.5, 33.0))
-    # Connect tier and SHAP reasons down to the response box.
-    _draw_architecture_arrow(ax, (20.0, 26.0), (20.0, 24.0))
+    # Connect POST /score rightward to the merged request guards.
+    _draw_architecture_arrow(ax, (0.88, 2.42), (0.94, 2.42))
+    # Connect the merged request guards rightward to the optional journal.
+    _draw_architecture_arrow(ax, (2.04, 2.42), (2.10, 2.42))
+    # Connect the optional journal rightward to the state engine.
+    _draw_architecture_arrow(ax, (2.92, 2.42), (2.98, 2.42))
+    # Connect the state engine rightward and upward to Model A scoring.
+    _draw_architecture_arrow(ax, (3.58, 2.58), (3.64, 2.70))
+    # Connect the state engine rightward and downward to Model B scoring.
+    _draw_architecture_arrow(ax, (3.58, 2.26), (3.64, 2.34))
+    # Connect the state engine diagonally to the Model B shadow watchdog with dashes.
+    _draw_architecture_arrow(ax, (3.15, 2.12), (3.64, 1.88), dashed=True)
+    # Connect Model A rightward to tier and SHAP reasons.
+    _draw_architecture_arrow(ax, (4.76, 2.70), (4.82, 2.55))
+    # Connect Model B rightward to tier and SHAP reasons.
+    _draw_architecture_arrow(ax, (4.76, 2.34), (4.82, 2.34))
+    # Connect tier and SHAP reasons rightward to the response box.
+    _draw_architecture_arrow(ax, (5.80, 2.42), (5.86, 2.42))
     # Connect the shadow watchdog directly to the response box without claiming it sets tier.
-    _draw_architecture_arrow(ax, (48.0, 36.5), (48.0, 24.0), dashed=True)
-    # Label the dashed watchdog connection to show its Model B-only shadow scope.
-    ax.text(48.8, 30.5, "watchdog\n(Model B only)", ha="left", va="center", fontsize=5.2, color="#333333")
-    # Connect /score response aggregate fields to the in-memory monitors.
-    _draw_architecture_arrow(ax, (58.0, 20.0), (63.0, 73.0))
-    # Connect /score response aggregate fields to the aggregate SQLite store.
-    _draw_architecture_arrow(ax, (58.0, 20.0), (63.0, 44.0))
-    # Connect the in-memory monitors to the /monitor endpoint.
-    _draw_architecture_arrow(ax, (80.0, 68.0), (80.0, 63.0))
-    # Connect the aggregate SQLite store to the /alerts endpoint.
-    _draw_architecture_arrow(ax, (80.0, 39.0), (80.0, 34.0))
+    _draw_architecture_arrow(ax, (4.76, 1.87), (6.05, 2.01), dashed=True)
+    # Connect the response aggregate fields downward to the in-memory monitors.
+    _draw_architecture_arrow(ax, (6.55, 2.01), (6.55, 1.52))
+    # Connect the response aggregate fields diagonally downward to the aggregate SQLite store.
+    _draw_architecture_arrow(ax, (6.15, 2.01), (5.10, 1.52))
+    # Connect the in-memory monitors downward to the /monitor endpoint.
+    _draw_architecture_arrow(ax, (6.20, 1.08), (6.20, 0.96))
+    # Connect the aggregate SQLite store downward to the /alerts endpoint.
+    _draw_architecture_arrow(ax, (4.67, 1.08), (4.67, 0.96))
     # Write the concise key and open-probe footer note beneath the diagram.
     ax.text(
-        50.0,
-        3.2,
+        3.50,
+        0.18,
         "API key when configured: /score, /monitor, /alerts. Open probes: /health, /ready.",
         ha="center",
         va="center",
-        fontsize=5.6,
+        fontsize=7.0,
         color="#333333",
     )
     # Write the diagram title inside the reserved top margin.
     ax.text(
-        50.0,
-        102.4,
+        3.50,
+        3.07,
         "TrustFlow serving architecture (verified code paths)",
         ha="center",
         va="center",
-        fontsize=9.5,
+        fontsize=9.0,
         fontweight="bold",
     )
-    # Use a tight layout so all boxes and the footer stay inside the figure.
-    fig.tight_layout(pad=0.3)
-    # Save the architecture figure at the paper DPI.
+    # Save the full-bleed architecture figure at the paper DPI.
     fig.savefig(output_path, dpi=DPI)
     # Close the figure to release memory after writing.
     plt.close(fig)
@@ -983,8 +958,8 @@ def _plot_architecture(output_path):
 
 # Draw figure 5: chronological split timelines read from the stored window definitions.
 def _plot_split_timeline(windows, output_path):
-    # Create one figure with three horizontal timeline rows for the three datasets.
-    fig, axes = plt.subplots(3, 1, figsize=(7.0, 4.5))
+    # Create the requested 7.0 x 3.0 inch figure with three horizontal timeline rows.
+    fig, axes = plt.subplots(3, 1, figsize=(7.0, 3.0))
     # Define the row order shown from top to bottom.
     row_names = ("PaySim", "Synthetic ATO", "Elliptic")
     # Define the colour for each stored segment kind using the shared palette.
@@ -1006,7 +981,7 @@ def _plot_split_timeline(windows, output_path):
                     "History",
                     row["history"],
                     segment_colours["history"],
-                    "History\n{start}-{end}\nfeature history only,\nno fraud labels used",
+                    "History {start}-{end}",
                 ),
                 ("Train", row["train"], segment_colours["train"], "Train\n{start}-{end}"),
                 ("Test", row["test"], segment_colours["test"], "Test\n{start}-{end}"),
@@ -1033,9 +1008,9 @@ def _plot_split_timeline(windows, output_path):
             # Draw an inclusive-step block with half-step padding so adjacent segments touch.
             ax.add_patch(
                 Rectangle(
-                    (start - 0.5, 0.18),
+                    (start - 0.5, 0.25),
                     end - start + 1,
-                    0.58,
+                    0.70,
                     facecolor=colour,
                     edgecolor="white",
                     linewidth=0.8,
@@ -1043,35 +1018,31 @@ def _plot_split_timeline(windows, output_path):
             )
             # Format the range label using code-read stored bounds only.
             label = label_template.format(start=start, end=end)
-            # Use a slightly smaller font for the multi-line synthetic history note.
-            label_size = 5.0 if label.startswith("History") else 5.6
-            # Place the range label at the centre of its stored segment.
+            # Place the 7 pt range label at the centre of its stored segment.
             ax.text(
                 (start + end) / 2.0,
-                0.47,
+                0.60,
                 label,
                 ha="center",
                 va="center",
                 color="white",
-                fontsize=label_size,
-                linespacing=1.08,
+                fontsize=7.0,
+                linespacing=1.0,
             )
         # Set the axis limits from the stored step bounds with half-step padding.
         ax.set_xlim(min_step - 0.5, max_step + 0.5)
         # Reserve vertical room for segment labels and the Elliptic marker text.
-        ax.set_ylim(0.0, 1.24)
+        ax.set_ylim(0.0, 1.45)
         # Hide vertical ticks because each row is one horizontal timeline bar.
         ax.set_yticks([])
         # Label each row with its dataset name to the left of the timeline.
-        ax.set_ylabel(name, rotation=0, ha="right", va="center", fontsize=7.5, labelpad=8)
+        ax.set_ylabel(name, rotation=0, ha="right", va="center", fontsize=8.0, labelpad=6)
         # Derive tick positions from stored segment starts plus the final stored end.
         tick_values = sorted({segment[1][0] for segment in segments} | {max_step})
         # Apply only tick positions derived from stored values.
         ax.set_xticks(tick_values)
         # Format tick labels as plain integers read from the stored bounds.
-        ax.set_xticklabels([str(int(value)) for value in tick_values], fontsize=6)
-        # Label the per-row time axis because each dataset has its own scale.
-        ax.set_xlabel("Time step", fontsize=6, labelpad=1.5)
+        ax.set_xticklabels([str(int(value)) for value in tick_values], fontsize=7.0)
         # Hide the top, right, and left spines to keep the timeline clean.
         for side in ("top", "right", "left"):
             # Remove each non-baseline spine from this row.
@@ -1083,23 +1054,23 @@ def _plot_split_timeline(windows, output_path):
             # Draw the dashed marker inside the stored Elliptic test segment.
             ax.plot(
                 [marker_step, marker_step],
-                [0.12, 0.92],
+                [0.20, 1.00],
                 linestyle="--",
                 color="#1A1A1A",
                 linewidth=0.9,
             )
-            # Label the dashed marker with the required causal-neutral wording.
+            # Label the dashed marker with the code-read stored step and required wording.
             ax.text(
-                marker_step - 0.4,
-                0.98,
-                FIG5_ELLIPTIC_MARKER_LABEL,
+                marker_step - 0.3,
+                1.02,
+                format_elliptic_marker_label(marker_step),
                 ha="right",
                 va="bottom",
-                fontsize=5.8,
+                fontsize=7.0,
                 color="#1A1A1A",
             )
     # Add the exact requested figure 5 title above the three rows.
-    fig.suptitle(FIG5_TITLE, fontsize=10, y=0.985)
+    fig.suptitle(FIG5_TITLE, fontsize=10.0, y=0.985)
     # Build a compact legend for the four possible stored segment kinds.
     legend_handles = [
         Patch(facecolor=segment_colours["train"], label="Train"),
@@ -1113,13 +1084,24 @@ def _plot_split_timeline(windows, output_path):
         loc="upper center",
         ncol=4,
         frameon=False,
-        fontsize=6.5,
-        bbox_to_anchor=(0.5, 0.955),
+        fontsize=7.0,
+        bbox_to_anchor=(0.5, 0.94),
     )
-    # Reserve margins for row labels, title, legend, and the required footnote.
-    fig.subplots_adjust(left=0.17, right=0.98, top=0.88, bottom=0.12, hspace=0.95)
+    # Reserve margins for row labels, title, legend, shared axis label, and footnotes.
+    fig.subplots_adjust(left=0.165, right=0.985, top=0.865, bottom=0.235, hspace=0.45)
+    # Label the single shared x axis once beneath the three stacked timeline rows.
+    fig.supxlabel("Time step", fontsize=7.0, y=0.135)
+    # Write the moved synthetic history note in the bottom footnote area.
+    fig.text(
+        0.01,
+        0.060,
+        f"Synthetic ATO history: {FIG5_HISTORY_NOTE}",
+        ha="left",
+        va="bottom",
+        fontsize=7.0,
+    )
     # Write the required synthetic ATO footnote at the bottom of the figure.
-    fig.text(0.01, 0.012, FIG5_FOOTNOTE, ha="left", va="bottom", fontsize=5.8)
+    fig.text(0.01, 0.012, FIG5_FOOTNOTE, ha="left", va="bottom", fontsize=7.0)
     # Save the split timeline figure at the paper DPI.
     fig.savefig(output_path, dpi=DPI)
     # Close the figure to release memory after writing.

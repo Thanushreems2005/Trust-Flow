@@ -1,11 +1,14 @@
-# Purpose: Define the failing-first contract for the A30/A32 paper-figure generator that reads stored aggregate result files only.
+# Purpose: Define the failing-first contract for the A30/A32/A33 paper-figure generator that reads stored aggregate result files only.
 # Inputs: Small temporary JSON fixtures written inside tests; no model, data, or raw row files are read.
-# Outputs: Unittest pass/fail results for stored-value loading, split-window reading, missing file/key errors, and five PNG outputs in a temp directory.
+# Outputs: Unittest pass/fail results for stored-value loading, split-window reading, print-size dimensions, marker wording, missing file/key errors, and five PNG outputs in a temp directory.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_make_figures -v
-# Used by: The A30 figure-generation step and the full repository test suite.
+# Used by: The A30/A32/A33 figure-generation steps and the full repository test suite.
 
 # Use json to write compact temporary fixture files.
 import json
+
+# Use struct to read PNG width and height from the IHDR header without extra dependencies.
+import struct
 
 # Use tempfile to keep all fixture and PNG writes outside the repository.
 import tempfile
@@ -22,14 +25,20 @@ from scripts.make_figures import (
     FIG1_TITLE,
     # Import the Kafka side-box wording constant so the required A32 label can be asserted.
     FIG4_KAFKA_SIDE_BOX,
+    # Import the merged request-guards label constant so the required A33 wording can be asserted.
+    FIG4_REQUEST_GUARDS_LABEL,
     # Import the figure 5 title constant so the required A32 wording can be asserted.
     FIG5_TITLE,
-    # Import the figure 5 marker label constant so the required shift wording can be asserted.
+    # Import the figure 5 marker label suffix constant so the required shift wording can be asserted.
     FIG5_ELLIPTIC_MARKER_LABEL,
+    # Import the figure 5 history footnote constant so the moved phrase can be asserted.
+    FIG5_HISTORY_NOTE,
     # Import the figure 5 footnote constant so the required Model B validation note can be asserted.
     FIG5_FOOTNOTE,
     # Import the count helper that counts PASS and FAIL stored rows.
     count_status_rows,
+    # Import the marker-label formatter so the stored step value can be asserted.
+    format_elliptic_marker_label,
     # Load the Elliptic ablation PR-AUC values from a stored JSON path.
     load_elliptic_ablation,
     # Load the Elliptic before/after step-43 segment values from a stored JSON path.
@@ -217,6 +226,20 @@ def _write_window_fixtures(root):
     return model_a_path, model_b_path, model_b_if_path
 
 
+# Read PNG pixel dimensions from the standard 24-byte PNG signature and IHDR header.
+def _png_dimensions(path):
+    # Read only the fixed header bytes needed to locate the stored pixel dimensions.
+    header = Path(path).read_bytes()[:24]
+    # Require the PNG signature before interpreting the IHDR bytes.
+    if header[:8] != b"\x89PNG\r\n\x1a\n":
+        # Raise a clear error when a generated output is not a PNG file.
+        raise ValueError(f"Not a PNG file: {path}")
+    # Unpack big-endian width and height from the IHDR chunk.
+    width, height = struct.unpack(">II", header[16:24])
+    # Return the pixel dimensions for the print-size assertions.
+    return width, height
+
+
 # Cover stored-value loading, explicit errors, and PNG generation in one test class.
 class MakeFiguresTests(unittest.TestCase):
     # Verify every loader returns exactly the values stored in the temporary fixture.
@@ -368,6 +391,68 @@ class MakeFiguresTests(unittest.TestCase):
                 },
             )
 
+    # Verify the Elliptic marker label includes the marker step read from the stored fixture.
+    def test_elliptic_marker_label_contains_stored_step(self):
+        # Create a temporary directory for the stored-style fixture files.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Resolve the temporary root path.
+            root = Path(temp_dir)
+            # Write the sentinel Elliptic fixture including its stored exploratory bounds.
+            elliptic_path, _ = _write_fixture(root)
+            # Write the three sentinel model result fixtures.
+            model_a_path, model_b_path, model_b_if_path = _write_window_fixtures(root)
+            # Read the split windows so the marker value comes from the stored fixture.
+            windows = load_split_windows(
+                model_a_path,
+                model_b_path,
+                model_b_if_path,
+                elliptic_path,
+            )
+            # Read the stored Elliptic marker step produced by the fixture.
+            marker_step = windows["Elliptic"]["marker_step"]
+            # Format the marker label using the code-read stored marker step.
+            label = format_elliptic_marker_label(marker_step)
+            # Require the label to contain the stored marker number.
+            self.assertIn(str(marker_step), label)
+            # Require the complete required marker wording using the stored value.
+            self.assertEqual(label, f"step {marker_step}: consistent with a shift")
+
+    # Verify figure 4 is landscape and both A33 figures fit within 7.2 inches at 200 dpi.
+    def test_fig4_fig5_print_size_constraints(self):
+        # Create one temporary directory for fixtures and another for figure output.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Resolve the temporary root path.
+            root = Path(temp_dir)
+            # Write the fixture files and receive their paths.
+            elliptic_path, audit_path = _write_fixture(root)
+            # Write the three window fixtures needed by the figure 5 reader.
+            model_a_path, model_b_path, model_b_if_path = _write_window_fixtures(root)
+            # Choose a temporary output directory that does not exist yet.
+            output_dir = root / "figures"
+            # Generate all five figures from the fixture inputs.
+            written = write_figures(
+                elliptic_path,
+                audit_path,
+                output_dir,
+                model_a_results=model_a_path,
+                model_b_results=model_b_path,
+                model_b_if_results=model_b_if_path,
+            )
+            # Index the generated outputs by filename for targeted dimension checks.
+            by_name = {path.name: path for path in written}
+            # Read the generated figure 4 pixel dimensions.
+            fig4_width, fig4_height = _png_dimensions(by_name["fig4_architecture.png"])
+            # Read the generated figure 5 pixel dimensions.
+            fig5_width, _fig5_height = _png_dimensions(by_name["fig5_split_timeline.png"])
+            # Require figure 4 to be landscape with a width/height ratio of at least 1.8.
+            self.assertGreaterEqual(fig4_width / fig4_height, 1.8)
+            # Compute the maximum allowed pixel width at 7.2 inches and 200 dpi.
+            max_width_px = round(7.2 * 200)
+            # Require figure 4 to fit the maximum print width.
+            self.assertLessEqual(fig4_width, max_width_px)
+            # Require figure 5 to fit the maximum print width.
+            self.assertLessEqual(fig5_width, max_width_px)
+
     # Verify the figure 4 and figure 5 required wording constants.
     def test_fig4_fig5_wording_contracts(self):
         # Require the Kafka side box to carry the exact requested phrase.
@@ -375,10 +460,17 @@ class MakeFiguresTests(unittest.TestCase):
             FIG4_KAFKA_SIDE_BOX.replace("\n", " "),
             "Kafka streaming demo path (separate scorer)",
         )
+        # Require the merged request-guards box wording after collapsing line wraps.
+        self.assertEqual(
+            FIG4_REQUEST_GUARDS_LABEL.replace("\n", " "),
+            "Request guards: API key (if set), contract validation, sequence guard",
+        )
         # Require the exact figure 5 title from the A32 request.
         self.assertEqual(FIG5_TITLE, "Chronological train/validation/test split")
-        # Require the Elliptic marker label wording from the A32 request.
+        # Require the Elliptic marker label wording suffix.
         self.assertEqual(FIG5_ELLIPTIC_MARKER_LABEL, "consistent with a shift")
+        # Require the moved history note wording.
+        self.assertEqual(FIG5_HISTORY_NOTE, "feature history only, no fraud labels used")
         # Require the synthetic ATO footnote wording and source reference.
         self.assertEqual(
             FIG5_FOOTNOTE,
