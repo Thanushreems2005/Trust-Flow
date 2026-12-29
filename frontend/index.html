@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Purpose: Provide the Vite HTML shell that mounts the React dashboard and loads the module entry. -->
+<!-- Inputs: The /src/main.tsx module entry and browser viewport metadata. -->
+<!-- Outputs: A single-page document with the #root mount element and dashboard title. -->
+<!-- How to run: Served by `npm run dev` or built by `npm run build` from frontend/. -->
+<!-- Used by: Vite dev server and build pipeline as the application entry document. -->
+<!-- Declare US English and let the page fill the viewport. -->
+<html lang="en">
+  <!-- Head holds metadata and the module script. -->
+  <head>
+    <!-- Use UTF-8 so tier labels and punctuation render correctly. -->
+    <meta charset="UTF-8" />
+    <!-- Scale the layout correctly on mobile devices. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Describe the dashboard purpose for browser titles and bookmarks. -->
+    <meta name="description" content="TrustFlow local black-and-white scoring API dashboard" />
+    <!-- Set the browser tab title. -->
+    <title>TrustFlow Dashboard</title>
+  </head>
+  <!-- Body holds the root mount node and Vite module entry. -->
+  <body>
+    <!-- Mount the React application into this empty root element. -->
+    <div id="root"></div>
+    <!-- Load the TypeScript React entry as an ES module through Vite. -->
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

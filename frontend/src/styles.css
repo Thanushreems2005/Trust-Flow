@@ -1,0 +1,665 @@
+/* Purpose: Define the pure black-and-white, no-shadow, no-gradient design system for the TrustFlow dashboard. */
+/* Inputs: Class names rendered by App.tsx, tab components, TierBadge, and StateViews. */
+/* Outputs: Monochrome layout, thin borders, system fonts, tier badge styles, and numeric monospace classes. */
+/* How to run: Imported by src/main.tsx and bundled by Vite for `npm run dev` and `npm run build`. */
+/* Used by: App.tsx, StatusTab.tsx, MonitorTab.tsx, AlertsTab.tsx, ScoreDemoTab.tsx, TierBadge.tsx, and StateViews.tsx. */
+
+/* Set the design tokens exactly to the required monochrome palette and system font stacks. */
+:root {
+  /* Use pure black for the page background. */
+  --bg: #000;
+  /* Use pure white for primary text. */
+  --text: #fff;
+  /* Use near-black for panel surfaces. */
+  --panel: #0b0b0b;
+  /* Use dark grey for thin borders. */
+  --border: #262626;
+  /* Use mid-grey for muted labels and secondary text. */
+  --muted: #8a8a8a;
+  /* Use a system sans stack for all text without web fonts. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* Use a system monospace stack for numbers and hashes. */
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+/* Include borders in declared element widths for predictable layout. */
+* {
+  /* Keep sizing consistent across panels, inputs, and tables. */
+  box-sizing: border-box;
+}
+
+/* Let the app root fill the viewport height so the footer stays at the bottom. */
+html,
+body,
+#root {
+  /* Stretch the root containers to the full viewport height. */
+  min-height: 100%;
+}
+
+/* Apply the monochrome page defaults globally. */
+body {
+  /* Remove browser default body margin. */
+  margin: 0;
+  /* Set the required pure black background. */
+  background: var(--bg);
+  /* Set the required pure white text. */
+  color: var(--text);
+  /* Use system sans for all text by default. */
+  font-family: var(--font-sans);
+  /* Keep base line height readable for dense data. */
+  line-height: 1.5;
+  /* Use crisp system font rendering on supported browsers. */
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Vertically stack header, tabs, main content, and footer. */
+.app-shell {
+  /* Use flex column so the footer stays at the bottom on short pages. */
+  display: flex;
+  /* Stack children vertically. */
+  flex-direction: column;
+  /* Fill at least the viewport height. */
+  min-height: 100vh;
+  /* Center the shell with generous horizontal spacing. */
+  width: 100%;
+  /* Cap width for readable line lengths. */
+  max-width: 1120px;
+  /* Center the shell in the viewport. */
+  margin: 0 auto;
+  /* Add generous spacing around content. */
+  padding: 32px 24px 24px;
+}
+
+/* Style the header block with bottom separation. */
+.app-header {
+  /* Add generous bottom spacing before tabs. */
+  padding-bottom: 24px;
+  /* Separate header from tabs with a thin border. */
+  border-bottom: 1px solid var(--border);
+}
+
+/* Keep header typography tight and monochrome. */
+.app-header h1 {
+  /* Remove default heading margin. */
+  margin: 0 0 4px;
+  /* Use a restrained heading size. */
+  font-size: 1.5rem;
+  /* Medium weight keeps the monochrome hierarchy calm. */
+  font-weight: 600;
+  /* Tighten heading line height. */
+  line-height: 1.2;
+}
+
+/* Use muted grey for secondary explanatory text. */
+.muted {
+  /* Apply required muted grey. */
+  color: var(--muted);
+  /* Remove default paragraph margins inside headers and notes. */
+  margin: 0;
+}
+
+/* Arrange tab buttons in a horizontal row. */
+.tabs {
+  /* Use flex row for tab buttons. */
+  display: flex;
+  /* Wrap tabs on narrow screens. */
+  flex-wrap: wrap;
+  /* Add small gaps between tab buttons. */
+  gap: 8px;
+  /* Add spacing above and below the tab row. */
+  padding: 20px 0;
+}
+
+/* Style one tab button as a thin-bordered monochrome control. */
+.tab {
+  /* Use transparent background for inactive tabs. */
+  background: transparent;
+  /* Use white text for inactive tabs. */
+  color: var(--text);
+  /* Draw a thin border matching the panel borders. */
+  border: 1px solid var(--border);
+  /* Add generous clickable padding. */
+  padding: 8px 16px;
+  /* Inherit the system sans font from the page. */
+  font: inherit;
+  /* Use medium weight for tab labels. */
+  font-weight: 500;
+  /* Show pointer cursor on hover. */
+  cursor: pointer;
+  /* Avoid colour transitions; hover changes only border/background tokens. */
+  transition: none;
+}
+
+/* Invert active tabs to a white-filled state for clear selection. */
+.tab-active,
+.tab[aria-selected="true"] {
+  /* Fill active tab white. */
+  background: var(--text);
+  /* Use black text on the white fill. */
+  color: var(--bg);
+  /* Match the border to the fill. */
+  border-color: var(--text);
+}
+
+/* Give tab and button focus a visible white outline without shadows. */
+.tab:focus-visible,
+.button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  /* Draw a two-pixel white focus ring. */
+  outline: 2px solid var(--text);
+  /* Offset the ring slightly from the control edge. */
+  outline-offset: 2px;
+}
+
+/* Let main content grow to push the footer down. */
+.app-main {
+  /* Fill available vertical space above the footer. */
+  flex: 1;
+}
+
+/* Stack sections and panels with generous spacing. */
+.tab-panel {
+  /* Stack panel headers and grids vertically. */
+  display: flex;
+  /* Stack children vertically. */
+  flex-direction: column;
+  /* Use generous vertical rhythm. */
+  gap: 20px;
+}
+
+/* Place section heading and refresh button on one row. */
+.panel-header {
+  /* Align title and action horizontally. */
+  display: flex;
+  /* Push action to the far edge. */
+  justify-content: space-between;
+  /* Center items vertically. */
+  align-items: center;
+  /* Leave room below the header. */
+  gap: 16px;
+}
+
+/* Remove default margins from section headings. */
+.panel-header h2 {
+  /* Reset heading margin. */
+  margin: 0;
+  /* Keep section headings compact. */
+  font-size: 1.15rem;
+  /* Use medium weight for monochrome hierarchy. */
+  font-weight: 600;
+}
+
+/* Lay out two panels side by side where space allows. */
+.grid-two {
+  /* Use a responsive two-column grid. */
+  display: grid;
+  /* Split into equal columns on wide screens. */
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  /* Use generous spacing between panels. */
+  gap: 20px;
+  /* Align panel tops when heights differ. */
+  align-items: start;
+}
+
+/* Style every content panel with the required flat monochrome surface. */
+.panel {
+  /* Use the required near-black panel background. */
+  background: var(--panel);
+  /* Draw a thin dark grey border. */
+  border: 1px solid var(--border);
+  /* Use generous internal spacing. */
+  padding: 24px;
+  /* Disable any inherited shadow or gradient. */
+  box-shadow: none;
+}
+
+/* Style panel headings. */
+.panel h3 {
+  /* Remove top margin and separate heading from content. */
+  margin: 0 0 16px;
+  /* Use a compact subheading size. */
+  font-size: 1rem;
+  /* Use medium weight. */
+  font-weight: 600;
+}
+
+/* Style smaller subsection headings inside panels. */
+.meta-section h4 {
+  /* Space subsection headings above their rows. */
+  margin: 20px 0 8px;
+  /* Use muted grey for secondary hierarchy. */
+  color: var(--muted);
+  /* Use small uppercase labels for scanability. */
+  font-size: 0.75rem;
+  /* Medium weight keeps labels legible. */
+  font-weight: 600;
+  /* Track out uppercase labels slightly. */
+  letter-spacing: 0.08em;
+  /* Use uppercase for section labels. */
+  text-transform: uppercase;
+}
+
+/* Stack definition-list rows with thin separators. */
+.meta-list {
+  /* Remove browser default definition-list margins. */
+  margin: 0;
+}
+
+/* Align each label and value across a row. */
+.meta-row {
+  /* Use flex row for label/value alignment. */
+  display: flex;
+  /* Push values to the right edge. */
+  justify-content: space-between;
+  /* Center rows vertically. */
+  align-items: baseline;
+  /* Use generous row spacing. */
+  gap: 16px;
+  /* Add vertical padding for touch-friendly rows. */
+  padding: 10px 0;
+  /* Separate rows with thin borders. */
+  border-bottom: 1px solid var(--border);
+}
+
+/* Remove the final separator to keep panel padding even. */
+.meta-row:last-child {
+  /* Omit the bottom border on the last row. */
+  border-bottom: none;
+}
+
+/* Keep labels white while leaving values monospace when marked. */
+.meta-row dt,
+.meta-label {
+  /* Use primary white text for labels. */
+  color: var(--text);
+  /* Slightly mute labels via smaller size instead of colour. */
+  font-size: 0.875rem;
+}
+
+/* Ensure long hashes wrap instead of overflowing panels. */
+.hash-value {
+  /* Break long SHA-256 strings into readable chunks. */
+  overflow-wrap: anywhere;
+  /* Right-align hash text for consistency. */
+  text-align: right;
+}
+
+/* Use system monospace and tabular figures for every number. */
+.mono {
+  /* Apply the system monospace stack. */
+  font-family: var(--font-mono);
+  /* Keep digits equal width for aligned scores and rates. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* Style tier badges as sharp monochrome rectangles. */
+.tier {
+  /* Keep badges inline with table cells and results. */
+  display: inline-block;
+  /* Use comfortable horizontal padding. */
+  padding: 2px 10px;
+  /* Use a thin one-pixel border. */
+  border: 1px solid var(--text);
+  /* Use small uppercase labels. */
+  font-size: 0.75rem;
+  /* Use semibold weight for tier emphasis. */
+  font-weight: 600;
+  /* Track uppercase labels slightly. */
+  letter-spacing: 0.08em;
+  /* Use a compact line height. */
+  line-height: 1.6;
+}
+
+/* HOLD is the white-filled badge style. */
+.tier-hold {
+  /* Fill the badge pure white. */
+  background: var(--text);
+  /* Use pure black text on white fill. */
+  color: var(--bg);
+  /* Match border to the fill. */
+  border-color: var(--text);
+}
+
+/* VERIFY is the white-outline badge style. */
+.tier-verify {
+  /* Keep the badge unfilled. */
+  background: transparent;
+  /* Use white text. */
+  color: var(--text);
+  /* Draw a white one-pixel outline. */
+  border-color: var(--text);
+}
+
+/* ALLOW is the grey-text badge style. */
+.tier-allow {
+  /* Keep the badge unfilled. */
+  background: transparent;
+  /* Use the required muted grey text. */
+  color: var(--muted);
+  /* Hide the outline so ALLOW recedes visually. */
+  border-color: transparent;
+}
+
+/* Unknown tiers use a neutral grey outline fallback. */
+.tier-unknown {
+  /* Keep the badge unfilled. */
+  background: transparent;
+  /* Use muted grey text. */
+  color: var(--muted);
+  /* Use a thin dark border instead of white emphasis. */
+  border-color: var(--border);
+}
+
+/* Style readiness pills with the same monochrome treatment. */
+.status-pill {
+  /* Keep pills inline. */
+  display: inline-block;
+  /* Use comfortable horizontal padding. */
+  padding: 2px 10px;
+  /* Use a thin border. */
+  border: 1px solid var(--text);
+  /* Use small monospace text for status words. */
+  font-size: 0.75rem;
+  /* Use semibold weight. */
+  font-weight: 600;
+  /* Track uppercase labels slightly. */
+  letter-spacing: 0.08em;
+}
+
+/* Ready YES uses a white fill. */
+.status-ready {
+  /* Fill the pill pure white. */
+  background: var(--text);
+  /* Use pure black text on white fill. */
+  color: var(--bg);
+}
+
+/* Ready NO uses a white outline. */
+.status-not-ready {
+  /* Keep the pill transparent. */
+  background: transparent;
+  /* Use white text. */
+  color: var(--text);
+}
+
+/* Style buttons as thin-bordered monochrome controls. */
+.button {
+  /* Use pure black button background. */
+  background: var(--bg);
+  /* Use white button text. */
+  color: var(--text);
+  /* Draw a thin border. */
+  border: 1px solid var(--border);
+  /* Add generous clickable padding. */
+  padding: 8px 16px;
+  /* Inherit system sans font. */
+  font: inherit;
+  /* Use medium weight. */
+  font-weight: 500;
+  /* Show pointer cursor on hover. */
+  cursor: pointer;
+}
+
+/* Emphasize primary actions with a white outline. */
+.button-primary {
+  /* Outline primary action in white instead of colour. */
+  border-color: var(--text);
+}
+
+/* Use a white border on hover without shadows or gradients. */
+.button:hover:not(:disabled) {
+  /* Brighten border to white. */
+  border-color: var(--text);
+}
+
+/* Dim disabled buttons in monochrome. */
+.button:disabled {
+  /* Use muted grey text when disabled. */
+  color: var(--muted);
+  /* Use dark border when disabled. */
+  border-color: var(--border);
+  /* Show not-allowed cursor when disabled. */
+  cursor: not-allowed;
+}
+
+/* Style loading, empty, and error states as flat bordered blocks. */
+.state {
+  /* Remove paragraph margins. */
+  margin: 0;
+  /* Add comfortable padding. */
+  padding: 16px;
+  /* Draw a thin border. */
+  border: 1px solid var(--border);
+  /* Use panel background for consistency. */
+  background: var(--panel);
+  /* Use muted grey for informational states. */
+  color: var(--muted);
+}
+
+/* Use a dashed border for empty states so they differ without colour. */
+.state-empty {
+  /* Distinguish empty content with a dashed outline. */
+  border-style: dashed;
+}
+
+/* Make errors visible using white border and text, with room for retry. */
+.state-error {
+  /* Use a white outline to mark errors without colour. */
+  border-color: var(--text);
+  /* Use white text for the error message. */
+  color: var(--text);
+  /* Align message and retry button in a row. */
+  display: flex;
+  /* Wrap on narrow screens. */
+  flex-wrap: wrap;
+  /* Center message and button vertically. */
+  align-items: center;
+  /* Push the retry button to the right. */
+  justify-content: space-between;
+  /* Separate message and button. */
+  gap: 12px;
+}
+
+/* Remove default paragraph margins inside error states. */
+.state-error p {
+  /* Keep error text inline with the retry control. */
+  margin: 0;
+}
+
+/* Style the Score demo notice with a white outline instead of colour. */
+.notice {
+  /* Add spacing below the warning. */
+  margin: 0 0 16px;
+  /* Add comfortable padding. */
+  padding: 10px 12px;
+  /* Draw a white outline to call attention without colour. */
+  border: 1px solid var(--text);
+  /* Use white text. */
+  color: var(--text);
+  /* Use small text for the warning label. */
+  font-size: 0.875rem;
+}
+
+/* Lay out form fields in a responsive two-column grid. */
+.form-grid {
+  /* Use a responsive grid for labels and inputs. */
+  display: grid;
+  /* Fit two fields per row when width allows. */
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  /* Use generous spacing between fields. */
+  gap: 16px;
+}
+
+/* Stack each label above its input. */
+.field {
+  /* Use flex column for label and control. */
+  display: flex;
+  /* Stack label text above control. */
+  flex-direction: column;
+  /* Separate label from control slightly. */
+  gap: 6px;
+  /* Use small label text. */
+  font-size: 0.875rem;
+}
+
+/* Style text, number, and select controls in monochrome. */
+input,
+select {
+  /* Use pure black control backgrounds. */
+  background: var(--bg);
+  /* Use white control text. */
+  color: var(--text);
+  /* Draw a thin dark border. */
+  border: 1px solid var(--border);
+  /* Add comfortable padding. */
+  padding: 10px 12px;
+  /* Inherit the system sans font. */
+  font: inherit;
+  /* Fill the field width. */
+  width: 100%;
+}
+
+/* Use monospace for numeric inputs so numbers align with displayed values. */
+input[type="number"] {
+  /* Apply the system monospace stack to numeric inputs. */
+  font-family: var(--font-mono);
+}
+
+/* Add spacing around the form hint. */
+.note {
+  /* Separate notes from surrounding controls. */
+  margin: 16px 0;
+  /* Use small text for hints. */
+  font-size: 0.875rem;
+}
+
+/* Place form actions at the bottom of the form. */
+.form-actions {
+  /* Use flex row for action buttons. */
+  display: flex;
+  /* Align actions to the left. */
+  justify-content: flex-start;
+  /* Add slight top spacing. */
+  gap: 12px;
+}
+
+/* Summarize HOLD, VERIFY, and total counts in one row. */
+.counts {
+  /* Arrange counts horizontally with wrapping. */
+  display: flex;
+  /* Wrap counts on narrow screens. */
+  flex-wrap: wrap;
+  /* Use generous spacing between counts. */
+  gap: 20px;
+  /* Add bottom spacing before the note. */
+  margin-bottom: 12px;
+  /* Use small uppercase labels. */
+  font-size: 0.875rem;
+}
+
+/* Allow wide tables to scroll horizontally on narrow screens. */
+.table-wrap {
+  /* Clip overflow to the wrapper width. */
+  overflow-x: auto;
+}
+
+/* Style the alerts table with thin horizontal borders only. */
+table {
+  /* Fill the available panel width. */
+  width: 100%;
+  /* Collapse adjacent cell borders into single lines. */
+  border-collapse: collapse;
+  /* Add top spacing after the note. */
+  margin-top: 16px;
+}
+
+/* Style header cells as muted uppercase labels. */
+th {
+  /* Align header text left. */
+  text-align: left;
+  /* Use muted grey for header labels. */
+  color: var(--muted);
+  /* Use small uppercase text. */
+  font-size: 0.75rem;
+  /* Use medium weight. */
+  font-weight: 600;
+  /* Track uppercase labels slightly. */
+  letter-spacing: 0.08em;
+  /* Add compact padding. */
+  padding: 10px 12px;
+  /* Draw a thin bottom border under the header row. */
+  border-bottom: 1px solid var(--border);
+}
+
+/* Style body cells with consistent padding and separators. */
+td {
+  /* Add comfortable cell padding. */
+  padding: 12px;
+  /* Draw a thin bottom border between rows. */
+  border-bottom: 1px solid var(--border);
+  /* Align cell text to the top for multi-line content. */
+  vertical-align: middle;
+}
+
+/* Remove the bottom border from the last row. */
+tbody tr:last-child td {
+  /* Keep the panel bottom spacing even. */
+  border-bottom: none;
+}
+
+/* Lay out the score result grid. */
+.score-result {
+  /* Use a responsive grid for result fields. */
+  display: grid;
+  /* Fit two result fields per row when space allows. */
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  /* Use generous spacing between result fields. */
+  gap: 20px;
+  /* Align items at the start of each cell. */
+  align-items: start;
+}
+
+/* Remove default margins inside score result cells. */
+.score-result p {
+  /* Reset paragraph margins inside result blocks. */
+  margin: 0;
+}
+
+/* Display the score value prominently without colour. */
+.score-value {
+  /* Use a large monospace size for the score. */
+  font-size: 1.5rem;
+  /* Use medium weight to keep the number legible. */
+  font-weight: 600;
+  /* Tighten line height for the large number. */
+  line-height: 1.2;
+}
+
+/* Space the tier badge below its label inside the result grid. */
+.score-result .tier {
+  /* Separate the badge from the label paragraph. */
+  margin-top: 4px;
+}
+
+/* Keep shadow subsection visually attached to the Model B panel. */
+.shadow-section {
+  /* Add a subtle top divider using only the border token. */
+  border-top: 1px solid var(--border);
+  /* Add top padding after the divider. */
+  padding-top: 4px;
+}
+
+/* Style the footer with a thin top border and muted disclaimer. */
+.app-footer {
+  /* Add generous top spacing above the footer. */
+  margin-top: 40px;
+  /* Draw a thin border separating content from footer. */
+  border-top: 1px solid var(--border);
+  /* Add generous top padding. */
+  padding-top: 20px;
+  /* Use muted grey for the disclaimer. */
+  color: var(--muted);
+  /* Use small text for the footer. */
+  font-size: 0.875rem;
+}

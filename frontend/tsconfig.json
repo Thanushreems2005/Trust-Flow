@@ -1,0 +1,42 @@
+// Purpose: Type-check the dashboard source, tests, and Vite config with strict TypeScript.
+// Inputs: TypeScript 5.9 compiler and React/Vite/Vitest type packages from package.json.
+// Outputs: No emitted files; reports type errors for npm run build.
+// How to run: Run `npm run build` from frontend/, which invokes `tsc --noEmit`.
+// Used by: npm run build and editor TypeScript tooling for frontend/.
+{
+  // Target modern browsers supported by the pinned Vite build.
+  "compilerOptions": {
+    // Compile to ES2022 syntax for Vite's bundler pipeline.
+    "target": "ES2022",
+    // Include standard and DOM APIs used by React and fetch wrappers.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // Use ES modules to match Vite and package.json type=module.
+    "module": "ESNext",
+    // Skip third-party declaration checks so only project code is type-checked.
+    "skipLibCheck": true,
+    // Resolve packages using Vite's bundler-aware module resolution.
+    "moduleResolution": "bundler",
+    // Allow TypeScript imports that include explicit .ts/.tsx extensions.
+    "allowImportingTsExtensions": true,
+    // Permit importing JSON modules when needed by tooling.
+    "resolveJsonModule": true,
+    // Keep each file isolated for consistent Vite/esbuild transpilation.
+    "isolatedModules": true,
+    // Type-check only; Vite emits the browser bundle.
+    "noEmit": true,
+    // Use the automatic JSX runtime so React need not be imported per file.
+    "jsx": "react-jsx",
+    // Enforce strict type safety across the dashboard code.
+    "strict": true,
+    // Reject unused locals so dead code does not accumulate.
+    "noUnusedLocals": true,
+    // Reject unused parameters for the same reason.
+    "noUnusedParameters": true,
+    // Reject fall-through switch cases to prevent accidental logic gaps.
+    "noFallthroughCasesInSwitch": true,
+    // Load Node and browser Vite ambient types used in config and source.
+    "types": ["vite/client", "node"]
+  },
+  // Type-check the app sources, tests, and Vite config together.
+  "include": ["src", "tests", "vite.config.ts"]
+}
