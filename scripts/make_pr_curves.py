@@ -1,8 +1,8 @@
-# Purpose: Generate the A38 PR/ROC figure and bounded aggregate curve JSON from stored test-window scores and frozen metrics.
+# Purpose: Generate the A38 PR-only P6 figure and bounded aggregate curve JSON from stored test-window scores and frozen metrics.
 # Inputs: Accepted primary test-score NPZ archives under models/ and docs/complete-metrics-raw.json, all read-only.
-# Outputs: docs/pr-curves-raw.json (aggregates, <=200 points per curve, AP/AUC) and docs/figures/figP6_pr_roc_curves.png (7.0 in wide, 200 dpi).
+# Outputs: docs/pr-curves-raw.json (aggregates, <=200 points per curve, AP/AUC) and docs/figures/figP6_pr_curves.png (7.0 in wide, 200 dpi).
 # How to run: .venv\Scripts\python.exe scripts\make_pr_curves.py [--force]
-# Used by: docs/figures.md, docs/pr-curves-raw.json, docs/figures/figP6_pr_roc_curves.png, and tests/test_make_pr_curves.py.
+# Used by: docs/figures.md, docs/pr-curves-raw.json, docs/figures/figP6_pr_curves.png, and tests/test_make_pr_curves.py.
 
 # Use argparse for the one-shot overwrite guard and optional --force switch.
 import argparse
@@ -19,13 +19,13 @@ from pathlib import Path
 # Use numpy to load stored score arrays and downsample curve coordinates.
 import numpy as np
 
-# Use matplotlib for headless 200 dpi PNG rendering of the six panels.
+# Use matplotlib for headless 200 dpi PNG rendering of the three PR panels.
 import matplotlib
 
 # Select the non-interactive Agg backend so generation works in tests and CI without a display.
 matplotlib.use("Agg")
 
-# Use pyplot to create the 2 x 3 PR/ROC figure.
+# Use pyplot to create the 1 x 3 PR-only figure.
 import matplotlib.pyplot as plt
 
 # Use Line2D to build shared figure-legend handles for curves and reference lines.
@@ -52,8 +52,8 @@ DEFAULT_METRICS_PATH = REPO_ROOT / "docs" / "complete-metrics-raw.json"
 # Point the default aggregate JSON output at docs/pr-curves-raw.json.
 DEFAULT_OUTPUT_JSON = REPO_ROOT / "docs" / "pr-curves-raw.json"
 
-# Point the default figure output at docs/figures/figP6_pr_roc_curves.png.
-DEFAULT_OUTPUT_FIGURE = REPO_ROOT / "docs" / "figures" / "figP6_pr_roc_curves.png"
+# Point the default figure output at docs/figures/figP6_pr_curves.png.
+DEFAULT_OUTPUT_FIGURE = REPO_ROOT / "docs" / "figures" / "figP6_pr_curves.png"
 
 # Cap every stored curve point list at the task's 200-point maximum.
 MAX_POINTS = 200
@@ -64,8 +64,8 @@ DPI = 200
 # Set the figure canvas width to exactly 7.0 inches as required for P6.
 FIGURE_WIDTH_IN = 7.0
 
-# Set the figure canvas height tall enough for two rows and a shared legend without overlap.
-FIGURE_HEIGHT_IN = 5.8
+# Set the figure canvas height to exactly 2.35 inches for the single PR row and legend.
+FIGURE_HEIGHT_IN = 2.35
 
 # Require recomputed AP and AUC to agree with stored metrics within the task's 1e-6 tolerance.
 METRIC_TOLERANCE = 1e-6
@@ -435,7 +435,7 @@ def write_raw_json(payload, output_path=DEFAULT_OUTPUT_JSON):
     return destination
 
 
-# Draw the 2 x 3 PR/ROC figure from the aggregate payload only.
+# Draw the 1 x 3 PR-only figure from the aggregate payload only.
 def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
     # Normalise the output path to a Path instance.
     destination = Path(output_path)
@@ -447,11 +447,11 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
         "font.family": "DejaVu Sans",
         # Set the base font size to 7 pt.
         "font.size": 7.0,
-        # Hide top spines across all six panels.
+        # Hide top spines across all three PR panels.
         "axes.spines.top": False,
-        # Hide right spines across all six panels.
+        # Hide right spines across all three PR panels.
         "axes.spines.right": False,
-        # Set line widths thin enough for six compact panels.
+        # Set line widths thin enough for three compact panels.
         "axes.linewidth": 0.6,
         # Set panel titles to 7.5 pt.
         "axes.titlesize": 7.5,
@@ -461,19 +461,17 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
         "xtick.labelsize": 6.0,
         # Set y tick labels to 6 pt.
         "ytick.labelsize": 6.0,
-        # Set figure suptitle size to 9 pt.
-        "figure.titlesize": 9.0,
     # Finish the local style mapping.
     }
     # Apply the local style only while creating and saving this figure.
     with plt.rc_context(style):
-        # Create a 2 x 3 panel grid on a 7.0-inch-wide constrained canvas.
+        # Create a 1 x 3 PR panel grid on a 7.0 x 2.35 inch constrained canvas.
         fig, axes = plt.subplots(
-            # Two rows separate PR curves above ROC curves.
-            2,
+            # One row keeps only the PR panels and drops the ROC row.
+            1,
             # Three columns separate Model A, Model B, and IEEE-CIS.
             len(DATASET_SPECS),
-            # Fix the figure width to 7.0 inches and height to the compact paper height.
+            # Fix the figure width and height to the required P6 dimensions.
             figsize=(FIGURE_WIDTH_IN, FIGURE_HEIGHT_IN),
             # Use constrained layout to prevent overlap among titles, labels, and axes.
             layout="constrained",
@@ -483,14 +481,10 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
         for column_index, spec in enumerate(DATASET_SPECS):
             # Read the aggregate dataset record for this column.
             dataset = payload["datasets"][spec["key"]]
-            # Select the top PR axis for this dataset column.
-            pr_ax = axes[0][column_index]
-            # Select the bottom ROC axis for this dataset column.
-            roc_ax = axes[1][column_index]
+            # Select the single PR axis for this dataset column.
+            pr_ax = axes[column_index]
             # Draw the dashed prevalence baseline first so estimator curves and markers stay on top.
             pr_ax.axhline(dataset["prevalence"], color=REFERENCE_COLOUR, linestyle="--", linewidth=0.8, zorder=1)
-            # Draw the diagonal chance line first so ROC curves and markers stay on top.
-            roc_ax.plot([0.0, 1.0], [0.0, 1.0], color=REFERENCE_COLOUR, linestyle="--", linewidth=0.8, zorder=1)
             # Draw all three estimator curves before markers so no curve hides an operating point.
             for estimator_key in ESTIMATOR_KEYS:
                 # Read the aggregate estimator record for this curve.
@@ -501,11 +495,7 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
                 pr_curve = record["pr_curve"]
                 # Draw the PR curve from stored-score recall and precision coordinates.
                 pr_ax.plot(pr_curve["x"], pr_curve["y"], color=colour, linewidth=1.2, zorder=2)
-                # Read the downsampled ROC curve record.
-                roc_curve_record = record["roc_curve"]
-                # Draw the ROC curve from stored-score false-positive and true-positive rates.
-                roc_ax.plot(roc_curve_record["x"], roc_curve_record["y"], color=colour, linewidth=1.2, zorder=2)
-            # Draw every frozen operating point after curves so all six markers remain visible.
+            # Draw every frozen operating point after curves so the PR markers remain visible.
             for estimator_key in ESTIMATOR_KEYS:
                 # Read the aggregate estimator record for this operating point.
                 record = dataset["estimators"][estimator_key]
@@ -513,6 +503,10 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
                 colour = ESTIMATOR_COLOURS[estimator_key]
                 # Read the frozen threshold operating point for this estimator.
                 operating_point = record["operating_point"]
+                # Skip the marker when the frozen threshold predicts no positives.
+                if operating_point["tp"] + operating_point["fp"] == 0:
+                    # Move to the next estimator because precision and recall are undefined here.
+                    continue
                 # Mark the frozen threshold operating point on the PR panel.
                 pr_ax.plot(
                     # Use the stored-count-derived recall as the PR marker x coordinate.
@@ -537,31 +531,7 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
                     clip_on=False,
                 # Finish the PR operating point marker call.
                 )
-                # Mark the frozen threshold operating point on the ROC panel.
-                roc_ax.plot(
-                    # Use the stored-count-derived false-positive rate as marker x.
-                    [operating_point["fpr"]],
-                    # Use the stored-count-derived true-positive rate as marker y.
-                    [operating_point["tpr"]],
-                    # Use a circle marker for the frozen threshold operating point.
-                    marker="o",
-                    # Match the PR marker size for consistent visual weight.
-                    markersize=4.6,
-                    # Fill the ROC marker with the estimator curve colour.
-                    markerfacecolor=colour,
-                    # Outline the ROC marker in black for contrast.
-                    markeredgecolor="black",
-                    # Use a thin marker outline.
-                    markeredgewidth=0.6,
-                    # Draw only the marker with no connecting line.
-                    linestyle="none",
-                    # Place markers above all curves and reference lines.
-                    zorder=5,
-                    # Keep markers fully visible when a frozen point lies on the axes boundary.
-                    clip_on=False,
-                # Finish the ROC operating point marker call.
-                )
-            # Set both PR axes to the complete probability range.
+            # Set the PR axis x range to the complete probability range.
             pr_ax.set_xlim(0.0, 1.0)
             # Give the precision axis a little headroom above 1.0 for readability.
             pr_ax.set_ylim(0.0, 1.02)
@@ -569,18 +539,8 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
             pr_ax.set_xlabel("Recall")
             # Label the PR y axis with precision.
             pr_ax.set_ylabel("Precision")
-            # Title the PR panel with the dataset display name.
-            pr_ax.set_title(f"{dataset['display_name']} — PR")
-            # Set both ROC axes to the complete false/true-positive range.
-            roc_ax.set_xlim(0.0, 1.0)
-            # Give the true-positive axis a little headroom above 1.0.
-            roc_ax.set_ylim(0.0, 1.02)
-            # Label the ROC x axis with the false-positive rate.
-            roc_ax.set_xlabel("False positive rate")
-            # Label the ROC y axis with the true-positive rate.
-            roc_ax.set_ylabel("True positive rate")
-            # Title the ROC panel with the dataset display name.
-            roc_ax.set_title(f"{dataset['display_name']} — ROC")
+            # Title the PR panel with its letter and the stored dataset display name.
+            pr_ax.set_title(f"({chr(ord('a') + column_index)}) {dataset['display_name']}")
         # Build shared legend handles for the three estimator curves.
         legend_handles = [
             # Add one colour swatch per estimator in the same order as the curves.
@@ -625,9 +585,9 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
             )
         # Close the operating point legend append call.
         )
-        # Add one shared legend handle explaining prevalence and chance reference lines.
+        # Add one shared legend handle explaining the dashed prevalence reference line.
         legend_handles.append(
-            # Use the same grey dashed style as the plotted reference lines.
+            # Use the same grey dashed style as the plotted prevalence line.
             Line2D(
                 # Use an empty x sequence for a legend-only handle.
                 [],
@@ -639,18 +599,20 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
                 linestyle="--",
                 # Match the reference line width.
                 linewidth=0.8,
-                # Label the handle for both PR prevalence and ROC chance lines.
-                label="PR prevalence / ROC chance",
+                # Label the handle for the PR prevalence line only.
+                label="PR prevalence",
             # Finish the reference line legend handle.
             )
         # Close the reference line legend append call.
         )
-        # Place the shared legend outside the lower edge so it cannot overlap data panels.
-        fig.legend(
-            # Draw all shared handles in the figure-level legend.
+        # Place the shared legend below the middle PR panel at the specified anchor.
+        axes[1].legend(
+            # Draw all shared handles in the legend centred below the panels.
             handles=legend_handles,
-            # Anchor the legend below the bottom row under constrained layout.
-            loc="outside lower center",
+            # Anchor the legend's upper edge below the middle panel.
+            loc="upper center",
+            # Use the required bbox anchor below the panels.
+            bbox_to_anchor=(0.5, -0.17),
             # Arrange the five handles in three columns over two compact rows.
             ncol=3,
             # Remove the legend frame to save space.
@@ -661,10 +623,8 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
             handlelength=1.4,
             # Reduce spacing between legend columns.
             columnspacing=1.0,
-        # Finish the figure-level legend call.
+        # Finish the shared legend call.
         )
-        # Add a compact figure title above all six panels.
-        fig.suptitle("Test-window precision-recall and ROC curves", fontsize=9.0)
         # Save the 7.0-inch-wide figure at 200 dpi without tight bbox cropping.
         fig.savefig(destination, dpi=DPI)
         # Close the figure to release memory after writing.
@@ -675,8 +635,8 @@ def write_figure(payload, output_path=DEFAULT_OUTPUT_FIGURE):
 
 # Parse command-line options for output overrides and the one-shot force flag.
 def parse_args(argv=None):
-    # Create an argument parser describing the PR/ROC curve generator.
-    parser = argparse.ArgumentParser(description="Generate PR/ROC curve figure and aggregate JSON from stored scores.")
+    # Create an argument parser describing the PR-only figure and PR/ROC JSON generator.
+    parser = argparse.ArgumentParser(description="Generate PR-only figure and PR/ROC aggregate JSON from stored scores.")
     # Add the one-shot overwrite guard escape hatch required by the task.
     parser.add_argument("--force", action="store_true", help="Overwrite existing output files.")
     # Allow tests and callers to redirect the aggregate JSON output path.
@@ -705,7 +665,7 @@ def main(argv=None):
     payload = build_curves_payload(DEFAULT_METRICS_PATH)
     # Write the aggregate JSON output to the requested path.
     json_path = write_raw_json(payload, args.output_json)
-    # Write the 2 x 3 PR/ROC figure to the requested path.
+    # Write the 1 x 3 PR-only figure to the requested path.
     figure_path = write_figure(payload, args.output_figure)
     # Print the written JSON path for command-line feedback.
     print(json_path)
