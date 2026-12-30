@@ -1,9 +1,9 @@
 # Paper Figures (A30/A32/A33)
 
-**Purpose:** Document the five A30/A32/A33 paper figures generated only from stored aggregate result files, stored split definitions, and verified code-path labels.
-**Inputs:** `docs/elliptic-raw.json`, `docs/trust-audit-v2-raw.json` (with `docs/trust-audit-v2.md` as the recorded status table), the read-only stored result definitions `models/model_a/final_results.json`, `models/model_b/final_results.json`, and `models/model_b/if_final_results.json`, and verified API/streaming source paths for figure 4.
-**Outputs:** `docs/figures/fig1_elliptic_ablation.png`, `docs/figures/fig2_elliptic_step43.png`, `docs/figures/fig3_audit_status.png`, `docs/figures/fig4_architecture.png`, and `docs/figures/fig5_split_timeline.png`.
-**How to run:** `.venv\Scripts\python.exe scripts\make_figures.py`
+**Purpose:** Document the five A30/A32/A33 paper figures and the four A37b paper figures generated only from stored aggregate result files, fixed schematic labels, stored split definitions, and verified code-path labels.
+**Inputs:** `docs/elliptic-raw.json`, `docs/trust-audit-v2-raw.json` (with `docs/trust-audit-v2.md` as the recorded status table), `docs/complete-metrics-raw.json`, `docs/shap-results-raw.json`, `docs/graph-ablation-raw.json`, the read-only stored result definitions `models/model_a/final_results.json`, `models/model_b/final_results.json`, and `models/model_b/if_final_results.json`, and verified API/streaming source paths for figure 4.
+**Outputs:** `docs/figures/fig1_elliptic_ablation.png`, `docs/figures/fig2_elliptic_step43.png`, `docs/figures/fig3_audit_status.png`, `docs/figures/fig4_architecture.png`, `docs/figures/fig5_split_timeline.png`, `docs/figures/figP1_framework.png`, `docs/figures/figP2_temporal_graph.png`, `docs/figures/figP3_ablation_shap.png`, and `docs/figures/figP4_audit_sensitivity.png`.
+**How to run:** `.venv\Scripts\python.exe scripts\make_figures.py` for figures 1-5 and `.venv\Scripts\python.exe scripts\make_paper_figures.py` for P1-P4.
 **Used by:** The A30/A32/A33 paper figure deliverable and reviewers.
 
 Figures 1-3 and 5 contain aggregates and stored window definitions only. Figure 4 is a verified code-path diagram built with matplotlib patches and arrows only. None of the figures include raw transaction or account IDs or raw rows. Every plotted number and window is read from the stated stored files at generation time; no model was retrained, rescored, or loaded. Figures 4 and 5 are sized for print readability at 200 dpi: figure 4 is 7.0 x 3.2 inches (1400 x 640 px) and figure 5 is 7.0 x 3.0 inches (1400 x 600 px), with all text at least 7 pt.
@@ -45,3 +45,35 @@ Figures 1-3 and 5 contain aggregates and stored window definitions only. Figure 
 - **Caption:** Three horizontal timelines titled "Chronological train/validation/test split" for PaySim, Synthetic ATO, and Elliptic at 7.0 x 3.0 inches and 200 dpi with all text at least 7 pt, sharing one bottom x-axis label "Time step". All displayed ranges and tick labels are read from the stored result files at generation time. PaySim uses blue Train, vermilion Validation, and green Test segments. Synthetic ATO uses a grey History segment labelled only "History 1-720", followed by blue Train and green Test segments; the history explanation appears in the bottom footnote as "Synthetic ATO history: feature history only, no fraud labels used". Elliptic uses blue Train, vermilion Validation, and green Test segments with a dashed marker at the stored marker boundary labelled "step 43: consistent with a shift", where the step value is read by code from `splits.exploratory.steps_43_49.steps[0]`. The other bottom footnote reads "Model B trains on the generated validation window (docs/model-results.md:41-42)".
 - **Source files and keys:** `models/model_a/final_results.json` (`train_steps`, `validation_steps`, `test_steps`); `models/model_b/final_results.json` (`train_steps`, `test_steps`); `models/model_b/if_final_results.json` (`history_steps`, `validation_steps`, `test_steps`); `docs/elliptic-raw.json` (`splits.train.steps`, `splits.validation.steps`, `splits.test.steps`, and `splits.exploratory.steps_43_49.steps` for the dashed boundary).
 - **Regenerate:** `.venv\Scripts\python.exe scripts\make_figures.py`
+
+## Paper Figure P1: Evaluation framework
+
+- **File:** `docs/figures/figP1_framework.png`
+- **Caption:** Five-box left-to-right evaluation framework on a 7.0 x 2.55 inch canvas at 200 dpi (saved with tight bounding box): Data, Time split, Features, Fit and freeze, and Evaluate once, connected by rightward arrows. A downward arrow from Fit and freeze reaches a Serving prototype (HTTP) box reading "POST /score -> score, tier, top-3 SHAP reasons" and "tiers HOLD / VERIFY / ALLOW; GET /monitor, GET /alerts". An italic lower-left note states that Models A and B use the state engine while IEEE-CIS and Elliptic use dataset-specific features. This is a fixed schematic; it plots no stored numeric values.
+- **Source file:** `scripts/make_paper_figures.py`
+- **Source keys:** None; all schematic labels are fixed strings in the script and no JSON aggregate is plotted in P1.
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
+
+## Paper Figure P2: Illustrative temporal graph
+
+- **File:** `docs/figures/figP2_temporal_graph.png`
+- **Caption:** **Illustrative schematic only; no data is read or plotted.** On a narrow 3.45 x 2.6 inch canvas at 200 dpi (saved with tight bounding box), earlier sender nodes S1, S2, and S3 connect to recipient R with solid blue arrows labelled t1, t2, and t3. Current-event sender S4 connects to R with a dashed vermilion arrow annotated "scored at t; not yet in state". The feature block reads "in-degree = 3", "distinct senders = 3", and "age = t - t1", above a time arrow labelled "time: t1 < t2 < t3 < t". Node positions, labels, and values are illustrative schematic layout, not empirical graph results.
+- **Source file:** `scripts/make_paper_figures.py`
+- **Source keys:** None; P2 is an illustrative schematic with no JSON or data input.
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
+
+## Paper Figure P3: Graph ablation and SHAP
+
+- **File:** `docs/figures/figP3_ablation_shap.png`
+- **Caption:** Three-panel figure on a 7.0 x 2.9 inch canvas at 200 dpi (saved with tight bounding box). Panel (a), "Graph-feature ablation", shows grouped validation PR-AUC bars for A XGB, A LR, B LR, and B XGB: full model in blue and no-graph ablation in vermilion, with each stored PR-AUC printed to two decimals and a check/cross mark from the stored rule. Panels (b) and (c), "Model A, top-8 SHAP" and "Model B, top-8 SHAP", show the stored top-8 features as horizontal mean |SHAP| bars in reverse top-8 order, coloured by recipient-graph, time, or other category with compact feature labels. Every bar value and rule mark is read unchanged from the stored JSON aggregates at generation time.
+- **Source files:** `docs/graph-ablation-raw.json`; `docs/shap-results-raw.json`
+- **Source keys:** `results.model_a.estimators.xgboost.{full.pr_auc,ablated.pr_auc,rule}`, `results.model_a.estimators.logistic.{full.pr_auc,ablated.pr_auc,rule}`, `results.model_b.estimators.logistic.{full.pr_auc,ablated.pr_auc,rule}`, `results.model_b.estimators.xgboost.{full.pr_auc,ablated.pr_auc,rule}`; `models.model_a.top15_features[:8].{feature,mean_abs_shap}` and `models.model_b.top15_features[:8].{feature,mean_abs_shap}`
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
+
+## Paper Figure P4: Audit sensitivity grid
+
+- **File:** `docs/figures/figP4_audit_sensitivity.png`
+- **Caption:** **Post-hoc recount under other limits; not part of the pre-specified audit.** A 3 x 3 grid on a 3.45 x 2.3 inch canvas at 200 dpi (saved with tight bounding box) titled "Audit 2 rows passing (post-hoc)". Rows are precision-gap limits <= 0.05, <= 0.10, and <= 0.15; columns are upper alert-rate ratio limits <= 1.5, <= 2.0, and <= 3.0 with the fixed lower alert-rate ratio limit 0.5. Each cell counts the 15 stored Audit 2 estimators satisfying `precision_difference <= gap` and `0.5 <= alert_rate_ratio <= upper`; a null `precision_difference` (or null alert-rate ratio) counts as a fail and is not counted. The cell at the pre-specified setting (precision gap 0.10, upper alert-rate ratio 2.0) is outlined in vermilion and recounts 5/15; the full grid is 4/15, 4/15, 4/15 / 5/15, 5/15, 6/15 / 5/15, 5/15, 6/15.
+- **Source file:** `docs/trust-audit-v2-raw.json`
+- **Source keys:** `audit2.estimators.*.precision_difference`, `audit2.estimators.*.alert_rate_ratio`
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
