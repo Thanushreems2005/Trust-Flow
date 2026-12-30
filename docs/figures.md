@@ -1,9 +1,9 @@
 # Paper Figures (A30/A32/A33)
 
 **Purpose:** Document the five A30/A32/A33 paper figures generated only from stored aggregate result files, stored split definitions, and verified code-path labels.
-**Inputs:** `docs/elliptic-raw.json`, `docs/trust-audit-v2-raw.json` (with `docs/trust-audit-v2.md` as the recorded status table), the read-only stored result definitions `models/model_a/final_results.json`, `models/model_b/final_results.json`, and `models/model_b/if_final_results.json`, and verified API/streaming source paths for figure 4.
-**Outputs:** `docs/figures/fig1_elliptic_ablation.png`, `docs/figures/fig2_elliptic_step43.png`, `docs/figures/fig3_audit_status.png`, `docs/figures/fig4_architecture.png`, and `docs/figures/fig5_split_timeline.png`.
-**How to run:** `.venv\Scripts\python.exe scripts\make_figures.py`
+**Inputs:** `docs/elliptic-raw.json`, `docs/trust-audit-v2-raw.json` (with `docs/trust-audit-v2.md` as the recorded status table), `docs/complete-metrics-raw.json`, `docs/shap-results-raw.json`, the read-only stored result definitions `models/model_a/final_results.json`, `models/model_b/final_results.json`, and `models/model_b/if_final_results.json`, and verified API/streaming source paths for figure 4.
+**Outputs:** `docs/figures/fig1_elliptic_ablation.png`, `docs/figures/fig2_elliptic_step43.png`, `docs/figures/fig3_audit_status.png`, `docs/figures/fig4_architecture.png`, `docs/figures/fig5_split_timeline.png`, `docs/figures/figP1_framework.png`, `docs/figures/figP2_temporal_graph.png`, `docs/figures/figP3_ablation_shap.png`, and `docs/figures/figP4_audit_sensitivity.png`.
+**How to run:** `.venv\Scripts\python.exe scripts\make_figures.py` for figures 1-5 and `.venv\Scripts\python.exe scripts\make_paper_figures.py` for P1-P4.
 **Used by:** The A30/A32/A33 paper figure deliverable and reviewers.
 
 Figures 1-3 and 5 contain aggregates and stored window definitions only. Figure 4 is a verified code-path diagram built with matplotlib patches and arrows only. None of the figures include raw transaction or account IDs or raw rows. Every plotted number and window is read from the stated stored files at generation time; no model was retrained, rescored, or loaded. Figures 4 and 5 are sized for print readability at 200 dpi: figure 4 is 7.0 x 3.2 inches (1400 x 640 px) and figure 5 is 7.0 x 3.0 inches (1400 x 600 px), with all text at least 7 pt.
@@ -45,3 +45,35 @@ Figures 1-3 and 5 contain aggregates and stored window definitions only. Figure 
 - **Caption:** Three horizontal timelines titled "Chronological train/validation/test split" for PaySim, Synthetic ATO, and Elliptic at 7.0 x 3.0 inches and 200 dpi with all text at least 7 pt, sharing one bottom x-axis label "Time step". All displayed ranges and tick labels are read from the stored result files at generation time. PaySim uses blue Train, vermilion Validation, and green Test segments. Synthetic ATO uses a grey History segment labelled only "History 1-720", followed by blue Train and green Test segments; the history explanation appears in the bottom footnote as "Synthetic ATO history: feature history only, no fraud labels used". Elliptic uses blue Train, vermilion Validation, and green Test segments with a dashed marker at the stored marker boundary labelled "step 43: consistent with a shift", where the step value is read by code from `splits.exploratory.steps_43_49.steps[0]`. The other bottom footnote reads "Model B trains on the generated validation window (docs/model-results.md:41-42)".
 - **Source files and keys:** `models/model_a/final_results.json` (`train_steps`, `validation_steps`, `test_steps`); `models/model_b/final_results.json` (`train_steps`, `test_steps`); `models/model_b/if_final_results.json` (`history_steps`, `validation_steps`, `test_steps`); `docs/elliptic-raw.json` (`splits.train.steps`, `splits.validation.steps`, `splits.test.steps`, and `splits.exploratory.steps_43_49.steps` for the dashed boundary).
 - **Regenerate:** `.venv\Scripts\python.exe scripts\make_figures.py`
+
+## Paper Figure P1: Evaluation framework
+
+- **File:** `docs/figures/figP1_framework.png`
+- **Caption:** Four-box left-to-right evaluation framework titled "TrustFlow evaluation framework (stored values)" showing temporal splits, feature layers, frozen models, and trust audits. Every displayed number and status is read from `docs/*.json` at generation time: the Elliptic test step bounds, rows, and positives from `docs/elliptic-raw.json`; Model A and Model B feature counts from `docs/shap-results-raw.json`; frozen model PR-AUC values from `docs/complete-metrics-raw.json`; and overall audit statuses from `docs/trust-audit-v2-raw.json`. No `data/` or `models/` file is read.
+- **Source file:** `docs/elliptic-raw.json`; `docs/shap-results-raw.json`; `docs/complete-metrics-raw.json`; `docs/trust-audit-v2-raw.json`
+- **Source keys:** `splits.test.steps`, `splits.test.counts.rows`, `splits.test.counts.positives`; `models.model_a.feature_count`, `models.model_b.feature_count`; `model_a.xgboost.pr_auc`, `model_b.logistic.pr_auc`, `ieee_cis_primary.xgboost.pr_auc`; `audit_status.audit1`, `audit_status.audit2`, `audit_status.audit3`, `hash_guard.status`
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
+
+## Paper Figure P2: Illustrative temporal graph
+
+- **File:** `docs/figures/figP2_temporal_graph.png`
+- **Caption:** **Illustrative schematic only; not empirical graph data.** The upper panel draws the stored Elliptic chronological train, validation, and test step bounds read from `docs/elliptic-raw.json`; the lower panel is a deliberately illustrative temporal-graph node-and-edge schematic labeled with those stored split bounds. Node positions and edges are schematic layout, not computed graph results, and no raw rows or IDs are plotted.
+- **Source file:** `docs/elliptic-raw.json`
+- **Source keys:** `splits.train.steps`, `splits.validation.steps`, `splits.test.steps` (and the stored exploratory bounds read for traceability: `splits.exploratory.steps_35_42.steps`, `splits.exploratory.steps_43_49.steps`)
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
+
+## Paper Figure P3: Layer ablation and SHAP
+
+- **File:** `docs/figures/figP3_ablation_shap.png`
+- **Caption:** Two-row, two-column panel titled "Stored layer ablation PR-AUC and SHAP layer share". For each stored model (Model A XGBoost and Model B logistic), the left panel shows the stored per-layer SHAP share and the right panel shows every stored non-null recorded layer-ablation PR-AUC with its stored delta versus the full model. Every plotted ablation and SHAP value is read from `docs/shap-results-raw.json` unchanged at generation time; no value is typed into the script.
+- **Source file:** `docs/shap-results-raw.json`
+- **Source keys:** `models.model_a.layer_link.rows[].layer_label`, `models.model_a.layer_link.rows[].shap_share`, `models.model_a.layer_link.rows[].recorded_ablation_row`, `models.model_a.layer_link.rows[].recorded_pr_auc`, `models.model_a.layer_link.rows[].recorded_delta_pr_vs_full`, and the matching `models.model_b.layer_link.rows[]` keys
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
+
+## Paper Figure P4: Audit sensitivity grid
+
+- **File:** `docs/figures/figP4_audit_sensitivity.png`
+- **Caption:** **Post-hoc summary of stored estimator statuses; not part of the pre-specified audit.** A 15-estimator by 3-audit grid recounting stored PASS/FAIL statuses from the raw v2 audit JSON for Audit 1a, Audit 1b, and Audit 2. Audit 1a shows not-applicable cells for estimators not covered by the label-shuffle scope; the recounted Audit 2 cell is 5/15 PASS. The figure performs no rerun, changes no stored status, and does not replace the pre-specified audit record.
+- **Source file:** `docs/trust-audit-v2-raw.json`
+- **Source keys:** `audit_1a.estimators.*.status`, `audit_1b.estimators.*.status`, `audit2.estimators.*.status`
+- **Regenerate:** `.venv\Scripts\python.exe scripts\make_paper_figures.py`
