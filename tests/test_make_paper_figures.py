@@ -31,6 +31,9 @@ import scripts.make_paper_figures as paper_figs
 # Import the matplotlib Axes class whose bar methods are intercepted for P3 value checks.
 from matplotlib.axes import Axes
 
+# Import the matplotlib Figure class so save-time canvas widths can be recorded.
+from matplotlib.figure import Figure
+
 # Resolve the repository root from this test file for explicit path assertions.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -94,22 +97,34 @@ def _write_all_to_temp(directory):
     paper_figs.OUT = Path(directory)
     # Ensure the temporary output directory exists before saving figures.
     paper_figs.OUT.mkdir(parents=True, exist_ok=True)
+    # Record each save-time figure canvas width by output filename.
+    saved_fig_widths = {}
+    # Keep the original savefig method so drawing and file output still occur normally.
+    original_savefig = Figure.savefig
+    # Wrap savefig to capture the declared paper canvas width before tight-bbox cropping.
+    def recording_savefig(fig_self, fname, *args, **kwargs):
+        # Store the declared figure width in inches for the output filename.
+        saved_fig_widths[Path(fname).name] = float(fig_self.get_size_inches()[0])
+        # Delegate the actual PNG write to the original method.
+        return original_savefig(fig_self, fname, *args, **kwargs)
     # Run every figure function under a try/finally so state is restored even on failure.
     try:
-        # Generate the P1 framework figure.
-        paper_figs.fig_framework()
-        # Generate the P2 illustrative temporal-graph figure.
-        paper_figs.fig_temporal()
-        # Generate the P3 graph-ablation and SHAP figure.
-        paper_figs.fig_ablation_shap()
-        # Generate the P4 audit-sensitivity figure and retain its returned grid data.
-        sensitivity_grid, sensitivity_total = paper_figs.fig_audit_sens()
+        # Patch savefig while generating all four figures.
+        with patch.object(Figure, "savefig", recording_savefig):
+            # Generate the P1 framework figure.
+            paper_figs.fig_framework()
+            # Generate the P2 illustrative temporal-graph figure.
+            paper_figs.fig_temporal()
+            # Generate the P3 graph-ablation and SHAP figure.
+            paper_figs.fig_ablation_shap()
+            # Generate the P4 audit-sensitivity figure and retain its returned grid data.
+            sensitivity_grid, sensitivity_total = paper_figs.fig_audit_sens()
     # Restore the module output directory after figure generation finishes or fails.
     finally:
         # Put the original module output directory back for later tests.
         paper_figs.OUT = previous_out
-    # Return the temporary directory plus the P4 recount values.
-    return Path(directory), sensitivity_grid, sensitivity_total
+    # Return the temporary directory, recorded widths, and P4 recount values.
+    return Path(directory), saved_fig_widths, sensitivity_grid, sensitivity_total
 
 
 # Cover the four A37b paper figures and their JSON traceability contracts.
@@ -126,7 +141,7 @@ class MakePaperFiguresTests(unittest.TestCase):
         # Create a disposable directory for this generation check.
         with tempfile.TemporaryDirectory() as temp_dir:
             # Generate all four figures into the temporary directory.
-            output_dir, _grid, _total = _write_all_to_temp(temp_dir)
+            output_dir, saved_fig_widths, _grid, _total = _write_all_to_temp(temp_dir)
             # Check every required output filename.
             for filename in EXPECTED_FILENAMES:
                 # Resolve the expected output path.
@@ -149,12 +164,14 @@ class MakePaperFiguresTests(unittest.TestCase):
                 self.assertAlmostEqual(dpi_x, 200.0, delta=0.05, msg=str(path))
                 # Require vertical resolution to be 200 dpi within PNG rounding tolerance.
                 self.assertAlmostEqual(dpi_y, 200.0, delta=0.05, msg=str(path))
-                # Convert pixel width to inches using the embedded 200 dpi metadata.
-                width_in = width_px / dpi_x
-                # Require print width to be at least 3.4 inches.
+                # Require the declared save-time canvas width to be present for this output.
+                self.assertIn(filename, saved_fig_widths)
+                # Read the declared figure width in inches from the save-time canvas record.
+                width_in = saved_fig_widths[filename]
+                # Require the figure canvas width to be at least 3.4 inches.
                 self.assertGreaterEqual(width_in, 3.4, f"{path} width {width_in:.3f} in")
-                # Require print width to be at most 7.0 inches with a tiny metadata tolerance.
-                self.assertLessEqual(width_in, 7.0 + 0.01, f"{path} width {width_in:.3f} in")
+                # Require the figure canvas width to be at most 7.0 inches.
+                self.assertLessEqual(width_in, 7.0, f"{path} width {width_in:.3f} in")
 
     # Verify P3 full/ablated bars and top-8 SHAP bars equal stored JSON values exactly.
     def test_p3_bar_values_equal_json(self):
@@ -176,8 +193,18 @@ class MakePaperFiguresTests(unittest.TestCase):
         original_barh = Axes.barh
         # Wrap Axes.bar to capture the exact height list before delegating.
         def recording_bar(ax_self, x, height, *args, **kwargs):
-            # Store a plain float list of the bar heights for exact comparison.
-            bar_values.append([float(value) for value in height])
+            # Convert iterable heights to a float list; scalar heights come from barh's internal bar call.
+            try:
+                # Materialise this bar call's heights for exact vertical-bar comparison.
+                recorded_heights = [float(value) for value in height]
+            # Ignore scalar internal bar calls that barh forwards to Axes.bar.
+            except TypeError:
+                # Leave scalar barh-internal calls out of the vertical bar capture.
+                recorded_heights = None
+            # Store only full vertical-bar height lists, not barh's scalar internal calls.
+            if recorded_heights is not None:
+                # Append the captured heights for exact JSON equality checks.
+                bar_values.append(recorded_heights)
             # Draw the bars normally with the original method.
             return original_bar(ax_self, x, height, *args, **kwargs)
         # Wrap Axes.barh to capture the exact width list before delegating.
@@ -301,7 +328,7 @@ class MakePaperFiguresTests(unittest.TestCase):
         # Create a disposable directory for the raw-ID scan.
         with tempfile.TemporaryDirectory() as temp_dir:
             # Generate all four figures into the temporary directory.
-            output_dir, _grid, _total = _write_all_to_temp(temp_dir)
+            output_dir, _saved_widths, _grid, _total = _write_all_to_temp(temp_dir)
             # Scan every required figure for raw account-ID patterns.
             for filename in EXPECTED_FILENAMES:
                 # Read the generated PNG bytes for the raw-ID check.

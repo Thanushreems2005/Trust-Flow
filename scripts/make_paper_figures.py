@@ -1,10 +1,10 @@
-# Purpose: Generate the four A37 paper figures (P1 framework, P2 illustrative temporal graph, P3 ablation/SHAP, P4 audit sensitivity) from stored JSON under docs only.
-# Inputs: <repo>/docs/complete-metrics-raw.json, <repo>/docs/elliptic-raw.json, <repo>/docs/shap-results-raw.json, and <repo>/docs/trust-audit-v2-raw.json.
-# Outputs: <repo>/docs/figures/figP1_framework.png, figP2_temporal_graph.png, figP3_ablation_shap.png, and figP4_audit_sensitivity.png at 200 dpi.
+# Purpose: Build the four A37b paper figures (framework, temporal graph, ablation+SHAP, audit sensitivity) from stored aggregate docs/*.json files.
+# Inputs: <repo>/docs/graph-ablation-raw.json, <repo>/docs/shap-results-raw.json, and <repo>/docs/trust-audit-v2-raw.json (aggregates only).
+# Outputs: <repo>/docs/figures/figP1_framework.png, figP2_temporal_graph.png, figP3_ablation_shap.png, figP4_audit_sensitivity.png (200 dpi).
 # How to run: .venv\Scripts\python.exe scripts\make_paper_figures.py
-# Used by: docs/figures.md, the A37 paper-figure deliverable, and tests/test_make_paper_figures.py.
+# Used by: body.tex.
 
-# Use json to read stored aggregate JSON files without opening data/ or models/.
+# Use json to read stored aggregate JSON files without opening raw data or models.
 import json
 
 # Use pathlib to resolve repository-relative docs inputs and figure outputs.
@@ -16,881 +16,492 @@ import matplotlib
 # Select the non-interactive Agg backend so rendering works in tests and CI without a display.
 matplotlib.use("Agg")
 
-# Use pyplot to build the four concrete paper figures.
+# Use pyplot to create the four concrete paper figures.
 import matplotlib.pyplot as plt
 
-# Use numpy for deterministic grid and bar coordinates.
+# Use FancyBboxPatch, FancyArrowPatch, and Circle for schematic boxes and temporal-graph marks.
+from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Circle
+
+# Use numpy for deterministic bar positions and audit-grid arrays.
 import numpy as np
 
-# Use FancyBboxPatch and FancyArrowPatch for the P1 and P2 schematic boxes and arrows.
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Circle
+# Point stored aggregate inputs at <repo>/docs so the generator reads the repository's stored JSON files.
+DOCS = Path(__file__).resolve().parent.parent / "docs"
 
-# Resolve the repository root from this script so default paths work from any working directory.
-REPO_ROOT = Path(__file__).resolve().parents[1]
+# Point figure outputs at <repo>/docs/figures so generated PNGs land beside the existing figures.
+OUT = Path(__file__).resolve().parent.parent / "docs" / "figures"
 
-# Point default docs input paths at <repo>/docs as required by A37.
-DEFAULT_DOCS_DIR = REPO_ROOT / "docs"
+# Use an Okabe-Ito colourblind-safe palette shared by all four paper figures.
+BLUE, VERM, GREEN, ORANGE, SKY, GREY = "#0072B2", "#D55E00", "#009E73", "#E69F00", "#56B4E9", "#8c8c8c"
 
-# Point default figure outputs at <repo>/docs/figures as required by A37.
-DEFAULT_OUTPUT_DIR = DEFAULT_DOCS_DIR / "figures"
+# Set compact paper typography and remove top/right spines globally for consistent panel styling.
+plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 7.5, "axes.linewidth": 0.6,
+                     # Keep the top/right spines hidden in every panel through the shared rc settings.
+                     "axes.spines.top": False, "axes.spines.right": False})
 
-# Store the exact four output filenames requested for the paper figures.
-FIG_P1_NAME = "figP1_framework.png"
+# Load a named stored JSON aggregate from the docs directory using UTF-8.
+def load(name):
+    # Return the parsed stored JSON object for the requested aggregate filename.
+    return json.loads((DOCS / name).read_text(encoding="utf-8"))
 
-# Store the illustrative P2 temporal-graph output filename.
-FIG_P2_NAME = "figP2_temporal_graph.png"
+# Draw a rounded schematic box with a bold optional first line for P1 and P2 layouts.
+def box(ax, x, y, w, h, text, fc="#ffffff", ec="#333333", ls="-", fs=7.2, bold_first=True):
+    # Add the rounded box patch at the supplied data coordinates and styling.
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.25,rounding_size=1.2", fc=fc, ec=ec, lw=0.8, ls=ls))
+    # Split the label into lines so each line can be centred independently.
+    lines = text.split("\n")
+    # Count label lines to distribute them vertically inside the box.
+    n = len(lines)
+    # Visit each label line from top to bottom.
+    for i, ln in enumerate(lines):
+        # Compute the vertical centre of this line using compact paper line spacing.
+        yy = y + h / 2 + (n / 2 - i - 0.5) * (fs * 0.2)
+        # Place the line text centred horizontally and bold only when requested for the first line.
+        ax.text(x + w / 2, yy, ln, ha="center", va="center", fontsize=fs,
+                # Bold the first line only when this box requests a bold heading.
+                fontweight="bold" if (i == 0 and bold_first) else "normal")
 
-# Store the P3 ablation and SHAP output filename.
-FIG_P3_NAME = "figP3_ablation_shap.png"
+# Draw a directed schematic arrow between two coordinates for the framework figures.
+def arrow(ax, p, q, ls="-", color="#333333", rad=0.0):
+    # Add a FancyArrowPatch with the supplied colour, line style, and curvature.
+    ax.add_patch(FancyArrowPatch(p, q, arrowstyle="-|>", mutation_scale=8, lw=0.9, color=color, ls=ls,
+                                 # Apply the requested curvature so arrows can arc around labels.
+                                 connectionstyle=f"arc3,rad={rad}"))
 
-# Store the post-hoc P4 audit sensitivity output filename.
-FIG_P4_NAME = "figP4_audit_sensitivity.png"
-
-# Render every paper figure at the repository's 200 dpi paper-figure convention.
-DPI = 200
-
-# Use a colourblind-safe palette for PASS/FAIL cells, bars, and schematic blocks.
-COLOURS = {
-    # Blue encodes stored PASS cells, SHAP bars, and framework data blocks.
-    "blue": "#0072B2",
-    # Vermilion encodes stored FAIL cells and ablation PR-AUC bars.
-    "vermilion": "#D55E00",
-    # Green encodes temporally ordered model blocks and illustrative graph nodes.
-    "green": "#009E73",
-    # Grey encodes not-applicable grid cells and schematic connectors.
-    "grey": "#6E6E6E",
-}
-
-# Map the three stored audit blocks used by the P4 recount to their exact JSON key paths.
-AUDIT_GRID_SPECS = (
-    # Audit 1a statuses live under the stored audit_1a estimator rows.
-    ("Audit 1a", ("audit_1a", "estimators")),
-    # Audit 1b statuses live under the stored audit_1b estimator rows.
-    ("Audit 1b", ("audit_1b", "estimators")),
-    # Audit 2 statuses live under the stored audit2 estimator rows.
-    ("Audit 2", ("audit2", "estimators")),
-)
-
-# Store the required post-hoc disclaimer for P4 so captions and figure text match.
-P4_NOTE = "Post-hoc summary of stored estimator statuses; not part of the pre-specified audit."
-
-# Store the required illustrative disclaimer for P2 so the schematic cannot be read as empirical graph data.
-P2_NOTE = "Illustrative schematic only; not empirical graph data. Step values read from docs/elliptic-raw.json."
-
-
-# Read a stored JSON file and fail clearly when it is missing.
-def _load_json(path):
-    # Normalise strings and Path objects into one Path instance.
-    source = Path(path)
-    # Refuse to continue when the required stored JSON input does not exist.
-    if not source.is_file():
-        # Raise a clear error naming the missing stored JSON path.
-        raise FileNotFoundError(f"Stored JSON file not found: {source}")
-    # Open the stored JSON as UTF-8 and parse it with json.
-    with source.open("r", encoding="utf-8") as handle:
-        # Return the parsed stored object without touching raw data.
-        return json.load(handle)
-
-
-# Walk nested mapping keys and fail clearly when any required stored key is absent.
-def _get_required(root, keys, source):
-    # Start at the parsed JSON root.
-    current = root
-    # Track walked keys so errors name the exact missing path.
-    walked = []
-    # Visit each required key in order.
-    for key in keys:
-        # Append the current key to the error-path context.
-        walked.append(str(key))
-        # Refuse a missing key or non-mapping parent instead of silently plotting incomplete data.
-        if not isinstance(current, dict) or key not in current:
-            # Join the walked path for a precise error message.
-            location = ".".join(walked)
-            # Raise KeyError naming the missing key and stored file.
-            raise KeyError(f"Missing key '{location}' in stored JSON file: {source}")
-        # Descend one stored mapping level.
-        current = current[key]
-    # Return the stored value at the full key path.
-    return current
-
-
-# Load the stored values displayed by the P1 framework figure from docs JSON files.
-def load_framework(docs_dir):
-    # Normalise the docs directory path.
-    docs = Path(docs_dir)
-    # Read the stored Elliptic split counts and step bounds.
-    elliptic = _load_json(docs / "elliptic-raw.json")
-    # Read the stored complete metrics for the frozen model PR-AUC values.
-    metrics = _load_json(docs / "complete-metrics-raw.json")
-    # Read the stored SHAP metadata for the frozen feature counts.
-    shap = _load_json(docs / "shap-results-raw.json")
-    # Read the stored trust audit statuses for the audit stage.
-    audit = _load_json(docs / "trust-audit-v2-raw.json")
-    # Return a framework record whose displayed numbers all come from stored JSON.
-    return {
-        # Store the Elliptic test split bounds and counts from elliptic-raw.json.
-        "elliptic_test": {
-            # Read the stored test step range.
-            "steps": _get_required(elliptic, ("splits", "test", "steps"), docs / "elliptic-raw.json"),
-            # Read the stored test row count.
-            "rows": _get_required(elliptic, ("splits", "test", "counts", "rows"), docs / "elliptic-raw.json"),
-            # Read the stored labelled test row count.
-            "labelled_rows": _get_required(
-                elliptic, ("splits", "test", "counts", "labelled_rows"), docs / "elliptic-raw.json"
-            ),
-            # Read the stored test positive count.
-            "positives": _get_required(
-                elliptic, ("splits", "test", "counts", "positives"), docs / "elliptic-raw.json"
-            ),
-        },
-        # Store the frozen feature counts from shap-results-raw.json.
-        "feature_counts": {
-            # Read the Model A feature count.
-            "model_a": _get_required(shap, ("models", "model_a", "feature_count"), docs / "shap-results-raw.json"),
-            # Read the Model B feature count.
-            "model_b": _get_required(shap, ("models", "model_b", "feature_count"), docs / "shap-results-raw.json"),
-        },
-        # Store the frozen model PR-AUC values from complete-metrics-raw.json.
-        "metrics": {
-            # Read the stored Model A XGBoost test PR-AUC.
-            "model_a": float(
-                _get_required(metrics, ("model_a", "xgboost", "pr_auc"), docs / "complete-metrics-raw.json")
-            ),
-            # Read the stored Model B logistic test PR-AUC.
-            "model_b": float(
-                _get_required(metrics, ("model_b", "logistic", "pr_auc"), docs / "complete-metrics-raw.json")
-            ),
-            # Read the stored IEEE-CIS primary XGBoost test PR-AUC.
-            "ieee_primary": float(
-                _get_required(
-                    metrics, ("ieee_cis_primary", "xgboost", "pr_auc"), docs / "complete-metrics-raw.json"
-                )
-            ),
-        },
-        # Store the overall audit statuses from trust-audit-v2-raw.json.
-        "audits": {
-            # Read the stored Audit 1 overall status.
-            "audit1": _get_required(audit, ("audit_status", "audit1"), docs / "trust-audit-v2-raw.json"),
-            # Read the stored Audit 2 overall status.
-            "audit2": _get_required(audit, ("audit_status", "audit2"), docs / "trust-audit-v2-raw.json"),
-            # Read the stored required Audit 3 overall status.
-            "audit3": _get_required(audit, ("audit_status", "audit3"), docs / "trust-audit-v2-raw.json"),
-            # Read the stored hash-guard status.
-            "hash_guard": _get_required(audit, ("hash_guard", "status"), docs / "trust-audit-v2-raw.json"),
-        },
-    }
-
-
-# Load the stored Elliptic split ranges and counts used by the illustrative P2 temporal graph.
-def load_temporal_graph(docs_dir):
-    # Normalise the docs directory path.
-    docs = Path(docs_dir)
-    # Resolve the stored Elliptic JSON path.
-    elliptic_path = docs / "elliptic-raw.json"
-    # Read the stored Elliptic JSON file.
-    elliptic = _load_json(elliptic_path)
-    # Build the split record for the three chronological windows.
-    splits = {}
-    # Read each stored split in chronological order.
-    for split_name in ("train", "validation", "test"):
-        # Store the split step range and counts read from the JSON path.
-        splits[split_name] = {
-            # Read the stored step range without retyping its bounds.
-            "steps": _get_required(elliptic, ("splits", split_name, "steps"), elliptic_path),
-            # Read the stored row count for this split.
-            "rows": _get_required(elliptic, ("splits", split_name, "counts", "rows"), elliptic_path),
-            # Read the stored labelled row count for this split.
-            "labelled_rows": _get_required(
-                elliptic, ("splits", split_name, "counts", "labelled_rows"), elliptic_path
-            ),
-            # Read the stored positive count for this split.
-            "positives": _get_required(
-                elliptic, ("splits", split_name, "counts", "positives"), elliptic_path
-            ),
-        }
-    # Return the split records plus the stored exploratory window bounds.
-    return {
-        # Store the three chronological splits.
-        "splits": splits,
-        # Store the stored pre-step-43 exploratory step bounds.
-        "exploratory_before": _get_required(
-            elliptic, ("splits", "exploratory", "steps_35_42", "steps"), elliptic_path
-        ),
-        # Store the stored post-step-43 exploratory step bounds.
-        "exploratory_after": _get_required(
-            elliptic, ("splits", "exploratory", "steps_43_49", "steps"), elliptic_path
-        ),
-    }
-
-
-# Load stored layer-level SHAP shares and recorded ablation PR-AUC values for P3.
-def load_ablation_shap(path):
-    # Normalise the stored SHAP JSON path.
-    source = Path(path)
-    # Read the stored SHAP result JSON file.
-    raw = _load_json(source)
-    # Build the per-model figure data without changing stored floats.
-    loaded = {}
-    # Walk both stored model keys in documented order.
-    for model_key in ("model_a", "model_b"):
-        # Read the stored model block.
-        block = _get_required(raw, ("models", model_key), source)
-        # Build a fresh list of layer rows preserving stored row order.
-        rows = []
-        # Walk every stored layer-link row.
-        for stored_row in _get_required(block, ("layer_link", "rows"), source):
-            # Store the exact values needed for the SHAP and ablation bars.
-            rows.append(
-                {
-                    # Keep the stored layer key for traceability.
-                    "layer": stored_row["layer"],
-                    # Keep the stored human-readable layer label for axis ticks.
-                    "label": stored_row["layer_label"],
-                    # Keep the stored SHAP share unchanged as a float.
-                    "shap_share": float(stored_row["shap_share"]),
-                    # Keep the stored ablation row name or None unchanged.
-                    "ablation_row": stored_row.get("recorded_ablation_row"),
-                    # Keep the stored ablation PR-AUC float or None unchanged.
-                    "recorded_pr_auc": (
-                        None
-                        if stored_row.get("recorded_pr_auc") is None
-                        else float(stored_row["recorded_pr_auc"])
-                    ),
-                    # Keep the stored ablation delta PR-AUC float or None unchanged.
-                    "recorded_delta_pr_vs_full": (
-                        None
-                        if stored_row.get("recorded_delta_pr_vs_full") is None
-                        else float(stored_row["recorded_delta_pr_vs_full"])
-                    ),
-                    # Keep the stored ablated feature count or None unchanged.
-                    "recorded_ablation_features": stored_row.get("recorded_ablation_features"),
-                }
-            )
-        # Store this model's title, estimator, and layer rows.
-        loaded[model_key] = {
-            # Keep the stored model display name.
-            "model": _get_required(block, ("model",), source),
-            # Keep the stored estimator name.
-            "estimator": _get_required(block, ("estimator",), source),
-            # Store the ordered layer rows for plotting and tests.
-            "rows": rows,
-        }
-    # Return both models' stored SHAP and ablation values.
-    return loaded
-
-
-# Return the exact stored ablation PR-AUC values that the P3 bars plot.
-def plotted_ablation_values(loaded):
-    # Build one list per model containing only stored non-null ablation values.
-    return {
-        # Keep row order so the plotted values align with the loaded layer rows.
-        model_key: [
-            # Return the exact loaded PR-AUC float for each row that has a stored ablation.
-            row["recorded_pr_auc"]
-            # Visit every loaded layer row for this model.
-            for row in loaded[model_key]["rows"]
-            # Exclude rows whose stored ablation PR-AUC is null.
-            if row["recorded_pr_auc"] is not None
-        ]
-        # Walk both model keys in documented order.
-        for model_key in ("model_a", "model_b")
-    }
-
-
-# Recount stored pass/fail statuses into the P4 post-hoc sensitivity grid.
-def load_audit_sensitivity(path):
-    # Normalise the stored raw audit JSON path.
-    source = Path(path)
-    # Read the stored v2 raw audit JSON file.
-    raw = _load_json(source)
-    # Build audit-level pass/fail/total counts from stored estimator statuses.
-    counts = {}
-    # Track per-estimator statuses for each audit block.
-    per_audit_statuses = {}
-    # Recount each stored audit block named in the P4 grid.
-    for label, keys in AUDIT_GRID_SPECS:
-        # Read the stored estimator mapping at the exact audit key path.
-        estimators = _get_required(raw, keys, source)
-        # Refuse a non-mapping estimator block instead of guessing counts.
-        if not isinstance(estimators, dict):
-            # Raise a clear error naming the malformed stored block.
-            raise ValueError(f"Stored audit estimators for {label} are not a mapping in {source}")
-        # Collect statuses keyed by estimator identifier for the grid.
-        statuses = {}
-        # Count stored PASS rows for this audit.
-        pass_count = 0
-        # Count stored FAIL rows for this audit.
-        fail_count = 0
-        # Visit every stored estimator row in this audit block.
-        for estimator_key, row in estimators.items():
-            # Read the stored status string without inventing or recomputing it.
-            status = row.get("status") if isinstance(row, dict) else None
-            # Refuse any row outside the stored PASS/FAIL vocabulary.
-            if status not in ("PASS", "FAIL"):
-                # Raise a clear error naming the bad row and source file.
-                raise ValueError(f"Unexpected audit status {status!r} for {estimator_key} in {source}")
-            # Record this estimator's stored status for the grid.
-            statuses[estimator_key] = status
-            # Add one to the stored PASS count when the status is PASS.
-            if status == "PASS":
-                # Increment the stored passing row count.
-                pass_count += 1
-            # Otherwise the status is the validated FAIL value.
-            else:
-                # Increment the stored failing row count.
-                fail_count += 1
-        # Store the recounted pass/fail/total cell for this audit.
-        counts[label] = {"pass": pass_count, "fail": fail_count, "total": pass_count + fail_count}
-        # Store the per-estimator statuses for grid assembly.
-        per_audit_statuses[label] = statuses
-    # Use the stored Audit 2 estimator order as the 15-row grid order.
-    master_order = list(_get_required(raw, ("audit2", "estimators"), source).keys())
-    # Build one grid row per stored estimator identifier.
-    grid = []
-    # Walk the stored 15-estimator order.
-    for estimator_key in master_order:
-        # Build the per-audit status map for this estimator row.
-        row_statuses = {}
-        # Read each audit's status for this estimator or mark not applicable when that audit does not list it.
-        for label, _keys in AUDIT_GRID_SPECS:
-            # Use the stored status when present, otherwise mark n/a for an audit that does not cover this estimator.
-            row_statuses[label] = per_audit_statuses[label].get(estimator_key, "n/a")
-        # Append the completed grid row.
-        grid.append({"estimator": estimator_key, "statuses": row_statuses})
-    # Return the recounted cells and the 15-row sensitivity grid.
-    return {"counts": counts, "grid": grid}
-
-
-# Draw one rounded schematic box with centred text for P1 and P2.
-def _draw_box(ax, x, y, width, height, text, edge_colour, face_colour, fontsize=7.0):
-    # Add a rounded box patch at the requested data coordinates.
-    patch = FancyBboxPatch(
-        (x, y),
-        width,
-        height,
-        boxstyle="round,pad=0.0,rounding_size=0.04",
-        linewidth=0.9,
-        edgecolor=edge_colour,
-        facecolor=face_colour,
-        zorder=2,
-    )
-    # Attach the box to the axis.
-    ax.add_patch(patch)
-    # Write the centred label text inside the box.
-    ax.text(
-        x + width / 2.0,
-        y + height / 2.0,
-        text,
-        ha="center",
-        va="center",
-        fontsize=fontsize,
-        color="#1A1A1A",
-        linespacing=1.15,
-        zorder=3,
-    )
-
-
-# Draw one directed arrow between schematic boxes for P1.
-def _draw_arrow(ax, start, end):
-    # Add a short rightward arrow patch between adjacent framework boxes.
-    ax.add_patch(
-        FancyArrowPatch(
-            start,
-            end,
-            arrowstyle="-|>",
-            mutation_scale=8,
-            linewidth=0.9,
-            color="#333333",
-            shrinkA=0,
-            shrinkB=0,
-            zorder=1,
-        )
-    )
-
-
-# Draw the P1 framework figure from stored JSON values only.
-def _plot_framework(framework, output_path):
-    # Create a landscape figure wide enough for four framework boxes.
-    fig = plt.figure(figsize=(7.2, 2.6))
-    # Use the full figure canvas in inch-like coordinates for deterministic box placement.
-    ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
-    # Set horizontal schematic coordinates.
-    ax.set_xlim(0.0, 7.2)
-    # Set vertical schematic coordinates.
-    ax.set_ylim(0.0, 2.6)
-    # Hide axes because the diagram uses patches and text only.
-    ax.axis("off")
-    # Read the stored Elliptic test split record for the first box text.
-    elliptic_test = framework["elliptic_test"]
-    # Read the stored feature counts for the second box text.
-    feature_counts = framework["feature_counts"]
-    # Read the stored model metrics for the third box text.
-    metrics = framework["metrics"]
-    # Read the stored audit statuses for the fourth box text.
-    audits = framework["audits"]
-    # Build the first box text only from stored JSON values.
-    box1 = (
-        "Temporal splits\n"
-        f"Elliptic test steps {elliptic_test['steps'][0]}-{elliptic_test['steps'][1]}\n"
-        f"{elliptic_test['rows']:,} rows / {elliptic_test['positives']:,} positives"
-    )
-    # Build the second box text only from stored JSON values.
-    box2 = (
-        "Feature layers\n"
-        f"Model A: {feature_counts['model_a']} features\n"
-        f"Model B: {feature_counts['model_b']} features"
-    )
-    # Build the third box text only from stored JSON values.
-    box3 = (
-        "Frozen models\n"
-        f"Model A XGBoost PR-AUC {metrics['model_a']:.4f}\n"
-        f"Model B logistic PR-AUC {metrics['model_b']:.4f}\n"
-        f"IEEE XGBoost PR-AUC {metrics['ieee_primary']:.4f}"
-    )
-    # Build the fourth box text only from stored JSON statuses.
-    box4 = (
-        "Trust audits\n"
-        f"Audit 1: {audits['audit1']}\n"
-        f"Audit 2: {audits['audit2']}\n"
-        f"Audit 3: {audits['audit3']}\n"
-        f"Hash guard: {audits['hash_guard']}"
-    )
-    # Draw the four framework boxes left to right with shared styling.
-    _draw_box(ax, 0.10, 0.55, 1.55, 1.35, box1, COLOURS["blue"], "#EEF5FB")
-    # Draw the feature-layer box second.
-    _draw_box(ax, 1.95, 0.55, 1.55, 1.35, box2, COLOURS["blue"], "#EEF5FB")
-    # Draw the frozen-model box third.
-    _draw_box(ax, 3.80, 0.55, 1.55, 1.35, box3, COLOURS["green"], "#E8F5EF")
-    # Draw the trust-audit box fourth.
-    _draw_box(ax, 5.65, 0.55, 1.45, 1.35, box4, COLOURS["vermilion"], "#FBEEE7")
-    # Connect the first box rightward to the second box.
-    _draw_arrow(ax, (1.65, 1.225), (1.95, 1.225))
-    # Connect the second box rightward to the third box.
-    _draw_arrow(ax, (3.50, 1.225), (3.80, 1.225))
-    # Connect the third box rightward to the fourth box.
-    _draw_arrow(ax, (5.35, 1.225), (5.65, 1.225))
-    # Write the framework title above the boxes.
-    ax.text(
-        3.60,
-        2.25,
-        "TrustFlow evaluation framework (stored values)",
-        ha="center",
-        va="center",
-        fontsize=9.0,
-        fontweight="bold",
-    )
-    # Write a source note below the boxes.
-    ax.text(
-        3.60,
-        0.20,
-        "All numbers read at generation time from docs/*.json; no data/ or models/ files read.",
-        ha="center",
-        va="center",
-        fontsize=6.5,
-        color="#333333",
-    )
-    # Save the P1 framework figure at the paper DPI.
-    fig.savefig(output_path, dpi=DPI)
+# ---------- P1: research framework ----------
+# Define the earlier P1 framework layout retained from the paper script; the revised definition below overrides it.
+def fig_framework():
+    # Create the earlier 7.0 x 2.45 inch P1 canvas that the later layout replaces.
+    fig, ax = plt.subplots(figsize=(7.0, 2.45))
+    # Set fixed schematic coordinates and hide axes because the framework is drawn as patches.
+    ax.set_xlim(0, 100); ax.set_ylim(0, 35); ax.axis("off")
+    # Set the earlier box width, gap, left margin, bottom, and height in schematic units.
+    w, g, x0, y, h = 17.6, 2.5, 1.0, 19.0, 13.0
+    # List the earlier five framework boxes with their titles and bodies.
+    items = [
+        # First box names the datasets used by the study.
+        ("Data", "PaySim, ATO stream\n(synthetic)\nIEEE-CIS, Elliptic\n(public)"),
+        # Second box states the chronological split rule.
+        ("Chronological split", "train / validation /\ntest by time step;\nno random shuffling"),
+        # Third box states the pre-event feature rule.
+        ("Pre-event features", "state before the event;\nsender behaviour,\nrecipient graph;\nupdate after scoring"),
+        # Fourth box states the validation-then-freeze model rule.
+        ("Fit and freeze", "model and threshold\nchosen on validation;\nSHA-256 of model files"),
+        # Fifth box states the single test-window evaluation and audits.
+        ("Evaluate once", "test window scored once;\nPR-AUC, graph ablation,\ntrust audits"),
+    # Close the earlier framework item list after all five boxes are declared.
+    ]
+    # Collect each box's left x coordinate so arrows can connect adjacent boxes.
+    xs = []
+    # Draw the five earlier framework boxes and arrows between them.
+    for i, (t, b) in enumerate(items):
+        # Compute this box's x coordinate from the schema.
+        x = x0 + i * (w + g); xs.append(x)
+        # Draw this box with blue styling for the first four blocks and orange for evaluation.
+        box(ax, x, y, w, h, t + "\n" + b, fc="#eaf3fb" if i < 4 else "#fdf0e6")
+        # Connect each box after the first to its left neighbour.
+        if i:
+            # Draw a rightward arrow across the gap from the previous box.
+            arrow(ax, (xs[i - 1] + w + 0.3, y + h / 2), (x - 0.3, y + h / 2))
+    # Draw the earlier serving-prototype box beneath the middle boxes.
+    box(ax, xs[2], 2.0, 2 * w + g + 22, 11.0,
+        # Label the earlier serving box with its HTTP endpoints and response tiers.
+        "Serving prototype (HTTP)\nPOST /score  \u2192  score, tier (HOLD / VERIFY / ALLOW), top-3 SHAP reasons;  /monitor, /alerts",
+        # Use the earlier serving box's green tint and compact font size.
+        fc="#eaf6f1", fs=7.2)
+    # Connect the fourth framework box downward to the serving-prototype box.
+    arrow(ax, (xs[3] + w / 2, y - 0.4), (xs[3] + w / 2, 13.4))
+    # Add the earlier italic note about which models use the state engine.
+    ax.text(1.0, 8.0, "Model A (PaySim) and Model B (ATO) use the\nstate engine. IEEE-CIS and Elliptic use\ndataset-specific features.", fontsize=6.8, va="center", ha="left", color="#444444", style="italic")
+    # Save the earlier P1 layout at 200 dpi if this definition is called directly.
+    fig.savefig(OUT / "figP1_framework.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     # Close the figure to release memory after writing.
     plt.close(fig)
 
-
-# Draw the P2 illustrative temporal-graph figure from stored split definitions.
-def _plot_temporal_graph(temporal, output_path):
-    # Create a two-panel figure for the stored timeline and the illustrative graph schematic.
-    fig, (timeline_ax, graph_ax) = plt.subplots(
-        2, 1, figsize=(7.2, 3.8), gridspec_kw={"height_ratios": [1.0, 1.55]}
-    )
-    # Read the chronological stored split records for timeline drawing.
-    splits = temporal["splits"]
-    # Define the chronological split order.
-    order = ("train", "validation", "test")
-    # Assign the shared colour palette to the three stored windows.
-    split_colours = {
-        "train": COLOURS["blue"],
-        "validation": COLOURS["vermilion"],
-        "test": COLOURS["green"],
-    }
-    # Draw one horizontal rectangle per stored chronological split.
-    for split_name in order:
-        # Read the stored inclusive start and end step bounds.
-        start, end = splits[split_name]["steps"]
-        # Draw an inclusive-step block read directly from stored bounds.
-        timeline_ax.add_patch(
-            plt.Rectangle(
-                (start - 0.5, 0.25),
-                end - start + 1,
-                0.50,
-                facecolor=split_colours[split_name],
-                edgecolor="white",
-            )
-        )
-        # Format a compact label using only stored split bounds so narrow windows do not overlap.
-        label = f"{split_name.title()}\n{start}-{end}"
-        # Place the stored-value label at the centre of the stored split block.
-        timeline_ax.text(
-            (start + end) / 2.0,
-            0.50,
-            label,
-            ha="center",
-            va="center",
-            color="white",
-            fontsize=6.8,
-        )
-    # Derive the timeline limits from stored split bounds.
-    all_starts = [splits[name]["steps"][0] for name in order]
-    # Derive the timeline upper limit from stored split ends.
-    all_ends = [splits[name]["steps"][1] for name in order]
-    # Set timeline x limits from stored stored bounds with half-step padding.
-    timeline_ax.set_xlim(min(all_starts) - 0.5, max(all_ends) + 0.5)
-    # Set vertical room for the stored-value split labels.
-    timeline_ax.set_ylim(0.0, 1.0)
-    # Hide y ticks because the timeline is a single horizontal bar.
-    timeline_ax.set_yticks([])
-    # Label the timeline with the stored step axis.
-    timeline_ax.set_xlabel("Time step (stored split bounds)", fontsize=7.0)
-    # Title the timeline with the stored chronological windows.
-    timeline_ax.set_title("Stored chronological split timeline", fontsize=8.0)
-    # Keep only the bottom timeline spine for a clean diagram.
-    timeline_ax.spines["top"].set_visible(False)
-    # Hide the right timeline spine.
-    timeline_ax.spines["right"].set_visible(False)
-    # Hide the left timeline spine.
-    timeline_ax.spines["left"].set_visible(False)
-    # Hide graph axes because the lower panel is a schematic illustration only.
-    graph_ax.axis("off")
-    # Set illustrative schematic horizontal coordinates.
-    graph_ax.set_xlim(0.0, 7.2)
-    # Set illustrative schematic vertical coordinates.
-    graph_ax.set_ylim(0.0, 2.5)
-    # Place illustrative graph columns at three schematic x positions not derived from data.
-    node_columns = (0.55, 2.35, 4.15, 5.95)
-    # Place illustrative graph rows at two schematic y positions.
-    node_rows = (0.75, 1.65)
-    # Store illustrative node coordinates for drawing edges and nodes.
-    nodes = []
-    # Draw three illustrative nodes per schematic column.
-    for col_index, x_pos in enumerate(node_columns):
-        # Draw the first illustrative node in this column.
-        nodes.append((x_pos, node_rows[0] + 0.15 * (col_index % 2)))
-        # Draw the second illustrative node in this column.
-        nodes.append((x_pos, node_rows[1] - 0.10 * (col_index % 2)))
-    # Draw illustrative directed edges from each node to later-column nodes only.
-    for left_index in range(0, len(nodes) - 2, 2):
-        # Connect left column upper node to the next column lower node.
-        graph_ax.add_patch(
-            FancyArrowPatch(
-                nodes[left_index],
-                nodes[left_index + 3],
-                arrowstyle="-|>",
-                mutation_scale=7,
-                linewidth=0.8,
-                color=COLOURS["grey"],
-                shrinkA=7,
-                shrinkB=7,
-            )
-        )
-        # Connect left column lower node to the next column upper node.
-        graph_ax.add_patch(
-            FancyArrowPatch(
-                nodes[left_index + 1],
-                nodes[left_index + 2],
-                arrowstyle="-|>",
-                mutation_scale=7,
-                linewidth=0.8,
-                color=COLOURS["grey"],
-                shrinkA=7,
-                shrinkB=7,
-            )
-        )
-        # Whenever a further column exists, add one longer cross-column edge.
-        if left_index + 4 < len(nodes):
-            # Connect the left upper node to a later-column upper node.
-            graph_ax.add_patch(
-                FancyArrowPatch(
-                    nodes[left_index],
-                    nodes[left_index + 4],
-                    arrowstyle="-|>",
-                    mutation_scale=7,
-                    linewidth=0.6,
-                    linestyle="--",
-                    color=COLOURS["grey"],
-                    shrinkA=7,
-                    shrinkB=7,
-                )
-            )
-    # Draw the illustrative node circles over the edges.
-    for x_pos, y_pos in nodes:
-        # Add one illustrative node circle without encoding real raw rows.
-        graph_ax.add_patch(
-            Circle(
-                (x_pos, y_pos),
-                radius=0.10,
-                facecolor=COLOURS["green"],
-                edgecolor="white",
-                linewidth=0.8,
-                zorder=3,
-            )
-        )
-    # Label each schematic column with the stored split step bounds where available.
-    column_labels = (
-        f"train\n{splits['train']['steps'][0]}-{splits['train']['steps'][1]}",
-        f"validation\n{splits['validation']['steps'][0]}-{splits['validation']['steps'][1]}",
-        f"test\n{splits['test']['steps'][0]}-{splits['test']['steps'][1]}",
-        "test continuation",
-    )
-    # Place the column labels beneath the illustrative nodes.
-    for x_pos, label in zip(node_columns, column_labels):
-        # Write the illustrative column label.
-        graph_ax.text(x_pos, 0.42, label, ha="center", va="center", fontsize=6.5)
-    # Write the illustrative disclaimer in the graph panel.
-    graph_ax.text(
-        3.60,
-        2.30,
-        "Illustrative temporal graph schematic",
-        ha="center",
-        va="center",
-        fontsize=8.0,
-        fontweight="bold",
-    )
-    # Write the required illustrative statement and stored-source note.
-    graph_ax.text(3.60, 0.02, P2_NOTE, ha="center", va="bottom", fontsize=6.0, color="#333333")
-    # Use tight layout so the two panels fit within the figure.
-    fig.tight_layout()
-    # Save the P2 temporal graph figure at the paper DPI.
-    fig.savefig(output_path, dpi=DPI)
+# ---------- P2: temporal graph schematic ----------
+# Define the earlier P2 temporal-graph layout retained from the paper script; the revised definition below overrides it.
+def fig_temporal():
+    # Create the earlier narrow 3.45 x 2.5 inch P2 canvas that the later layout replaces.
+    fig, ax = plt.subplots(figsize=(3.45, 2.5))
+    # Set fixed schematic coordinates and hide axes because the graph is illustrative only.
+    ax.set_xlim(0, 100); ax.set_ylim(0, 72); ax.axis("off")
+    # List the three earlier earlier-event sender nodes with their y positions and time labels.
+    senders = [("S1", 60, "t1"), ("S2", 46, "t2"), ("S3", 32, "t3")]
+    # Set the earlier recipient node centre coordinates.
+    rx, ry = 62, 36
+    # Draw each earlier sender node, its edge to the recipient, and its time label.
+    for name, yy, tl in senders:
+        # Draw the sender circle.
+        ax.add_patch(Circle((12, yy), 4.2, fc="#eaf3fb", ec=BLUE, lw=0.9))
+        # Centre the sender label inside its circle.
+        ax.text(12, yy, name, ha="center", va="center", fontsize=7)
+        # Connect this earlier sender to the recipient with a blue arrow.
+        arrow(ax, (16.5, yy), (rx - 5.2, ry + (yy - 46) * 0.12), color=BLUE)
+        # Place the sender's time label near its edge.
+        ax.text(34, (yy + ry) / 2 + 3 + (yy - 46) * 0.05, tl, fontsize=7, color=BLUE)
+    # Draw the current-event sender node at the bottom left.
+    ax.add_patch(Circle((12, 14), 4.2, fc="#fdf0e6", ec=VERM, lw=0.9))
+    # Centre the current-event sender label inside its circle.
+    ax.text(12, 14, "S4", ha="center", va="center", fontsize=7)
+    # Draw the current-event edge as a dashed vermilion arrow because it is scored before state update.
+    arrow(ax, (16.5, 14), (rx - 4.2, ry - 4.6), color=VERM, ls="--")
+    # Explain the dashed current-event edge beside it.
+    ax.text(30, 17.5, "t (now): scored, not yet in state", fontsize=6.6, color=VERM)
+    # Draw the recipient node circle.
+    ax.add_patch(Circle((rx, ry), 5.2, fc="#eaf6f1", ec=GREEN, lw=1.1))
+    # Centre the recipient label inside its circle.
+    ax.text(rx, ry, "R", ha="center", va="center", fontsize=8, fontweight="bold")
+    # Label the recipient node above its circle.
+    ax.text(rx, ry + 8.2, "recipient", ha="center", fontsize=6.8, color="#444444")
+    # Add the earlier feature-list heading to the right of the graph.
+    ax.text(70, 60, "Features at time t\n(earlier events only):", fontsize=6.9, va="top", ha="left", fontweight="bold")
+    # List the illustrative earlier-event feature values in monospace.
+    ax.text(70, 46.5, "in-degree = 3\ndistinct senders = 3\nage = t \u2212 t1", fontsize=6.9, va="top", ha="left", family="DejaVu Sans Mono")
+    # Draw the earlier horizontal time arrow beneath the graph.
+    ax.annotate("", xy=(96, 3), xytext=(4, 3), arrowprops=dict(arrowstyle="-|>", lw=0.8, color="#555555"))
+    # Label the earlier time axis with the event ordering.
+    ax.text(50, 0.3, "time  (t1 < t2 < t3 < t)", ha="center", fontsize=6.8, color="#444444")
+    # Save the earlier P2 layout at 200 dpi if this definition is called directly.
+    fig.savefig(OUT / "figP2_temporal_graph.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     # Close the figure to release memory after writing.
     plt.close(fig)
 
+# ---------- P3: ablation + SHAP ----------
+# Classify a stored SHAP feature into graph, time, or other for the earlier P3 colour mapping.
+def shap_cat(f):
+    # Treat recipient graph features as the graph category.
+    if f.startswith("recipient_"): return "graph"
+    # Treat calendar-time features as the time category.
+    if f in ("hour_of_day", "day_of_week"): return "time"
+    # Put every other stored feature in the other category.
+    return "other"
 
-# Draw the P3 layer-ablation and SHAP figure from stored JSON values only.
-def _plot_ablation_shap(loaded, output_path):
-    # Create a two-row by two-column figure for both stored models.
-    fig, axes = plt.subplots(2, 2, figsize=(7.2, 4.4))
-    # Walk both stored models in documented order.
-    for row_index, model_key in enumerate(("model_a", "model_b")):
-        # Read the loaded model record.
-        model_record = loaded[model_key]
-        # Read the loaded layer rows for this model.
-        rows = model_record["rows"]
-        # Use the stored layer labels for the y-axis ticks.
-        labels = [row["label"] for row in rows]
-        # Read the exact stored SHAP shares for the SHAP bars.
-        shares = [row["shap_share"] for row in rows]
-        # Select the left axis for the SHAP share panel.
-        shap_ax = axes[row_index][0]
-        # Draw horizontal SHAP share bars using exact stored shares.
-        bars = shap_ax.barh(labels, shares, color=COLOURS["blue"])
-        # Print the stored SHAP share value to three decimals beside each bar.
-        shap_ax.bar_label(bars, labels=[f"{value:.3f}" for value in shares], padding=2.0, fontsize=5.8)
-        # Label the SHAP panel with the stored model and estimator names.
-        shap_ax.set_title(f"{model_record['model']} ({model_record['estimator']}) SHAP share", fontsize=7.5)
-        # Label the SHAP x axis with the stored share unit.
-        shap_ax.set_xlabel("SHAP share", fontsize=6.5)
-        # Set readable tick sizes for the compact paper panel.
-        shap_ax.tick_params(axis="both", labelsize=6.0)
-        # Leave horizontal headroom for the value labels.
-        shap_ax.set_xlim(0.0, max(shares) * 1.25 if max(shares) > 0 else 1.0)
-        # Remove the top and right spines for the SHAP panel.
-        shap_ax.spines["top"].set_visible(False)
-        # Remove the right SHAP spine.
-        shap_ax.spines["right"].set_visible(False)
-        # Select the right axis for the recorded ablation panel.
-        ablation_ax = axes[row_index][1]
-        # Collect loaded rows that carry a stored ablation PR-AUC value.
-        ablation_rows = [row for row in rows if row["recorded_pr_auc"] is not None]
-        # Build short labels from stored ablation row names and stored layer labels.
-        ablation_labels = [
-            f"{row['ablation_row']} ({row['label']})" for row in ablation_rows
-        ]
-        # Read the exact stored PR-AUC values for the ablation bars.
-        ablation_values = [row["recorded_pr_auc"] for row in ablation_rows]
-        # Read the exact stored delta PR-AUC values for annotation only.
-        ablation_deltas = [row["recorded_delta_pr_vs_full"] for row in ablation_rows]
-        # Draw horizontal ablation PR-AUC bars using exact stored values.
-        ablation_bars = ablation_ax.barh(ablation_labels, ablation_values, color=COLOURS["vermilion"])
-        # Print each stored ablation PR-AUC value and stored delta beside its bar.
-        ablation_ax.bar_label(
-            ablation_bars,
-            labels=[
-                f"{value:.3f} (delta {delta:+.4f})" if delta is not None else f"{value:.3f}"
-                for value, delta in zip(ablation_values, ablation_deltas)
-            ],
-            padding=2.0,
-            fontsize=5.8,
-        )
-        # Title the ablation panel with the stored model name.
-        ablation_ax.set_title(f"{model_record['model']} recorded layer ablation PR-AUC", fontsize=7.5)
-        # Label the ablation x axis with the stored metric name.
-        ablation_ax.set_xlabel("Recorded PR-AUC", fontsize=6.5)
-        # Set readable tick sizes for the compact paper panel.
-        ablation_ax.tick_params(axis="both", labelsize=6.0)
-        # Leave horizontal headroom for the value annotations.
-        ablation_ax.set_xlim(0.0, max(ablation_values) * 1.45 if ablation_values else 1.0)
-        # Remove the top and right spines for the ablation panel.
-        ablation_ax.spines["top"].set_visible(False)
-        # Remove the right ablation spine.
-        ablation_ax.spines["right"].set_visible(False)
-    # Add a shared figure title above both model rows.
-    fig.suptitle("Stored layer ablation PR-AUC and SHAP layer share", fontsize=9.0, y=0.99)
-    # Reserve bottom room for the stored-source note.
-    fig.tight_layout(rect=(0.0, 0.035, 1.0, 0.96))
-    # Write the stored-source note beneath the panels.
-    fig.text(
-        0.5,
-        0.008,
-        "All plotted ablation and SHAP values read from docs/shap-results-raw.json.",
-        ha="center",
-        va="bottom",
-        fontsize=6.0,
-        color="#333333",
-    )
-    # Save the P3 ablation/SHAP figure at the paper DPI.
-    fig.savefig(output_path, dpi=DPI)
+# Define the earlier P3 ablation+SHAP layout retained from the paper script; the revised definition below overrides it.
+def fig_ablation_shap():
+    # Load the stored graph-ablation results mapping for the earlier P3 layout.
+    ab = load("graph-ablation-raw.json")["results"]
+    # Load the stored per-model SHAP results mapping for the earlier P3 layout.
+    sh = load("shap-results-raw.json")["models"]
+    # Create the earlier 7.0 x 2.75 inch three-panel P3 figure.
+    fig = plt.figure(figsize=(7.0, 2.75))
+    # Arrange three side-by-side panels with enough spacing for labels and legends.
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.25, 1, 1], wspace=0.72)
+    # Add the left ablation axis.
+    ax = fig.add_subplot(gs[0, 0])
+    # List the four earlier estimator rows with their stored ablation records.
+    rows = [("A XGB", ab["model_a"]["estimators"]["xgboost"]), ("A LR", ab["model_a"]["estimators"]["logistic"]),
+            # Add the two Model B estimator rows after the two Model A rows.
+            ("B LR", ab["model_b"]["estimators"]["logistic"]), ("B XGB", ab["model_b"]["estimators"]["xgboost"])]
+    # Place the four estimator groups at integer x positions with paired bar width.
+    xs = np.arange(len(rows)); bw = 0.36
+    # Read the stored full and ablated PR-AUC values for each estimator.
+    full = [r["full"]["pr_auc"] for _, r in rows]; abl = [r["ablated"]["pr_auc"] for _, r in rows]
+    # Draw full-model PR-AUC bars on the left of each pair.
+    ax.bar(xs - bw / 2, full, bw, color=BLUE, label="full")
+    # Draw graph-ablated PR-AUC bars on the right of each pair.
+    ax.bar(xs + bw / 2, abl, bw, color=VERM, label="no graph")
+    # Annotate each bar with its stored value to two decimals.
+    for i, (_, r) in enumerate(rows):
+        # Label the full bar above its top.
+        ax.text(i - bw / 2, full[i] + 0.01, f"{full[i]:.2f}", ha="center", fontsize=6.3)
+        # Label the ablated bar above its top.
+        ax.text(i + bw / 2, abl[i] + 0.01, f"{abl[i]:.2f}", ha="center", fontsize=6.3)
+        # Convert the stored rule into a check or cross mark.
+        mark = "\u2713" if r["rule"] == "graph supported" else "\u2717"
+        # Place the rule mark below the estimator group.
+        ax.text(i, -0.085, mark, ha="center", fontsize=8, color=GREEN if mark == "\u2713" else VERM, clip_on=False)
+    # Use the four estimator short names as x ticks.
+    ax.set_xticks(xs); ax.set_xticklabels([n for n, _ in rows], fontsize=6.8)
+    # Add tick padding so the rule marks remain visible.
+    ax.tick_params(axis="x", pad=10)
+    # Label the y axis with the stored validation PR-AUC metric.
+    ax.set_ylabel("validation PR-AUC"); ax.set_ylim(0, 0.66)
+    # Title the ablation panel.
+    ax.set_title("(a) Graph-feature ablation", fontsize=7.6, loc="left")
+    # Add the full/no-graph legend in the upper right.
+    ax.legend(fontsize=6.5, frameon=False, loc="upper right", handlelength=1)
+    # Map SHAP feature categories to the shared palette.
+    colors = {"graph": GREEN, "time": ORANGE, "other": GREY}
+    # Draw the two earlier SHAP panels for Models A and B.
+    for k, (key, title) in enumerate([("model_a", "(b) Model A SHAP"), ("model_b", "(c) Model B SHAP")]):
+        # Add the SHAP panel for this model.
+        a2 = fig.add_subplot(gs[0, k + 1])
+        # Select the stored top eight features in reverse order for bottom-up barh drawing.
+        top = sh[key]["top15_features"][:8][::-1]
+        # Read stored mean absolute SHAP values and feature names.
+        vals = [t["mean_abs_shap"] for t in top]; names = [t["feature"] for t in top]
+        # Draw horizontal SHAP bars coloured by stored feature category.
+        a2.barh(range(len(top)), vals, color=[colors[shap_cat(n)] for n in names], height=0.7)
+        # Place feature names as y ticks.
+        a2.set_yticks(range(len(top))); a2.set_yticklabels([n.replace("recipient_", "rcp_") for n in names], fontsize=6.2)
+        # Label the x axis with the mean absolute SHAP metric.
+        a2.set_xlabel("mean |SHAP|", fontsize=7)
+        # Title this SHAP panel.
+        a2.set_title(title, fontsize=7.6, loc="left")
+    # Import Patch locally for the shared category legend.
+    from matplotlib.patches import Patch
+    # Add one shared legend for the SHAP feature categories beneath the panels.
+    fig.legend(handles=[Patch(color=GREEN, label="recipient-graph"), Patch(color=ORANGE, label="time"), Patch(color=GREY, label="other")],
+               # Anchor the earlier category legend at the lower right without a frame.
+               loc="lower right", ncol=3, fontsize=6.5, frameon=False, bbox_to_anchor=(0.99, -0.02), handlelength=1)
+    # Save the earlier P3 layout at 200 dpi if this definition is called directly.
+    fig.savefig(OUT / "figP3_ablation_shap.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     # Close the figure to release memory after writing.
     plt.close(fig)
 
+# ---------- P4: audit sensitivity (post-hoc) ----------
+# Draw the P4 post-hoc sensitivity grid recounting Audit 2 rows under alternative thresholds.
+def fig_audit_sens():
+    # Load the stored v2 raw audit JSON aggregates.
+    a = load("trust-audit-v2-raw.json")
+    # Read the stored Audit 2 estimator rows used for the sensitivity recount.
+    est = a["audit2"]["estimators"]
+    # Define the three precision-gap limits shown as grid rows.
+    gaps = [0.05, 0.10, 0.15]; highs = [1.5, 2.0, 3.0]
+    # Allocate an integer grid for the three precision-gap rows and three upper-limit columns.
+    grid = np.zeros((len(gaps), len(highs)), dtype=int)
+    # Use the stored Audit 2 estimator count as every cell's denominator.
+    total = len(est)
+    # Evaluate every precision-gap and upper alert-rate ratio combination.
+    for i, g in enumerate(gaps):
+        # Evaluate every upper alert-rate ratio limit for this precision-gap row.
+        for j, hi in enumerate(highs):
+            # Count stored estimators satisfying both documented limits for this cell.
+            c = 0
+            # Visit each stored Audit 2 estimator row.
+            for e in est.values():
+                # Read the stored precision difference and alert-rate ratio fields.
+                pd_, ar = e["precision_difference"], e["alert_rate_ratio"]
+                # Treat a null precision difference or null ratio as a non-pass because no valid comparison exists.
+                if pd_ is None or ar is None: continue
+                # Count the row only when precision difference and alert ratio both satisfy the cell limits.
+                if pd_ <= g and 0.5 <= ar <= hi: c += 1
+            # Store this cell's passing count in the sensitivity grid.
+            grid[i, j] = c
+    # Create the narrow P4 grid figure at its paper dimensions.
+    fig, ax = plt.subplots(figsize=(3.45, 2.3))
+    # Draw the grid as a blue heatmap bounded by zero and the stored estimator count.
+    im = ax.imshow(grid, cmap="Blues", vmin=0, vmax=total)
+    # Write each cell's passing count over the stored total.
+    for i in range(len(gaps)):
+        # Write all three upper-limit cells for this precision-gap row.
+        for j in range(len(highs)):
+            # Place the count label at the cell centre and switch to white on dark cells.
+            ax.text(j, i, f"{grid[i, j]}/{total}", ha="center", va="center", fontsize=8,
+                    # Use white text on dark cells so the count stays readable.
+                    color="white" if grid[i, j] > total * 0.6 else "black")
+    # Label the three upper alert-rate ratio columns.
+    ax.set_xticks(range(len(highs))); ax.set_xticklabels([f"\u2264 {h}" for h in highs])
+    # Label the three precision-gap rows.
+    ax.set_yticks(range(len(gaps))); ax.set_yticklabels([f"\u2264 {g:.2f}" for g in gaps])
+    # Identify the x axis as the upper alert-rate ratio limit with its fixed lower limit.
+    ax.set_xlabel("upper alert-rate ratio limit (lower limit 0.5)")
+    # Identify the y axis as the precision-gap limit.
+    ax.set_ylabel("precision-gap limit")
+    # Title the grid to make clear it is a post-hoc recount.
+    ax.set_title("Audit 2 rows passing (post-hoc)", fontsize=7.6, loc="left")
+    # Hide all heatmap spines for a clean paper grid.
+    for s in ax.spines.values(): s.set_visible(False)
+    # Outline the pre-specified setting (0.10, 2.0) in vermilion for reference.
+    ax.add_patch(plt.Rectangle((0.5, 0.5), 1, 1, fill=False, ec=VERM, lw=1.6))
+    # Save the P4 figure at 200 dpi to the repository figure directory.
+    fig.savefig(OUT / "figP4_audit_sensitivity.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
+    # Close the figure to release memory after writing.
+    plt.close(fig)
+    # Return the grid and denominator so callers and tests can verify the stored recount.
+    return grid.tolist(), total
 
-# Draw the P4 post-hoc audit sensitivity grid from recounted stored statuses only.
-def _plot_audit_sensitivity(sensitivity, output_path):
-    # Read the recounted audit pass/fail/total cells.
-    counts = sensitivity["counts"]
-    # Read the 15-estimator grid rows.
-    grid = sensitivity["grid"]
-    # Create a figure tall enough for all 15 estimator rows plus headers and notes.
-    fig, ax = plt.subplots(figsize=(8.0, 5.5))
-    # Define the three audit column labels shown in the grid.
-    column_labels = ("Audit 1a", "Audit 1b", "Audit 2")
-    # Set the x axis to the three audit column slots.
-    ax.set_xlim(0.0, len(column_labels))
-    # Set the y axis to the 15 estimator row slots.
-    ax.set_ylim(0.0, len(grid))
-    # Hide numeric axes because cells encode stored statuses.
-    ax.axis("off")
-    # Map stored statuses and not-applicable cells to accessible fill colours.
-    status_colours = {
-        "PASS": COLOURS["blue"],
-        "FAIL": COLOURS["vermilion"],
-        "n/a": COLOURS["grey"],
-    }
-    # Draw one coloured cell per estimator and audit column.
-    for row_index, grid_row in enumerate(reversed(grid)):
-        # Draw each audit cell across the three columns.
-        for col_index, label in enumerate(column_labels):
-            # Read the stored status or not-applicable marker for this cell.
-            status = grid_row["statuses"][label]
-            # Draw the cell rectangle with the status colour.
-            ax.add_patch(
-                plt.Rectangle(
-                    (col_index + 0.02, row_index + 0.06),
-                    0.96,
-                    0.88,
-                    facecolor=status_colours[status],
-                    edgecolor="white",
-                    linewidth=0.8,
-                )
-            )
-            # Write the stored status text inside the cell in white.
-            ax.text(
-                col_index + 0.5,
-                row_index + 0.50,
-                status,
-                ha="center",
-                va="center",
-                color="white",
-                fontsize=6.5,
-                fontweight="bold",
-            )
-    # Place the estimator labels along the left side of each grid row.
-    for row_index, grid_row in enumerate(reversed(grid)):
-        # Write the stored estimator key as the row label.
-        ax.text(
-            -0.05,
-            row_index + 0.50,
-            grid_row["estimator"],
-            ha="right",
-            va="center",
-            fontsize=6.5,
-        )
-    # Place each audit column header with its recounted pass/total cell value.
-    for col_index, label in enumerate(column_labels):
-        # Build the header from the recounted stored counts only.
-        cell = counts[label]
-        # Format the header as audit name plus recounted pass count over total.
-        header = f"{label}\n{cell['pass']}/{cell['total']} PASS"
-        # Write the header above the grid column.
-        ax.text(
-            col_index + 0.5,
-            len(grid) + 0.18,
-            header,
-            ha="center",
-            va="bottom",
-            fontsize=7.5,
-            fontweight="bold",
-        )
-    # Title the grid with the required post-hoc framing.
-    ax.set_title("Trust audit sensitivity grid (post-hoc recount)", fontsize=9.0, pad=34.0)
-    # Reserve bottom space for the required post-hoc disclaimer and source note.
-    fig.tight_layout(rect=(0.18, 0.075, 0.99, 0.93))
-    # Write the required post-hoc disclaimer beneath the grid.
-    fig.text(0.5, 0.036, P4_NOTE, ha="center", va="bottom", fontsize=6.5, color="#333333")
-    # Write the stored-source note beneath the grid.
-    fig.text(
-        0.5,
-        0.010,
-        "Counts recounted from docs/trust-audit-v2-raw.json stored estimator statuses.",
-        ha="center",
-        va="bottom",
-        fontsize=6.0,
-        color="#333333",
-    )
-    # Save the P4 audit sensitivity figure at the paper DPI.
-    fig.savefig(output_path, dpi=DPI)
+
+# ---- revised layouts (override earlier definitions) ----
+# Draw a title-plus-body schematic box used by the revised P1 framework layout.
+def tbox(ax, x, y, w, h, title, body, fc, fs=6.9):
+    # Add the rounded box patch at the supplied coordinates and face colour.
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.2,rounding_size=1.0", fc=fc, ec="#333333", lw=0.8))
+    # Place the bold box title near the top centre.
+    ax.text(x + w / 2, y + h - 2.2, title, ha="center", va="top", fontsize=fs + 0.4, fontweight="bold")
+    # Place the body text below the title with compact line spacing.
+    ax.text(x + w / 2, y + h - 6.4, body, ha="center", va="top", fontsize=fs, linespacing=1.3)
+
+# Draw the revised P1 framework layout that is actually saved by the script entry point.
+def fig_framework():
+    # Create the revised 7.0 x 2.55 inch P1 canvas.
+    fig, ax = plt.subplots(figsize=(7.0, 2.55))
+    # Set fixed schematic coordinates and hide axes because the framework is drawn as patches.
+    ax.set_xlim(0, 100); ax.set_ylim(0, 40); ax.axis("off")
+    # Set the revised box width, gap, left margin, bottom, and height in schematic units.
+    w, g, x0, y, h = 17.8, 2.4, 0.6, 21.0, 17.0
+    # List the revised five framework blocks with their titles, bodies, and face colours.
+    items = [
+        # First block names the four datasets.
+        ("Data", "PaySim, ATO stream\n(synthetic)\nIEEE-CIS, Elliptic\n(public)", "#eaf3fb"),
+        # Second block states the chronological time-split rule.
+        ("Time split", "train / validation /\ntest by time step\n(no random\nshuffling)", "#eaf3fb"),
+        # Third block states the pre-event state feature rule.
+        ("Features", "from state before\nthe event: sender\nbehaviour, recipient\ngraph; update after", "#eaf3fb"),
+        # Fourth block states the validation-then-freeze and hashing step.
+        ("Fit and freeze", "model, threshold\nfrom validation;\nSHA-256 of\nmodel files", "#eaf3fb"),
+        # Fifth block states the single test-window evaluation and audits.
+        ("Evaluate once", "test window scored\nonce; PR-AUC, graph\nablation, trust\naudits", "#fdf0e6"),
+    # Close the revised framework item list after all five blocks are declared.
+    ]
+    # Collect each block's left x coordinate so arrows can connect adjacent blocks.
+    xs = []
+    # Draw the five revised framework blocks and arrows between them.
+    for i, (t, b, fc) in enumerate(items):
+        # Compute this block's x coordinate from the schema.
+        x = x0 + i * (w + g); xs.append(x)
+        # Draw this block with its title, body, and face colour.
+        tbox(ax, x, y, w, h, t, b, fc)
+        # Connect each block after the first to its left neighbour.
+        if i:
+            # Draw a rightward arrow across the gap from the previous block.
+            arrow(ax, (xs[i - 1] + w + 0.4, y + h / 2), (x - 0.4, y + h / 2))
+    # Align the serving-prototype box's left edge beneath the Features block.
+    sx = xs[2]; sw = xs[4] + w - sx
+    # Draw the serving-prototype box spanning from Features through Evaluate once.
+    ax.add_patch(FancyBboxPatch((sx, 2.0), sw, 11.5, boxstyle="round,pad=0.2,rounding_size=1.0", fc="#eaf6f1", ec="#333333", lw=0.8))
+    # Place the bold serving-prototype title at the top of its box.
+    ax.text(sx + sw / 2, 11.6, "Serving prototype (HTTP)", ha="center", va="top", fontsize=7.3, fontweight="bold")
+    # Place the HTTP scoring and monitoring endpoints inside the serving box.
+    ax.text(sx + sw / 2, 7.3, "POST /score \u2192 score, tier, top-3 SHAP reasons\ntiers HOLD / VERIFY / ALLOW; GET /monitor, GET /alerts", ha="center", va="top", fontsize=6.9, linespacing=1.3)
+    # Connect the Fit-and-freeze block downward to the serving prototype.
+    arrow(ax, (xs[3] + w / 2, y - 0.5), (xs[3] + w / 2, 14.2))
+    # Add the italic note about state-engine versus dataset-specific features at lower left.
+    ax.text(0.6, 8.0, "Model A (PaySim) and Model B (ATO)\nuse the state engine. IEEE-CIS and\nElliptic use dataset-specific features.", fontsize=6.7, va="center", ha="left", color="#444444", style="italic", linespacing=1.3)
+    # Save the revised P1 framework figure at 200 dpi.
+    fig.savefig(OUT / "figP1_framework.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     # Close the figure to release memory after writing.
     plt.close(fig)
 
+# Draw the revised P2 illustrative temporal-graph schematic that is actually saved by the entry point.
+def fig_temporal():
+    # Create the revised narrow 3.45 x 2.6 inch P2 canvas.
+    fig, ax = plt.subplots(figsize=(3.45, 2.6))
+    # Set fixed schematic coordinates and hide axes because the graph is illustrative only.
+    ax.set_xlim(0, 112); ax.set_ylim(-4, 76); ax.axis("off")
+    # Set the recipient node centre coordinates in the revised coordinate system.
+    rx, ry = 56, 44
+    # Draw the three earlier-event sender nodes, their edges, and their time labels.
+    for name, yy, tl in [("S1", 66, "t1"), ("S2", 54, "t2"), ("S3", 42, "t3")]:
+        # Draw the sender circle.
+        ax.add_patch(Circle((10, yy), 4.0, fc="#eaf3fb", ec=BLUE, lw=0.9))
+        # Centre the sender label inside its circle.
+        ax.text(10, yy, name, ha="center", va="center", fontsize=7)
+        # Connect this earlier sender to the recipient with a blue arrow.
+        arrow(ax, (14.4, yy), (rx - 5.4, ry + (yy - 54) * 0.12), color=BLUE)
+        # Place the sender's time label beside its edge.
+        ax.text(27, yy - 3.2 + (ry - yy) * 0.22, tl, fontsize=7, color=BLUE)
+    # Draw the current-event sender node at the bottom left.
+    ax.add_patch(Circle((10, 18), 4.0, fc="#fdf0e6", ec=VERM, lw=0.9))
+    # Centre the current-event sender label inside its circle.
+    ax.text(10, 18, "S4", ha="center", va="center", fontsize=7)
+    # Draw the current-event edge as a dashed vermilion arrow because it is scored before state update.
+    arrow(ax, (14.4, 19.5), (rx - 3.8, ry - 5.2), color=VERM, ls="--")
+    # Explain that the current event is scored at t and not yet included in state.
+    ax.text(15, 9.0, "scored at t; not yet in state", fontsize=6.6, color=VERM, ha="left")
+    # Draw the recipient node circle.
+    ax.add_patch(Circle((rx, ry), 5.2, fc="#eaf6f1", ec=GREEN, lw=1.1))
+    # Centre the recipient label inside its circle.
+    ax.text(rx, ry, "R", ha="center", va="center", fontsize=8, fontweight="bold")
+    # Label the recipient node beneath its circle.
+    ax.text(rx, ry - 8.4, "recipient", ha="center", va="top", fontsize=6.8, color="#444444")
+    # Add the feature-list heading to the right of the graph.
+    ax.text(68, 72, "Features at t\n(earlier events only)", fontsize=6.9, va="top", ha="left", fontweight="bold", linespacing=1.3)
+    # List the illustrative earlier-event feature values in monospace.
+    ax.text(68, 58, "in-degree = 3\ndistinct senders = 3\nage = t \u2212 t1", fontsize=6.6, va="top", ha="left", family="DejaVu Sans Mono", linespacing=1.4)
+    # Draw the horizontal time arrow beneath the graph.
+    ax.annotate("", xy=(97, -0.5), xytext=(3, -0.5), arrowprops=dict(arrowstyle="-|>", lw=0.8, color="#555555"))
+    # Label the time axis with the event ordering.
+    ax.text(50, -2.0, "time: t1 < t2 < t3 < t", ha="center", va="top", fontsize=6.8, color="#444444")
+    # Save the revised P2 temporal-graph figure at 200 dpi.
+    fig.savefig(OUT / "figP2_temporal_graph.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
+    # Close the figure to release memory after writing.
+    plt.close(fig)
 
-# Load all stored docs JSON inputs and write the four named paper-figure PNGs.
-def write_paper_figures(docs_dir=DEFAULT_DOCS_DIR, output_dir=DEFAULT_OUTPUT_DIR):
-    # Normalise the docs input directory path.
-    docs = Path(docs_dir)
-    # Normalise the output directory path.
-    destination = Path(output_dir)
-    # Create the figure output directory under docs/figures when it is absent.
-    destination.mkdir(parents=True, exist_ok=True)
-    # Load the stored P1 framework values from docs JSON files.
-    framework = load_framework(docs)
-    # Load the stored P2 split ranges and counts from docs JSON files.
-    temporal = load_temporal_graph(docs)
-    # Load the stored P3 ablation and SHAP values from docs JSON.
-    ablation = load_ablation_shap(docs / "shap-results-raw.json")
-    # Recount the P4 sensitivity grid from the stored v2 audit JSON.
-    sensitivity = load_audit_sensitivity(docs / "trust-audit-v2-raw.json")
-    # Resolve the exact P1 output path.
-    figure1_path = destination / FIG_P1_NAME
-    # Resolve the exact P2 output path.
-    figure2_path = destination / FIG_P2_NAME
-    # Resolve the exact P3 output path.
-    figure3_path = destination / FIG_P3_NAME
-    # Resolve the exact P4 output path.
-    figure4_path = destination / FIG_P4_NAME
-    # Render and save the P1 framework figure.
-    _plot_framework(framework, figure1_path)
-    # Render and save the P2 illustrative temporal graph figure.
-    _plot_temporal_graph(temporal, figure2_path)
-    # Render and save the P3 ablation and SHAP figure.
-    _plot_ablation_shap(ablation, figure3_path)
-    # Render and save the P4 audit sensitivity grid.
-    _plot_audit_sensitivity(sensitivity, figure4_path)
-    # Return the four generated PNG paths for callers and tests.
-    return [figure1_path, figure2_path, figure3_path, figure4_path]
+# Draw the revised P3 graph-ablation and SHAP figure that is actually saved by the entry point.
+def fig_ablation_shap():
+    # Load the stored graph-ablation results mapping.
+    ab = load("graph-ablation-raw.json")["results"]
+    # Load the stored per-model SHAP results mapping.
+    sh = load("shap-results-raw.json")["models"]
+    # Create the revised 7.0 x 2.9 inch three-panel P3 figure.
+    fig = plt.figure(figsize=(7.0, 2.9))
+    # Arrange three side-by-side panels with wide spacing for model labels.
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.15, 1, 1], wspace=1.05)
+    # Add the left graph-ablation axis.
+    ax = fig.add_subplot(gs[0, 0])
+    # List the four estimator rows with their stored graph-ablation records.
+    rows = [("A XGB", ab["model_a"]["estimators"]["xgboost"]), ("A LR", ab["model_a"]["estimators"]["logistic"]),
+            # Add the two Model B estimator rows after the two Model A rows.
+            ("B LR", ab["model_b"]["estimators"]["logistic"]), ("B XGB", ab["model_b"]["estimators"]["xgboost"])]
+    # Place the four estimator groups at integer x positions with paired bar width.
+    xs = np.arange(len(rows)); bw = 0.38
+    # Read the stored full and ablated PR-AUC values for each estimator.
+    full = [r["full"]["pr_auc"] for _, r in rows]; abl = [r["ablated"]["pr_auc"] for _, r in rows]
+    # Draw full-model PR-AUC bars on the left of each pair.
+    ax.bar(xs - bw / 2, full, bw, color=BLUE, label="full")
+    # Draw graph-ablated PR-AUC bars on the right of each pair.
+    ax.bar(xs + bw / 2, abl, bw, color=VERM, label="no graph")
+    # Annotate each pair of bars with its stored value to two decimals.
+    for i in range(len(rows)):
+        # Label the full bar above its top.
+        ax.text(i - bw / 2, full[i] + 0.01, f"{full[i]:.2f}", ha="center", fontsize=6.0)
+        # Label the ablated bar above its top.
+        ax.text(i + bw / 2, abl[i] + 0.01, f"{abl[i]:.2f}", ha="center", fontsize=6.0)
+    # Append each stored rule verdict as a check or cross under the estimator name.
+    labels = [n + "\n" + ("\u2713" if r["rule"] == "graph supported" else "\u2717") for n, r in rows]
+    # Use the four labelled estimator groups as x ticks.
+    ax.set_xticks(xs); ax.set_xticklabels(labels, fontsize=6.6)
+    # Label the y axis with the stored validation PR-AUC metric.
+    ax.set_ylabel("validation PR-AUC"); ax.set_ylim(0, 0.66)
+    # Title the ablation panel.
+    ax.set_title("(a) Graph-feature ablation", fontsize=7.6, loc="left")
+    # Add the full/no-graph legend in the upper right.
+    ax.legend(fontsize=6.5, frameon=False, loc="upper right", handlelength=1)
+    # Map SHAP feature categories to the shared palette.
+    colors = {"graph": GREEN, "time": ORANGE, "other": GREY}
+    # Define compact display labels for the stored SHAP feature names.
+    short = {"recipient_in_degree_total": "rcp in-degree total", "recipient_age_steps": "rcp age", "recipient_in_degree_24h": "rcp in-degree 24h",
+             # Add compact labels for sender 6-step and 168-step distinct-recipient features.
+             "sender_distinct_recipients_6": "sender distinct rcp 6", "sender_distinct_recipients_168": "sender distinct rcp 168",
+             # Add compact labels for sender amount-window and same-step count features.
+             "sender_amount_sum_168": "sender amount sum 168", "sender_tx_count_this_step": "sender tx this step",
+             # Add compact labels for sender history, off-hours, and new-recipient features.
+             "sender_prior_count": "sender prior count", "off_hours_surprisal": "off-hours surprisal", "new_recipient_flag": "new recipient"}
+    # Import Patch locally for the shared category legend.
+    from matplotlib.patches import Patch
+    # Draw the two SHAP panels for Models A and B.
+    for k, (key, title) in enumerate([("model_a", "(b) Model A, top-8 SHAP"), ("model_b", "(c) Model B, top-8 SHAP")]):
+        # Add the SHAP panel for this model.
+        a2 = fig.add_subplot(gs[0, k + 1])
+        # Select the stored top eight features in reverse order for bottom-up barh drawing.
+        top = sh[key]["top15_features"][:8][::-1]
+        # Read stored mean absolute SHAP values and feature names.
+        vals = [t["mean_abs_shap"] for t in top]; names = [t["feature"] for t in top]
+        # Draw horizontal SHAP bars coloured by stored feature category.
+        a2.barh(range(len(top)), vals, color=[colors[shap_cat(n)] for n in names], height=0.7)
+        # Place compact feature names as y ticks.
+        a2.set_yticks(range(len(top))); a2.set_yticklabels([short.get(n, n.replace("_", " ")) for n in names], fontsize=6.0)
+        # Label the x axis with the stored log-odds SHAP scale.
+        a2.set_xlabel("mean |SHAP| (log-odds)", fontsize=6.8)
+        # Title this SHAP panel with the top-8 count.
+        a2.set_title(title, fontsize=7.6, loc="left")
+        # Keep the panel loop body explicit with a no-op continuation marker.
+        pass
+    # Add one shared legend for the SHAP feature categories beneath the panels.
+    fig.legend(handles=[Patch(color=GREEN, label="recipient-graph"), Patch(color=ORANGE, label="time"), Patch(color=GREY, label="other")],
+               # Anchor the revised category legend at lower centre without a frame.
+               loc="lower center", ncol=3, fontsize=6.5, frameon=False, handlelength=1, bbox_to_anchor=(0.72, -0.07))
+    # Save the revised P3 ablation/SHAP figure at 200 dpi.
+    fig.savefig(OUT / "figP3_ablation_shap.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
+    # Close the figure to release memory after writing.
+    plt.close(fig)
 
-
-# Allow direct execution with the documented command.
+# Generate the four PNGs when this script is executed directly.
 if __name__ == "__main__":
-    # Generate the four paper figures into the default docs/figures directory.
-    written_paths = write_paper_figures()
-    # Print each written path so command-line runs show concrete outputs.
-    for written_path in written_paths:
-        # Print one generated figure path per line.
-        print(written_path)
+    # Ensure the repository docs/figures output directory exists before saving figures.
+    OUT.mkdir(exist_ok=True)
+    # Draw the four paper figures in P1-to-P4 order.
+    fig_framework(); fig_temporal(); fig_ablation_shap()
+    # Run the P4 recount and print the returned grid and denominator to stdout.
+    print(fig_audit_sens())
