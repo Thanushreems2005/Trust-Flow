@@ -1,6 +1,6 @@
 # Purpose: Define the failing-first contract for the A37b/P5 paper-figure generator and its five figures read from stored docs JSON aggregates.
 # Inputs: Read-only repository files under docs/*.json and temporary output directories created per test; no data/ or models/ files are read.
-# Outputs: Unittest pass/fail results covering output files, 200 dpi and print width, exact P3 ablation/SHAP bars, P4 recount, P5 confusion/GraphSAGE values, and raw-ID absence.
+# Outputs: Unittest pass/fail results covering output files, 200 dpi and print width, exact P3 ablation/SHAP/GraphSAGE bars, P4 recount, P5 three-panel confusion counts, and raw-ID absence.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_make_paper_figures -v
 # Used by: The A37b paper-figure migration and the repository test suite.
 
@@ -92,7 +92,7 @@ def _png_metadata(path):
     return width, height, dpi_x, dpi_y
 
 
-# Generate all four figures into a temporary directory while restoring module output state.
+# Generate all five figures into a temporary directory while restoring module output state.
 def _write_all_to_temp(directory):
     # Remember the module output directory so the test restores global state afterwards.
     previous_out = paper_figs.OUT
@@ -112,7 +112,7 @@ def _write_all_to_temp(directory):
         return original_savefig(fig_self, fname, *args, **kwargs)
     # Run every figure function under a try/finally so state is restored even on failure.
     try:
-        # Patch savefig while generating all four figures.
+        # Patch savefig while generating all five figures.
         with patch.object(Figure, "savefig", recording_savefig):
             # Generate the P1 framework figure.
             paper_figs.fig_framework()
@@ -132,7 +132,7 @@ def _write_all_to_temp(directory):
     return Path(directory), saved_fig_widths, sensitivity_grid, sensitivity_total, p5_values
 
 
-# Cover the four A37b paper figures and their JSON traceability contracts.
+# Cover the five A37b/P5 paper figures and their JSON traceability contracts.
 class MakePaperFiguresTests(unittest.TestCase):
     # Verify the generator resolves docs inputs and docs/figures outputs inside the repository.
     def test_default_paths_point_to_repo_docs_and_figures(self):
@@ -141,7 +141,7 @@ class MakePaperFiguresTests(unittest.TestCase):
         # Require OUT to resolve to <repo>/docs/figures rather than scripts/figures.
         self.assertEqual(Path(paper_figs.OUT).resolve(), (REPO_ROOT / "docs" / "figures").resolve())
 
-    # Verify all four named PNGs exist, are non-empty, are 200 dpi, and have width 3.4-7.0 inches.
+    # Verify all five named PNGs exist, are non-empty, are 200 dpi, and have width 3.4-7.0 inches.
     def test_outputs_exist_200_dpi_and_print_width(self):
         # Create a disposable directory for this generation check.
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -178,7 +178,7 @@ class MakePaperFiguresTests(unittest.TestCase):
                 # Require the figure canvas width to be at most 7.0 inches.
                 self.assertLessEqual(width_in, 7.0, f"{path} width {width_in:.3f} in")
 
-    # Verify P3 full/ablated bars and top-8 SHAP bars equal stored JSON values exactly.
+    # Verify P3 full/ablated/GraphSAGE bars and top-8 SHAP bars equal stored JSON values exactly.
     def test_p3_bar_values_equal_json(self):
         # Resolve the stored graph-ablation JSON source for P3.
         ablation_path = REPO_ROOT / "docs" / "graph-ablation-raw.json"
@@ -188,8 +188,14 @@ class MakePaperFiguresTests(unittest.TestCase):
         shap_path = REPO_ROOT / "docs" / "shap-results-raw.json"
         # Parse the stored SHAP JSON independently.
         shap_raw = json.loads(shap_path.read_text(encoding="utf-8"))
+        # Resolve the stored GraphSAGE JSON source for the fifth P3 group.
+        graphsage_path = REPO_ROOT / "docs" / "graphsage-raw.json"
+        # Parse the stored GraphSAGE JSON independently.
+        graphsage_raw = json.loads(graphsage_path.read_text(encoding="utf-8"))
         # Record vertical bar heights passed to Axes.bar.
         bar_values = []
+        # Record keyword styling arguments passed to Axes.bar for each vertical bar call.
+        bar_kwargs = []
         # Record horizontal bar widths passed to Axes.barh.
         barh_values = []
         # Keep references to the original bar method so drawing still occurs.
@@ -210,6 +216,8 @@ class MakePaperFiguresTests(unittest.TestCase):
             if recorded_heights is not None:
                 # Append the captured heights for exact JSON equality checks.
                 bar_values.append(recorded_heights)
+                # Store the keyword styling for colour and label checks on the GraphSAGE bars.
+                bar_kwargs.append(kwargs)
             # Draw the bars normally with the original method.
             return original_bar(ax_self, x, height, *args, **kwargs)
         # Wrap Axes.barh to capture the exact width list before delegating.
@@ -258,12 +266,26 @@ class MakePaperFiguresTests(unittest.TestCase):
             for model_key, estimator_key in estimator_specs
         # Close the expected ablated PR-AUC comprehension.
         ]
-        # Require exactly two vertical bar calls: full bars then ablated bars.
-        self.assertEqual(len(bar_values), 2)
+        # Build the exact expected blue GraphSAGE bar height list from stored JSON.
+        expected_sage_full = [graphsage_raw["results"]["b_27_full"]["metrics"]["pr_auc"]]
+        # Build the exact expected green GraphSAGE bar height list from stored JSON.
+        expected_sage_embed = [graphsage_raw["results"]["c_53_with_graphsage_embeddings"]["metrics"]["pr_auc"]]
+        # Require four vertical bar calls: full, ablated, blue GraphSAGE, then green GraphSAGE bars.
+        self.assertEqual(len(bar_values), 4)
         # Require the full PR-AUC bars to equal all four stored full values exactly.
         self.assertEqual(bar_values[0], expected_full)
         # Require the ablated PR-AUC bars to equal all four stored ablated values exactly.
         self.assertEqual(bar_values[1], expected_ablated)
+        # Require the fifth-group blue bar to equal the stored b_27_full PR-AUC exactly.
+        self.assertEqual(bar_values[2], expected_sage_full)
+        # Require the fifth-group green bar to equal the stored GraphSAGE-embedding PR-AUC exactly.
+        self.assertEqual(bar_values[3], expected_sage_embed)
+        # Require the fifth-group blue bar to use the shared blue colour.
+        self.assertEqual(bar_kwargs[2].get("color"), paper_figs.BLUE)
+        # Require the fifth-group green bar to use the shared green colour.
+        self.assertEqual(bar_kwargs[3].get("color"), paper_figs.GREEN)
+        # Require the green GraphSAGE bar to carry the specified legend label.
+        self.assertEqual(bar_kwargs[3].get("label"), "+ GraphSAGE")
         # Require exactly two horizontal SHAP bar calls: Model A then Model B.
         self.assertEqual(len(barh_values), 2)
         # Compare each model's top-8 SHAP bar widths with stored top-8 values in plotted order.
@@ -340,16 +362,34 @@ class MakePaperFiguresTests(unittest.TestCase):
         # Require the pre-specified (0.10, 2.0) cell to be 5 passing of 15.
         self.assertEqual(grid[1][1], 5)
 
-    # Verify P5 confusion counts and GraphSAGE PR-AUC bars equal stored JSON values.
-    def test_p5_confusion_counts_and_graphsage_bars_equal_json(self):
+    # Verify P5 has exactly three confusion panels whose counts equal stored JSON values.
+    def test_p5_confusion_panels_equal_json(self):
         # Resolve the stored complete-metrics JSON source for P5 confusion panels.
         complete_path = REPO_ROOT / "docs" / "complete-metrics-raw.json"
         # Parse the stored complete-metrics JSON independently.
         complete_raw = json.loads(complete_path.read_text(encoding="utf-8"))
-        # Resolve the stored GraphSAGE JSON source for the P5 validation bars.
-        graphsage_path = REPO_ROOT / "docs" / "graphsage-raw.json"
-        # Parse the stored GraphSAGE JSON independently.
-        graphsage_raw = json.loads(graphsage_path.read_text(encoding="utf-8"))
+        # Record every axes added to the P5 figure so the panel count can be checked exactly.
+        added_axes = []
+        # Keep the original add_subplot method so drawing still occurs.
+        original_add_subplot = Figure.add_subplot
+        # Wrap Figure.add_subplot to count how many P5 panels are created.
+        def recording_add_subplot(fig_self, *args, **kwargs):
+            # Create the axes normally through the original method.
+            created_axes = original_add_subplot(fig_self, *args, **kwargs)
+            # Append each created axes so the test can require exactly three panels.
+            added_axes.append(created_axes)
+            # Return the created axes to the production figure code.
+            return created_axes
+        # Record any bar calls so the deleted GraphSAGE panel cannot remain hidden in P5.
+        p5_bar_calls = []
+        # Keep the original bar method so drawing still occurs if any bar is drawn.
+        original_bar = Axes.bar
+        # Wrap Axes.bar to detect any remaining GraphSAGE validation bars.
+        def recording_p5_bar(ax_self, *args, **kwargs):
+            # Store the keyword arguments for this bar call as evidence of a remaining bar panel.
+            p5_bar_calls.append(kwargs)
+            # Delegate any bar drawing to the original method.
+            return original_bar(ax_self, *args, **kwargs)
         # Create a disposable directory for the P5 generation check.
         with tempfile.TemporaryDirectory() as temp_dir:
             # Remember the module output directory before redirecting it.
@@ -360,8 +400,10 @@ class MakePaperFiguresTests(unittest.TestCase):
             paper_figs.OUT.mkdir(parents=True, exist_ok=True)
             # Run P5 and restore the module output directory afterwards.
             try:
-                # Generate P5 and retain its returned plotted values.
-                p5_values = paper_figs.fig_confusion_graphsage()
+                # Patch axes creation and bar drawing while generating P5.
+                with patch.object(Figure, "add_subplot", recording_add_subplot), patch.object(Axes, "bar", recording_p5_bar):
+                    # Generate P5 and retain its returned plotted values.
+                    p5_values = paper_figs.fig_confusion_graphsage()
             # Restore module state even when generation fails.
             finally:
                 # Put the original output directory back.
@@ -378,6 +420,14 @@ class MakePaperFiguresTests(unittest.TestCase):
             ("(c) IEEE-CIS LR", "ieee_cis_primary", "logistic"),
         # Finish the ordered P5 confusion-panel tuple.
         )
+        # Require exactly three axes to be added for panels (a)-(c).
+        self.assertEqual(len(added_axes), 3)
+        # Require no bars to be drawn now that panel (d) is deleted.
+        self.assertEqual(p5_bar_calls, [])
+        # Require the returned dictionary to contain only confusion counts.
+        self.assertEqual(set(p5_values), {"confusion_counts"})
+        # Require exactly three confusion-count entries matching the three panel titles.
+        self.assertEqual(set(p5_values["confusion_counts"]), {title for title, _dataset, _estimator in panel_specs})
         # Check every confusion panel against its stored tp/fp/fn/tn counts.
         for panel_title, dataset_key, estimator_key in panel_specs:
             # Read the stored complete-metrics record for this panel.
@@ -396,12 +446,6 @@ class MakePaperFiguresTests(unittest.TestCase):
             }
             # Require the returned drawn counts to equal stored counts exactly.
             self.assertEqual(p5_values["confusion_counts"][panel_title], expected_counts)
-        # List the GraphSAGE bar keys in the exact plotted order.
-        bar_keys = ("a_21_non_graph", "b_27_full", "c_53_with_graphsage_embeddings")
-        # Build the exact expected bar-height mapping from stored GraphSAGE PR-AUC values.
-        expected_bars = {key: graphsage_raw["results"][key]["metrics"]["pr_auc"] for key in bar_keys}
-        # Require the returned plotted bar heights to equal stored PR-AUC values exactly.
-        self.assertEqual(p5_values["graphsage_pr_auc"], expected_bars)
 
     # Verify generated PNG bytes contain no raw account identifiers.
     def test_outputs_contain_no_raw_ids(self):

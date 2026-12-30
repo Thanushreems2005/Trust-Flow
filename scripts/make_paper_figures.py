@@ -1,4 +1,4 @@
-# Purpose: Build the five A37b/P5 paper figures (framework, temporal graph, ablation+SHAP, audit sensitivity, confusion matrices + GraphSAGE) from stored aggregate docs/*.json files.
+# Purpose: Build the five A37b/P5 paper figures (framework, temporal graph, ablation+SHAP+GraphSAGE bars, audit sensitivity, confusion matrices) from stored aggregate docs/*.json files.
 # Inputs: <repo>/docs/graph-ablation-raw.json, <repo>/docs/shap-results-raw.json, <repo>/docs/trust-audit-v2-raw.json, <repo>/docs/complete-metrics-raw.json, and <repo>/docs/graphsage-raw.json (aggregates only).
 # Outputs: <repo>/docs/figures/figP1_framework.png, figP2_temporal_graph.png, figP3_ablation_shap.png, figP4_audit_sensitivity.png, and figP5_confusion_graphsage.png (200 dpi).
 # How to run: .venv\Scripts\python.exe scripts\make_paper_figures.py
@@ -422,42 +422,58 @@ def fig_temporal():
 def fig_ablation_shap():
     # Load the stored graph-ablation results mapping.
     ab = load("graph-ablation-raw.json")["results"]
+    # Load the stored GraphSAGE validation results mapping for the fifth ablation group.
+    sage = load("graphsage-raw.json")["results"]
     # Load the stored per-model SHAP results mapping.
     sh = load("shap-results-raw.json")["models"]
     # Create the revised 7.0 x 2.9 inch three-panel P3 figure.
     fig = plt.figure(figsize=(7.0, 2.9))
-    # Arrange three side-by-side panels with wide spacing for model labels.
-    gs = fig.add_gridspec(1, 3, width_ratios=[1.15, 1, 1], wspace=1.05)
+    # Arrange three side-by-side panels with the wider ablation panel and required spacing.
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.7, 1, 1], wspace=1.0)
     # Add the left graph-ablation axis.
     ax = fig.add_subplot(gs[0, 0])
     # List the four estimator rows with their stored graph-ablation records.
     rows = [("A XGB", ab["model_a"]["estimators"]["xgboost"]), ("A LR", ab["model_a"]["estimators"]["logistic"]),
             # Add the two Model B estimator rows after the two Model A rows.
             ("B LR", ab["model_b"]["estimators"]["logistic"]), ("B XGB", ab["model_b"]["estimators"]["xgboost"])]
-    # Place the four estimator groups at integer x positions with paired bar width.
-    xs = np.arange(len(rows)); bw = 0.38
+    # Place five groups at integer x positions: four estimators plus the GraphSAGE group.
+    xs = np.arange(len(rows) + 1); bw = 0.38
     # Read the stored full and ablated PR-AUC values for each estimator.
     full = [r["full"]["pr_auc"] for _, r in rows]; abl = [r["ablated"]["pr_auc"] for _, r in rows]
-    # Draw full-model PR-AUC bars on the left of each pair.
-    ax.bar(xs - bw / 2, full, bw, color=BLUE, label="full")
-    # Draw graph-ablated PR-AUC bars on the right of each pair.
-    ax.bar(xs + bw / 2, abl, bw, color=VERM, label="no graph")
-    # Annotate each pair of bars with its stored value to two decimals.
+    # Read the stored PR-AUC values for the 27-feature full model and 53-feature GraphSAGE model.
+    sage_full = sage["b_27_full"]["metrics"]["pr_auc"]
+    # Read the stored PR-AUC value for the GraphSAGE embedding model.
+    sage_embed = sage["c_53_with_graphsage_embeddings"]["metrics"]["pr_auc"]
+    # Draw full-model PR-AUC bars on the left of each of the four estimator pairs.
+    ax.bar(xs[:-1] - bw / 2, full, bw, color=BLUE, label="full")
+    # Draw graph-ablated PR-AUC bars on the right of each of the four estimator pairs.
+    ax.bar(xs[:-1] + bw / 2, abl, bw, color=VERM, label="no graph")
+    # Draw the fifth-group blue bar for the stored 27-feature GraphSAGE-validation model.
+    ax.bar([xs[-1] - bw / 2], [sage_full], bw, color=BLUE)
+    # Draw the fifth-group green bar for the stored GraphSAGE embedding model with its legend label.
+    ax.bar([xs[-1] + bw / 2], [sage_embed], bw, color=GREEN, label="+ GraphSAGE")
+    # Annotate each pair of estimator bars with its stored value to two decimals.
     for i in range(len(rows)):
         # Label the full bar above its top.
         ax.text(i - bw / 2, full[i] + 0.01, f"{full[i]:.2f}", ha="center", fontsize=6.0)
         # Label the ablated bar above its top.
         ax.text(i + bw / 2, abl[i] + 0.01, f"{abl[i]:.2f}", ha="center", fontsize=6.0)
+    # Label the fifth-group blue GraphSAGE-validation bar above its top to two decimals.
+    ax.text(xs[-1] - bw / 2, sage_full + 0.01, f"{sage_full:.2f}", ha="center", fontsize=6.0)
+    # Label the fifth-group green GraphSAGE-embedding bar above its top to two decimals.
+    ax.text(xs[-1] + bw / 2, sage_embed + 0.01, f"{sage_embed:.2f}", ha="center", fontsize=6.0)
     # Append each stored rule verdict as a check or cross under the estimator name.
     labels = [n + "\n" + ("\u2713" if r["rule"] == "graph supported" else "\u2717") for n, r in rows]
-    # Use the four labelled estimator groups as x ticks.
-    ax.set_xticks(xs); ax.set_xticklabels(labels, fontsize=6.6)
-    # Label the y axis with the stored validation PR-AUC metric.
-    ax.set_ylabel("validation PR-AUC"); ax.set_ylim(0, 0.66)
+    # Add the specified fifth group label for the GraphSAGE comparison pair.
+    labels.append("A XGB\n+SAGE")
+    # Use the five labelled groups as x ticks with the required compact font size.
+    ax.set_xticks(xs); ax.set_xticklabels(labels, fontsize=5.9)
+    # Label the y axis with the stored validation PR-AUC metric and extend to the required limit.
+    ax.set_ylabel("validation PR-AUC"); ax.set_ylim(0, 0.78)
     # Title the ablation panel.
     ax.set_title("(a) Graph-feature ablation", fontsize=7.6, loc="left")
-    # Add the full/no-graph legend in the upper right.
-    ax.legend(fontsize=6.5, frameon=False, loc="upper right", handlelength=1)
+    # Add the three-entry full/no-graph/GraphSAGE legend at upper centre with compact styling.
+    ax.legend(loc="upper center", ncol=3, fontsize=6.0, frameon=False, handlelength=1)
     # Map SHAP feature categories to the shared palette.
     colors = {"graph": GREEN, "time": ORANGE, "other": GREY}
     # Define compact display labels for the stored SHAP feature names.
@@ -497,13 +513,11 @@ def fig_ablation_shap():
     # Close the figure to release memory after writing.
     plt.close(fig)
 
-# ---------- P5: confusion matrices and GraphSAGE validation ----------
-# Draw the P5 confusion matrices and GraphSAGE validation PR-AUC bar panel from stored JSON aggregates.
+# ---------- P5: confusion matrices ----------
+# Draw the P5 three-panel confusion matrices from stored JSON aggregates.
 def fig_confusion_graphsage():
     # Load stored complete-metrics aggregates for the three final-model confusion matrices.
     cm = load("complete-metrics-raw.json")
-    # Load stored GraphSAGE validation and bootstrap aggregates for the bar panel.
-    gs_raw = load("graphsage-raw.json")
     # Define the three confusion panels with their titles and stored metrics records.
     panels = (
         # Panel (a) shows Model A XGBoost confusion counts.
@@ -514,10 +528,10 @@ def fig_confusion_graphsage():
         ("(c) IEEE-CIS LR", cm["ieee_cis_primary"]["logistic"]),
     # Finish the ordered confusion-panel tuple.
     )
-    # Create the 7.0-inch P5 figure canvas with the specified short paper height.
-    fig = plt.figure(figsize=(7.0, 2.35))
-    # Lay out three equal confusion panels and one wider GraphSAGE bar panel.
-    gs = fig.add_gridspec(1, 4, width_ratios=[1, 1, 1, 1.15], wspace=0.55)
+    # Create the 7.0 x 2.0 inch P5 figure canvas as specified.
+    fig = plt.figure(figsize=(7.0, 2.0))
+    # Lay out the three equal confusion panels with the required one-row spacing.
+    gs = fig.add_gridspec(1, 3, wspace=0.35)
     # Track returned confusion counts by panel title for tests and callers.
     confusion_counts = {}
     # Draw each confusion matrix panel in left-to-right order.
@@ -564,46 +578,14 @@ def fig_confusion_graphsage():
         ax.tick_params(length=0)
         # Return the plotted counts for this panel keyed by its exact title.
         confusion_counts[title] = {"tn": tn, "fp": fp, "fn": fn, "tp": tp}
-    # Add the GraphSAGE validation bar panel in the fourth grid column.
-    ax = fig.add_subplot(gs[0, 3])
-    # List the three GraphSAGE feature-set keys in the required plotted order.
-    keys = ("a_21_non_graph", "b_27_full", "c_53_with_graphsage_embeddings")
-    # Read validation PR-AUC bar heights from the stored GraphSAGE results.
-    vals = [float(gs_raw["results"][k]["metrics"]["pr_auc"]) for k in keys]
-    # Read low bootstrap confidence bounds for asymmetric error bars.
-    lows = [float(gs_raw["bootstrap"]["feature_pr_auc"][k]["ci_low"]) for k in keys]
-    # Read high bootstrap confidence bounds for asymmetric error bars.
-    highs = [float(gs_raw["bootstrap"]["feature_pr_auc"][k]["ci_high"]) for k in keys]
-    # Compute lower error-bar lengths from each PR-AUC value to its low confidence bound.
-    lower = [v - lo for v, lo in zip(vals, lows)]
-    # Compute upper error-bar lengths from each PR-AUC value to its high confidence bound.
-    upper = [hi - v for v, hi in zip(vals, highs)]
-    # Place the three bars at integer x positions.
-    xs = np.arange(len(keys))
-    # Draw the validation PR-AUC bars with stored colours, width, and asymmetric error bars.
-    ax.bar(xs, vals, width=0.62, color=[GREY, BLUE, GREEN], yerr=[lower, upper], capsize=2, error_kw={"lw": 0.7})
-    # Label each bar with its stored PR-AUC value to three decimals.
-    for x, v, hi in zip(xs, vals, highs):
-        # Place the compact value label at the stored high confidence bound plus the required offset.
-        ax.text(x, hi + 0.012, f"{v:.3f}", ha="center", va="bottom", fontsize=6.4)
-    # Label the three GraphSAGE feature-set bars with compact two-line captions.
-    ax.set_xticks(xs); ax.set_xticklabels(["21\nnone", "27\ngraph", "53\n+SAGE"], fontsize=6.0)
-    # Label the y axis with the validation PR-AUC metric at 6.8 pt.
-    ax.set_ylabel("validation PR-AUC", fontsize=6.8)
-    # Set the y-axis range to 0..0.66 as required for the paper panel.
-    ax.set_ylim(0, 0.66)
-    # Title the GraphSAGE bar panel at the left edge at 7.2 pt.
-    ax.set_title("(d) GraphSAGE", fontsize=7.2, loc="left")
     # Save the P5 figure at 200 dpi to the repository figure directory with tight padding.
     fig.savefig(OUT / "figP5_confusion_graphsage.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
     # Close the figure to release memory after writing.
     plt.close(fig)
-    # Return the plotted confusion counts and GraphSAGE bar heights for test verification.
+    # Return the plotted confusion counts for test verification.
     return {
         # Map each confusion-panel title to its plotted tp/fp/fn/tn counts.
         "confusion_counts": confusion_counts,
-        # Map each GraphSAGE feature-set key to its plotted PR-AUC bar height.
-        "graphsage_pr_auc": {k: v for k, v in zip(keys, vals)},
     # Finish the returned P5 plotted-values dictionary.
     }
 
@@ -615,5 +597,5 @@ if __name__ == "__main__":
     fig_framework(); fig_temporal(); fig_ablation_shap()
     # Run the P4 recount and print the returned grid and denominator to stdout.
     print(fig_audit_sens())
-    # Generate the P5 confusion and GraphSAGE figure after P4 and print its returned values.
+    # Generate the P5 three-panel confusion figure after P4 and print its returned values.
     print(fig_confusion_graphsage())
