@@ -1,6 +1,6 @@
-# Purpose: Define the failing-first contract for A38 PR/ROC curve generation from stored test-window scores and frozen operating points.
+# Purpose: Define the failing-first contract for A38 PR curve figure generation and PR/ROC aggregate JSON from stored test-window scores and frozen operating points.
 # Inputs: Read-only models test-score NPZ archives, docs/complete-metrics-raw.json, and temporary output directories; no models/ or data/ files are written.
-# Outputs: Unittest pass/fail results covering stored AP/AUC agreement, bounded JSON lists, one-shot overwrite refusal, and forced figure output.
+# Outputs: Unittest pass/fail results covering stored AP/AUC agreement, bounded JSON lists, one-shot overwrite refusal, forced PR-figure output, and new/old P6 filename state.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_make_pr_curves -v
 # Used by: The prcurves-v1 figure-generation task and the repository test suite.
 
@@ -178,14 +178,25 @@ class MakePrCurvesTests(unittest.TestCase):
     def test_default_output_paths_are_repo_docs(self):
         # Require the default JSON output to be docs/pr-curves-raw.json.
         self.assertEqual(Path(DEFAULT_OUTPUT_JSON).resolve(), (REPO_ROOT / "docs" / "pr-curves-raw.json").resolve())
-        # Require the default figure output to be docs/figures/figP6_pr_roc_curves.png.
+        # Require the default figure output to be docs/figures/figP6_pr_curves.png.
         self.assertEqual(
             # Resolve the generator's default figure path.
             Path(DEFAULT_OUTPUT_FIGURE).resolve(),
             # Build the expected repository figure path.
-            (REPO_ROOT / "docs" / "figures" / "figP6_pr_roc_curves.png").resolve(),
+            (REPO_ROOT / "docs" / "figures" / "figP6_pr_curves.png").resolve(),
         # Finish the figure-path equality assertion.
         )
+
+    # Verify the new P6 PR-only figure exists in the repository and the old ROC filename is removed.
+    def test_new_p6_figure_exists_and_old_filename_removed(self):
+        # Build the repository path for the new PR-only P6 figure.
+        new_figure = REPO_ROOT / "docs" / "figures" / "figP6_pr_curves.png"
+        # Build the repository path for the retired PR/ROC P6 figure.
+        old_figure = REPO_ROOT / "docs" / "figures" / "figP6_pr_roc_curves.png"
+        # Require the new PR-only figure to exist on disk.
+        self.assertTrue(new_figure.is_file())
+        # Require the retired PR/ROC figure filename to be absent from the repository.
+        self.assertFalse(old_figure.exists())
 
     # Verify average precision from stored scores equals stored pr_auc for every model/estimator.
     def test_average_precision_from_scores_matches_stored(self):
@@ -275,7 +286,7 @@ class MakePrCurvesTests(unittest.TestCase):
             # Resolve the temporary JSON output path.
             output_json = Path(temp_dir) / "pr-curves-raw.json"
             # Resolve the temporary figure output path.
-            output_figure = Path(temp_dir) / "figP6_pr_roc_curves.png"
+            output_figure = Path(temp_dir) / "figP6_pr_curves.png"
             # Write a sentinel JSON payload that must remain untouched.
             sentinel = b"existing-json-sentinel"
             # Create the existing JSON output before running the script.
@@ -305,7 +316,7 @@ class MakePrCurvesTests(unittest.TestCase):
             # Resolve the temporary JSON output path.
             output_json = Path(temp_dir) / "pr-curves-raw.json"
             # Resolve the temporary figure output path.
-            output_figure = Path(temp_dir) / "figP6_pr_roc_curves.png"
+            output_figure = Path(temp_dir) / "figP6_pr_curves.png"
             # Write a sentinel PNG payload that must remain untouched.
             sentinel = b"existing-png-sentinel"
             # Create the existing figure output before running the script.
@@ -338,7 +349,7 @@ class MakePrCurvesTests(unittest.TestCase):
             # Resolve the temporary JSON output path.
             output_json = Path(temp_dir) / "pr-curves-raw.json"
             # Resolve the temporary figure output path.
-            output_figure = Path(temp_dir) / "figP6_pr_roc_curves.png"
+            output_figure = Path(temp_dir) / "figP6_pr_curves.png"
             # Pre-create sentinel files to prove --force overwrites both outputs.
             output_json.write_bytes(b"old-json")
             # Pre-create the figure sentinel as well.
