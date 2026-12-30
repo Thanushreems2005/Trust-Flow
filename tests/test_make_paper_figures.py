@@ -1,6 +1,6 @@
-# Purpose: Define the failing-first contract for the A37b paper-figure generator and its four figures read from stored docs JSON aggregates.
+# Purpose: Define the failing-first contract for the A37b/P5 paper-figure generator and its five figures read from stored docs JSON aggregates.
 # Inputs: Read-only repository files under docs/*.json and temporary output directories created per test; no data/ or models/ files are read.
-# Outputs: Unittest pass/fail results covering output files, 200 dpi and print width, exact P3 ablation/SHAP bars, P4 recount, and raw-ID absence.
+# Outputs: Unittest pass/fail results covering output files, 200 dpi and print width, exact P3 ablation/SHAP bars, P4 recount, P5 confusion/GraphSAGE values, and raw-ID absence.
 # How to run: .venv\Scripts\python.exe -m unittest tests.test_make_paper_figures -v
 # Used by: The A37b paper-figure migration and the repository test suite.
 
@@ -37,7 +37,7 @@ from matplotlib.figure import Figure
 # Resolve the repository root from this test file for explicit path assertions.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# List the exact four PNG filenames required for the paper figures.
+# List the exact five PNG filenames required for the paper figures.
 EXPECTED_FILENAMES = [
     # P1 framework figure filename.
     "figP1_framework.png",
@@ -47,6 +47,9 @@ EXPECTED_FILENAMES = [
     "figP3_ablation_shap.png",
     # P4 post-hoc audit-sensitivity figure filename.
     "figP4_audit_sensitivity.png",
+    # P5 confusion-matrix and GraphSAGE validation figure filename.
+    "figP5_confusion_graphsage.png",
+# Close the expected output filename list.
 ]
 
 # Match Elliptic-style raw account IDs with either C or M prefixes and at least six digits.
@@ -119,12 +122,14 @@ def _write_all_to_temp(directory):
             paper_figs.fig_ablation_shap()
             # Generate the P4 audit-sensitivity figure and retain its returned grid data.
             sensitivity_grid, sensitivity_total = paper_figs.fig_audit_sens()
+            # Generate the P5 confusion and GraphSAGE figure and retain its plotted values.
+            p5_values = paper_figs.fig_confusion_graphsage()
     # Restore the module output directory after figure generation finishes or fails.
     finally:
         # Put the original module output directory back for later tests.
         paper_figs.OUT = previous_out
-    # Return the temporary directory, recorded widths, and P4 recount values.
-    return Path(directory), saved_fig_widths, sensitivity_grid, sensitivity_total
+    # Return the temporary directory, recorded widths, P4 recount values, and P5 plotted values.
+    return Path(directory), saved_fig_widths, sensitivity_grid, sensitivity_total, p5_values
 
 
 # Cover the four A37b paper figures and their JSON traceability contracts.
@@ -140,8 +145,8 @@ class MakePaperFiguresTests(unittest.TestCase):
     def test_outputs_exist_200_dpi_and_print_width(self):
         # Create a disposable directory for this generation check.
         with tempfile.TemporaryDirectory() as temp_dir:
-            # Generate all four figures into the temporary directory.
-            output_dir, saved_fig_widths, _grid, _total = _write_all_to_temp(temp_dir)
+            # Generate all five figures into the temporary directory.
+            output_dir, saved_fig_widths, _grid, _total, _p5_values = _write_all_to_temp(temp_dir)
             # Check every required output filename.
             for filename in EXPECTED_FILENAMES:
                 # Resolve the expected output path.
@@ -241,13 +246,17 @@ class MakePaperFiguresTests(unittest.TestCase):
             ("model_b", "logistic"),
             # Model B XGBoost record.
             ("model_b", "xgboost"),
+        # Finish the ordered estimator-spec tuple.
         )
         # Build the exact expected full PR-AUC list from stored JSON values.
         expected_full = [results[model_key]["estimators"][estimator_key]["full"]["pr_auc"] for model_key, estimator_key in estimator_specs]
         # Build the exact expected ablated PR-AUC list from stored JSON values.
         expected_ablated = [
+            # Read each estimator's stored ablated PR-AUC value.
             results[model_key]["estimators"][estimator_key]["ablated"]["pr_auc"]
+            # Iterate in the same order as the plotted estimator bars.
             for model_key, estimator_key in estimator_specs
+        # Close the expected ablated PR-AUC comprehension.
         ]
         # Require exactly two vertical bar calls: full bars then ablated bars.
         self.assertEqual(len(bar_values), 2)
@@ -286,15 +295,23 @@ class MakePaperFiguresTests(unittest.TestCase):
             for upper in uppers:
                 # Count stored estimators that satisfy both documented limits.
                 expected_row.append(
+                    # Sum one per estimator passing both limits.
                     sum(
                         # Keep only rows with a non-null precision difference and non-null alert ratio.
                         1
+                        # Visit every stored Audit 2 estimator row.
                         for row in estimators.values()
+                        # Exclude rows with a null precision difference.
                         if row.get("precision_difference") is not None
+                        # Exclude rows with a null alert-rate ratio.
                         and row.get("alert_rate_ratio") is not None
+                        # Require the precision difference to be within the gap limit.
                         and row["precision_difference"] <= gap
+                        # Require the alert-rate ratio to sit within the documented interval.
                         and 0.5 <= row["alert_rate_ratio"] <= upper
+                    # Close the per-cell passing-count sum.
                     )
+                # Close the append call for this cell.
                 )
             # Append the completed grid row.
             expected_grid.append(expected_row)
@@ -323,12 +340,75 @@ class MakePaperFiguresTests(unittest.TestCase):
         # Require the pre-specified (0.10, 2.0) cell to be 5 passing of 15.
         self.assertEqual(grid[1][1], 5)
 
+    # Verify P5 confusion counts and GraphSAGE PR-AUC bars equal stored JSON values.
+    def test_p5_confusion_counts_and_graphsage_bars_equal_json(self):
+        # Resolve the stored complete-metrics JSON source for P5 confusion panels.
+        complete_path = REPO_ROOT / "docs" / "complete-metrics-raw.json"
+        # Parse the stored complete-metrics JSON independently.
+        complete_raw = json.loads(complete_path.read_text(encoding="utf-8"))
+        # Resolve the stored GraphSAGE JSON source for the P5 validation bars.
+        graphsage_path = REPO_ROOT / "docs" / "graphsage-raw.json"
+        # Parse the stored GraphSAGE JSON independently.
+        graphsage_raw = json.loads(graphsage_path.read_text(encoding="utf-8"))
+        # Create a disposable directory for the P5 generation check.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            # Remember the module output directory before redirecting it.
+            previous_out = paper_figs.OUT
+            # Redirect P5 output to the temporary directory.
+            paper_figs.OUT = Path(temp_dir)
+            # Ensure the temporary output directory exists before saving the figure.
+            paper_figs.OUT.mkdir(parents=True, exist_ok=True)
+            # Run P5 and restore the module output directory afterwards.
+            try:
+                # Generate P5 and retain its returned plotted values.
+                p5_values = paper_figs.fig_confusion_graphsage()
+            # Restore module state even when generation fails.
+            finally:
+                # Put the original output directory back.
+                paper_figs.OUT = previous_out
+            # Require the P5 function to return a dict for test verification.
+            self.assertIsInstance(p5_values, dict)
+        # List each P5 confusion-panel title with its stored dataset and estimator keys.
+        panel_specs = (
+            # Panel (a) uses Model A XGBoost.
+            ("(a) Model A XGB", "model_a", "xgboost"),
+            # Panel (b) uses Model B logistic regression.
+            ("(b) Model B LR", "model_b", "logistic"),
+            # Panel (c) uses IEEE-CIS logistic regression.
+            ("(c) IEEE-CIS LR", "ieee_cis_primary", "logistic"),
+        # Finish the ordered P5 confusion-panel tuple.
+        )
+        # Check every confusion panel against its stored tp/fp/fn/tn counts.
+        for panel_title, dataset_key, estimator_key in panel_specs:
+            # Read the stored complete-metrics record for this panel.
+            stored = complete_raw[dataset_key][estimator_key]
+            # Build the exact expected confusion-count mapping from stored values.
+            expected_counts = {
+                # Store the expected true-negative count.
+                "tn": int(stored["tn"]),
+                # Store the expected false-positive count.
+                "fp": int(stored["fp"]),
+                # Store the expected false-negative count.
+                "fn": int(stored["fn"]),
+                # Store the expected true-positive count.
+                "tp": int(stored["tp"]),
+            # Close the expected confusion-count dictionary.
+            }
+            # Require the returned drawn counts to equal stored counts exactly.
+            self.assertEqual(p5_values["confusion_counts"][panel_title], expected_counts)
+        # List the GraphSAGE bar keys in the exact plotted order.
+        bar_keys = ("a_21_non_graph", "b_27_full", "c_53_with_graphsage_embeddings")
+        # Build the exact expected bar-height mapping from stored GraphSAGE PR-AUC values.
+        expected_bars = {key: graphsage_raw["results"][key]["metrics"]["pr_auc"] for key in bar_keys}
+        # Require the returned plotted bar heights to equal stored PR-AUC values exactly.
+        self.assertEqual(p5_values["graphsage_pr_auc"], expected_bars)
+
     # Verify generated PNG bytes contain no raw account identifiers.
     def test_outputs_contain_no_raw_ids(self):
         # Create a disposable directory for the raw-ID scan.
         with tempfile.TemporaryDirectory() as temp_dir:
-            # Generate all four figures into the temporary directory.
-            output_dir, _saved_widths, _grid, _total = _write_all_to_temp(temp_dir)
+            # Generate all five figures into the temporary directory.
+            output_dir, _saved_widths, _grid, _total, _p5_values = _write_all_to_temp(temp_dir)
             # Scan every required figure for raw account-ID patterns.
             for filename in EXPECTED_FILENAMES:
                 # Read the generated PNG bytes for the raw-ID check.

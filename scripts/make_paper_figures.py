@@ -1,6 +1,6 @@
-# Purpose: Build the four A37b paper figures (framework, temporal graph, ablation+SHAP, audit sensitivity) from stored aggregate docs/*.json files.
-# Inputs: <repo>/docs/graph-ablation-raw.json, <repo>/docs/shap-results-raw.json, and <repo>/docs/trust-audit-v2-raw.json (aggregates only).
-# Outputs: <repo>/docs/figures/figP1_framework.png, figP2_temporal_graph.png, figP3_ablation_shap.png, figP4_audit_sensitivity.png (200 dpi).
+# Purpose: Build the five A37b/P5 paper figures (framework, temporal graph, ablation+SHAP, audit sensitivity, confusion matrices + GraphSAGE) from stored aggregate docs/*.json files.
+# Inputs: <repo>/docs/graph-ablation-raw.json, <repo>/docs/shap-results-raw.json, <repo>/docs/trust-audit-v2-raw.json, <repo>/docs/complete-metrics-raw.json, and <repo>/docs/graphsage-raw.json (aggregates only).
+# Outputs: <repo>/docs/figures/figP1_framework.png, figP2_temporal_graph.png, figP3_ablation_shap.png, figP4_audit_sensitivity.png, and figP5_confusion_graphsage.png (200 dpi).
 # How to run: .venv\Scripts\python.exe scripts\make_paper_figures.py
 # Used by: body.tex.
 
@@ -10,13 +10,13 @@ import json
 # Use pathlib to resolve repository-relative docs inputs and figure outputs.
 from pathlib import Path
 
-# Use matplotlib for headless PNG rendering of all four paper figures.
+# Use matplotlib for headless PNG rendering of all five paper figures.
 import matplotlib
 
 # Select the non-interactive Agg backend so rendering works in tests and CI without a display.
 matplotlib.use("Agg")
 
-# Use pyplot to create the four concrete paper figures.
+# Use pyplot to create the five concrete paper figures.
 import matplotlib.pyplot as plt
 
 # Use FancyBboxPatch, FancyArrowPatch, and Circle for schematic boxes and temporal-graph marks.
@@ -31,7 +31,7 @@ DOCS = Path(__file__).resolve().parent.parent / "docs"
 # Point figure outputs at <repo>/docs/figures so generated PNGs land beside the existing figures.
 OUT = Path(__file__).resolve().parent.parent / "docs" / "figures"
 
-# Use an Okabe-Ito colourblind-safe palette shared by all four paper figures.
+# Use an Okabe-Ito colourblind-safe palette shared by all five paper figures.
 BLUE, VERM, GREEN, ORANGE, SKY, GREY = "#0072B2", "#D55E00", "#009E73", "#E69F00", "#56B4E9", "#8c8c8c"
 
 # Set compact paper typography and remove top/right spines globally for consistent panel styling.
@@ -497,7 +497,117 @@ def fig_ablation_shap():
     # Close the figure to release memory after writing.
     plt.close(fig)
 
-# Generate the four PNGs when this script is executed directly.
+# ---------- P5: confusion matrices and GraphSAGE validation ----------
+# Draw the P5 confusion matrices and GraphSAGE validation PR-AUC bar panel from stored JSON aggregates.
+def fig_confusion_graphsage():
+    # Load stored complete-metrics aggregates for the three final-model confusion matrices.
+    cm = load("complete-metrics-raw.json")
+    # Load stored GraphSAGE validation and bootstrap aggregates for the bar panel.
+    gs_raw = load("graphsage-raw.json")
+    # Define the three confusion panels with their titles and stored metrics records.
+    panels = (
+        # Panel (a) shows Model A XGBoost confusion counts.
+        ("(a) Model A XGB", cm["model_a"]["xgboost"]),
+        # Panel (b) shows Model B logistic regression confusion counts.
+        ("(b) Model B LR", cm["model_b"]["logistic"]),
+        # Panel (c) shows IEEE-CIS logistic regression confusion counts.
+        ("(c) IEEE-CIS LR", cm["ieee_cis_primary"]["logistic"]),
+    # Finish the ordered confusion-panel tuple.
+    )
+    # Create the 7.0-inch P5 figure canvas with the specified short paper height.
+    fig = plt.figure(figsize=(7.0, 2.35))
+    # Lay out three equal confusion panels and one wider GraphSAGE bar panel.
+    gs = fig.add_gridspec(1, 4, width_ratios=[1, 1, 1, 1.15], wspace=0.55)
+    # Track returned confusion counts by panel title for tests and callers.
+    confusion_counts = {}
+    # Draw each confusion matrix panel in left-to-right order.
+    for panel_index, (title, m) in enumerate(panels):
+        # Add the confusion-matrix axes at this column in the one-row grid.
+        ax = fig.add_subplot(gs[0, panel_index])
+        # Read stored true-negative count as an integer.
+        tn = int(m["tn"])
+        # Read stored false-positive count as an integer.
+        fp = int(m["fp"])
+        # Read stored false-negative count as an integer.
+        fn = int(m["fn"])
+        # Read stored true-positive count as an integer.
+        tp = int(m["tp"])
+        # Build the row-major confusion matrix [[tn, fp], [fn, tp]] as floats.
+        mat = np.array([[tn, fp], [fn, tp]], dtype=float)
+        # Normalise each true-class row to a 0..1 within-row proportion.
+        norm = mat / mat.sum(axis=1, keepdims=True)
+        # Draw the row-normalised confusion matrix using the blue sequential colormap.
+        ax.imshow(norm, cmap="Blues", vmin=0, vmax=1)
+        # Write the count and row percentage label into every confusion cell.
+        for row in range(2):
+            # Visit both predicted-class columns for this true-class row.
+            for col in range(2):
+                # Read the stored integer count for this confusion cell.
+                count = int(mat[row, col])
+                # Convert the row-normalised value to a percentage for the label.
+                pct = float(norm[row, col]) * 100.0
+                # Place the count and percentage label at the cell centre.
+                ax.text(col, row, f"{count:,}\n({pct:.1f}%)", ha="center", va="center", fontsize=6.4,
+                        # Switch to white text when the row-normalised cell exceeds the 0.55 threshold.
+                        color="white" if norm[row, col] > 0.55 else "black")
+        # Label the predicted-class x ticks with compact labels at 6.4 pt.
+        ax.set_xticks([0, 1]); ax.set_xticklabels(["pred. 0", "pred. 1"], fontsize=6.4)
+        # Label the true-class y ticks with compact labels at 6.4 pt.
+        ax.set_yticks([0, 1]); ax.set_yticklabels(["true 0", "true 1"], fontsize=6.4)
+        # Title the confusion panel at the left edge in compact paper type.
+        ax.set_title(title, fontsize=7.2, loc="left")
+        # Hide every confusion-matrix spine for a clean cell grid.
+        for spine in ax.spines.values():
+            # Make this spine invisible.
+            spine.set_visible(False)
+        # Remove tick marks while keeping the class tick labels.
+        ax.tick_params(length=0)
+        # Return the plotted counts for this panel keyed by its exact title.
+        confusion_counts[title] = {"tn": tn, "fp": fp, "fn": fn, "tp": tp}
+    # Add the GraphSAGE validation bar panel in the fourth grid column.
+    ax = fig.add_subplot(gs[0, 3])
+    # List the three GraphSAGE feature-set keys in the required plotted order.
+    keys = ("a_21_non_graph", "b_27_full", "c_53_with_graphsage_embeddings")
+    # Read validation PR-AUC bar heights from the stored GraphSAGE results.
+    vals = [float(gs_raw["results"][k]["metrics"]["pr_auc"]) for k in keys]
+    # Read low bootstrap confidence bounds for asymmetric error bars.
+    lows = [float(gs_raw["bootstrap"]["feature_pr_auc"][k]["ci_low"]) for k in keys]
+    # Read high bootstrap confidence bounds for asymmetric error bars.
+    highs = [float(gs_raw["bootstrap"]["feature_pr_auc"][k]["ci_high"]) for k in keys]
+    # Compute lower error-bar lengths from each PR-AUC value to its low confidence bound.
+    lower = [v - lo for v, lo in zip(vals, lows)]
+    # Compute upper error-bar lengths from each PR-AUC value to its high confidence bound.
+    upper = [hi - v for v, hi in zip(vals, highs)]
+    # Place the three bars at integer x positions.
+    xs = np.arange(len(keys))
+    # Draw the validation PR-AUC bars with stored colours, width, and asymmetric error bars.
+    ax.bar(xs, vals, width=0.62, color=[GREY, BLUE, GREEN], yerr=[lower, upper], capsize=2, error_kw={"lw": 0.7})
+    # Label each bar with its stored PR-AUC value to three decimals.
+    for x, v, hi in zip(xs, vals, highs):
+        # Place the compact value label at the stored high confidence bound plus the required offset.
+        ax.text(x, hi + 0.012, f"{v:.3f}", ha="center", va="bottom", fontsize=6.4)
+    # Label the three GraphSAGE feature-set bars with compact two-line captions.
+    ax.set_xticks(xs); ax.set_xticklabels(["21\nnone", "27\ngraph", "53\n+SAGE"], fontsize=6.0)
+    # Label the y axis with the validation PR-AUC metric at 6.8 pt.
+    ax.set_ylabel("validation PR-AUC", fontsize=6.8)
+    # Set the y-axis range to 0..0.66 as required for the paper panel.
+    ax.set_ylim(0, 0.66)
+    # Title the GraphSAGE bar panel at the left edge at 7.2 pt.
+    ax.set_title("(d) GraphSAGE", fontsize=7.2, loc="left")
+    # Save the P5 figure at 200 dpi to the repository figure directory with tight padding.
+    fig.savefig(OUT / "figP5_confusion_graphsage.png", dpi=200, bbox_inches="tight", pad_inches=0.04)
+    # Close the figure to release memory after writing.
+    plt.close(fig)
+    # Return the plotted confusion counts and GraphSAGE bar heights for test verification.
+    return {
+        # Map each confusion-panel title to its plotted tp/fp/fn/tn counts.
+        "confusion_counts": confusion_counts,
+        # Map each GraphSAGE feature-set key to its plotted PR-AUC bar height.
+        "graphsage_pr_auc": {k: v for k, v in zip(keys, vals)},
+    # Finish the returned P5 plotted-values dictionary.
+    }
+
+# Generate the five PNGs when this script is executed directly.
 if __name__ == "__main__":
     # Ensure the repository docs/figures output directory exists before saving figures.
     OUT.mkdir(exist_ok=True)
@@ -505,3 +615,5 @@ if __name__ == "__main__":
     fig_framework(); fig_temporal(); fig_ablation_shap()
     # Run the P4 recount and print the returned grid and denominator to stdout.
     print(fig_audit_sens())
+    # Generate the P5 confusion and GraphSAGE figure after P4 and print its returned values.
+    print(fig_confusion_graphsage())
